@@ -324,6 +324,16 @@ TEST_CASE("move map: an enclosed goal has no path")
     CHECK_EQ(path.NumSteps, 0);
 }
 
+/// <summary>Port fix (Redux HD): a goal outside the cells searched has no path. Red before: the game stopped.</summary>
+TEST_CASE("move map: a goal outside the cells searched has no path")
+{
+    PathWorld world(24);
+    MCMovePath path;
+    const MCTest::ExpectAssert expected("Bad Move Goal", 1);
+    CHECK_EQ(world.Plan(path, 3, 3, 12, 1000), 0);
+    CHECK_EQ(path.NumSteps, 0);
+}
+
 TEST_CASE("move path: a path never set has no current destination, and a cleared one keeps its old steps")
 {
     // A network client's mech asks for its current step before the server has sent it a path.

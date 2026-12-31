@@ -32,6 +32,12 @@ namespace
     constexpr std::string_view BattlePart = "battle";
     constexpr std::string_view SaveBlock = "MissionSave";
     constexpr std::string_view SettingsBlock = "PlayedSettings";
+    /// <summary>The map's files, each by itself: how many, and each one's kind and digest.</summary>
+    constexpr std::string_view MapFilesBlock = "MapFiles";
+    constexpr std::string_view MapFileCount = "Count";
+    constexpr std::string_view MapFileFormat = "File{}";
+    /// <summary>More than any map has.</summary>
+    constexpr int32_t MostMapFiles = 64;
     constexpr std::string_view HeaderName = "a mission save's header";
 
     /// <summary>What a refused load says (the spec's "A save that can't be loaded").</summary>
@@ -124,6 +130,18 @@ namespace
 
         file.WriteIdString("MissionData", std::format("{:016x}", header.Data.Mission));
         file.WriteIdString("MapData", std::format("{:016x}", header.Data.Map));
+        file.WriteBlock(MapFilesBlock);
+        // (More than the reader takes: none, rather than some of them.)
+        const size_t files = header.Data.MapFiles.size();
+        const size_t mapFiles = files <= static_cast<size_t>(MostMapFiles) ? files : 0;
+        file.WriteIdLong(MapFileCount, static_cast<int32_t>(mapFiles));
+
+        for (size_t at = 0; at < mapFiles; at++)
+        {
+            const auto& [kind, digest] = header.Data.MapFiles[at];
+            file.WriteIdString(std::format(MapFileFormat, at), std::format("{} {}", kind, digest));
+        }
+
         file.WriteBlock("Planet");
         file.WriteIdLong("Setting", launch.Planet);
         file.WriteBlock("General");
@@ -685,7 +703,7 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
                     .Time = fit.Read<float>("Time").value_or(0.0f),
                     .Date = text("Date").value_or(""),
                     .Force = {},
-                    .Data = {.Mission = Hash(fit, "MissionData"), .Map = Hash(fit, "MapData")},
+                    .Data = {.Mission = Hash(fit, "MissionData"), .Map = Hash(fit, "MapData"), .MapFiles = {}},
                     .Settings = {},
                     .Quick = fit.Read<int32_t>("Quick").value_or(0) != 0};
 
@@ -706,7 +724,72 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
         }
     }
 
+    if (fit.SeekBlock(MapFilesBlock) == 0)
+    {
+        const int32_t count = std::clamp(fit.Read<int32_t>(MapFileCount).value_or(0), 0, MostMapFiles);
+
+        for (int32_t at = 0; at < count; at++)
+        {
+            const std::string file = text(std::format(MapFileFormat, at)).value_or("");
+
+            if (const size_t space = file.find(' '); space != std::string::npos)
+            {
+                header.Data.MapFiles.push_back({.Kind = MCMapFileKindSaid(std::string_view(file).substr(0, space)),
+                                                .Digest = file.substr(space + 1)});
+            }
+        }
+    }
+
     return header.Format > 0 && !header.Scenario.empty() ? std::optional(std::move(header)) : std::nullopt;
+}
+
+auto MCMissionSave::MapChangeOf(const MCScenarioDataHashes& saved, const MCScenarioDataHashes& now) -> MCMapChange
+{
+    if (saved.MapFiles.empty())
+    {
+        return {.Fault = "mapUnlisted", .Kinds = {}};
+    }
+
+    constexpr std::string_view Changed = "mapChanged";
+
+    const auto sorted = [](std::vector<MCScenarioDataHashes::MCMapFile> files)
+    {
+        std::ranges::sort(files);
+        return files;
+    };
+
+    const std::vector<MCScenarioDataHashes::MCMapFile> before = sorted(saved.MapFiles);
+    const std::vector<MCScenarioDataHashes::MCMapFile> after = sorted(now.MapFiles);
+    std::vector<MCScenarioDataHashes::MCMapFile> only;
+    const auto kindsOnlyIn = [&only](const auto& these, const auto& those)
+    {
+        only.clear();
+        std::ranges::set_difference(these, those, std::back_inserter(only));
+        std::set<std::string> kinds;
+        std::ranges::transform(only, std::inserter(kinds, kinds.end()), &MCScenarioDataHashes::MCMapFile::Kind);
+        return kinds;
+    };
+
+    // The same files under each other's names: only the other kind has more than one.
+    if (before == after)
+    {
+        return {.Fault = std::string(Changed), .Kinds = MCMapFileKindSaid({})};
+    }
+
+    const std::set<std::string> gone = kindsOnlyIn(before, after);
+    const std::set<std::string> come = kindsOnlyIn(after, before);
+    std::set<std::string> changed;
+    std::ranges::set_intersection(gone, come, std::inserter(changed, changed.end()));
+    const bool someGone = !gone.empty();
+    const std::string_view fault = !changed.empty() ? Changed : someGone ? "mapMissing" : "mapAdded";
+    std::string kinds;
+
+    for (const std::string& kind : !changed.empty() ? changed : someGone ? gone : come)
+    {
+        kinds += kinds.empty() ? kind : "." + kind;
+    }
+
+    return {.Fault = std::string(fault), .Kinds = std::move(kinds)};
 }
 
 auto MCMissionSave::Check(const MCMissionSaveFile& file, bool isUp) -> std::expected<MCChecked, MCRefused>
@@ -797,9 +880,16 @@ auto MCMissionSave::Refusal(const MCChecked& save) -> std::optional<MCRefused>
         return Of(Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleDamaged, "its battle is damaged"), save).error();
     }
 
-    if (MCScenarioDataHash(save.Launch.Scenario).Map != save.Header.Data.Map)
+    if (const MCScenarioDataHashes now = MCScenarioDataHash(save.Launch.Scenario); now.Map != save.Header.Data.Map)
     {
-        return Of(Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleMap, "its map has changed"), save).error();
+        const auto [fault, kinds] = MapChangeOf(save.Header.Data, now);
+        MCRefused refused = Of(Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleMap,
+                                      std::format("its map has changed ({} {})", fault, kinds)),
+                               save)
+                                .error();
+        refused.Detail.Fault = fault;
+        refused.Detail.Field = kinds;
+        return refused;
     }
 
     return std::nullopt;

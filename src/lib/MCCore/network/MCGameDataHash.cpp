@@ -705,6 +705,25 @@ namespace
         return files;
     }
 
+    /// <summary>The kinds of a map's files a report may name (the reports service's MAP_KIND is this list and the
+    /// other).</summary>
+    constexpr std::array<std::string_view, 11> MapFileKinds = {"bdg", "bin", "dat", "elv", "fit", "gmm",
+                                                               "lst", "map", "new", "obj", "pre"};
+    constexpr std::string_view OtherMapFileKind = "other";
+
+    /// <summary>
+    /// Port-only (Redux HD): the kind of <paramref name="path"/>, a file of the map <paramref name="map"/>, as a report may
+    /// say it (MCScenarioDataHashes::MCMapFile).
+    /// </summary>
+    std::string MapFileKind(std::string_view path, std::string_view map)
+    {
+        const std::string key = Key(path);
+        const auto found =
+            std::ranges::find_if(MapFileKinds, [&](std::string_view kind)
+                                 { return key == Key(GamePath(TerrainPath, map, std::format(".{}", kind))); });
+        return std::string(found != MapFileKinds.end() ? *found : OtherMapFileKind);
+    }
+
     /// <summary>
     /// The gameplay files of the map <paramref name="map"/> (a scenario's TerrainFileName): every file in TerrainPath
     /// named after it (the map's own name before the first dot), but its pictures; port-only (Redux HD): its Redux HD
@@ -1304,9 +1323,14 @@ std::vector<std::string> MCMissionDataFiles(std::string_view missionFile, MCData
     return files.Paths(version);
 }
 
+std::string MCMapFileKindSaid(std::string_view kind)
+{
+    return std::string(std::ranges::contains(MapFileKinds, kind) ? kind : OtherMapFileKind);
+}
+
 MCScenarioDataHashes MCScenarioDataHash(const std::string& scenario)
 {
-    const auto hash = [](MCDataFiles files)
+    const auto hash = [](MCDataFiles& files)
     {
         files.Read(std::nullopt);
         std::vector<uint8_t> read;
@@ -1316,8 +1340,22 @@ MCScenarioDataHashes MCScenarioDataHash(const std::string& scenario)
 
     MCDataFiles mission;
     MCDataFiles map;
-    AddMapFiles(map, AddScenarioFiles(mission, scenario));
-    return {.Mission = hash(std::move(mission)), .Map = hash(std::move(map))};
+    const std::string mapName = AddScenarioFiles(mission, scenario);
+    AddMapFiles(map, mapName);
+    MCScenarioDataHashes hashes{.Mission = hash(mission), .Map = hash(map), .MapFiles = {}};
+
+    for (const MCFileLine& file : map.Lines())
+    {
+        if ((file.Versions & VersionBit(MCDataHashVersion::V3)) != 0)
+        {
+            hashes.MapFiles.push_back(
+                {.Kind = MapFileKind(file.Path, mapName),
+                 .Digest = file.Digest.has_value() ? std::format("{} {:016x}", file.Digest->first, file.Digest->second)
+                                                   : std::string("none")});
+        }
+    }
+
+    return hashes;
 }
 
 uint64_t MCSharedDataHash()

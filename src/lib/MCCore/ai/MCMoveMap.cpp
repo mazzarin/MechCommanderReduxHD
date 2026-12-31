@@ -820,9 +820,18 @@ auto MCMoveMap::SearchPath(const MCPathSearch& search, const MCScenarioMap& map,
     {
         if (GoalR < 0 || GoalR >= CellHeight || GoalC < 0 || GoalC >= CellWidth)
         {
+            // Port fix (Redux HD): there's no way there, as to a walled-in goal. The original stopped the game.
             const MCVector3D goal = MapCellCentre(GoalR, GoalC);
-            Fatal(0, std::format(" Bad Move Goal: {} [{}({}), {}({})], ({:.2f}, {:.2f}, {:.2f})",
-                                 search.DebugMovePathType, GoalR, CellHeight, GoalC, CellWidth, goal.X, goal.Y, 0.0));
+            Assert(false, 0,
+                   std::format(" Bad Move Goal: {} [{}({}), {}({})], ({:.2f}, {:.2f}, {:.2f})",
+                               search.DebugMovePathType, GoalR, CellHeight, GoalC, CellWidth, goal.X, goal.Y, 0.0));
+
+            if (search.ClearBridgeTiles)
+            {
+                AdjustBridgeWeights(OverlayLevel, 10000);
+            }
+
+            return 0;
         }
 
         const int32_t distance = std::abs(GoalR - StartR) + std::abs(GoalC - StartC);

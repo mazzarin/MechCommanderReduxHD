@@ -938,6 +938,59 @@ TEST_CASE_ISOLATED("game: a second quick save asked for while the first is writt
     const std::optional<MCMissionSave::MCHeader> header = MCMissionSave::ReadHeader(*kept);
     REQUIRE(header.has_value());
     CHECK_EQ(header->Time, last);
+    // Its map's files, each by itself, as they are now.
+    CHECK(!header->Data.MapFiles.empty());
+    CHECK(header->Data == MCScenarioDataHash(header->Scenario));
+
+    // Saved with other heights: refused, saying which kind of file differs.
+    MCMissionSaveFile other = *kept;
+    const auto turnHex = [&other](std::string_view before)
+    {
+        const size_t from = other.Header.find(before);
+        REQUIRE(from != std::string::npos);
+        const size_t digit = other.Header.find('"', from + before.size());
+        REQUIRE(digit != std::string::npos);
+        other.Header[digit - 1] = other.Header[digit - 1] == '0' ? '1' : '0';
+    };
+
+    turnHex("MapData=\"");
+    turnHex("\"elv ");
+    const std::expected<MCMissionSave::MCChecked, MCMissionSave::MCRefused> checked =
+        MCMissionSave::Check(other, false);
+    REQUIRE(checked.has_value());
+    const std::optional<MCMissionSave::MCRefused> refused = MCMissionSave::Refusal(*checked);
+    REQUIRE(refused.has_value());
+    CHECK_EQ(refused->Detail.Fault, std::string("mapChanged"));
+    CHECK_EQ(refused->Detail.Field, std::string("elv"));
+
+    // A list changed by hand: none of its own words reach a report.
+    other.Header.replace(other.Header.find("\"elv "), std::string_view("\"elv ").size(), "\"C:/Pat/x ");
+    const std::optional<MCMissionSave::MCHeader> odd = MCMissionSave::ReadHeader(other);
+    REQUIRE(odd.has_value());
+    CHECK_EQ(odd->Data.MapFiles.size(), header->Data.MapFiles.size());
+    CHECK(std::ranges::none_of(odd->Data.MapFiles, [](const auto& file) { return file.Kind.contains("Pat"); }));
+    CHECK(std::ranges::contains(odd->Data.MapFiles, std::string("other"), &MCScenarioDataHashes::MCMapFile::Kind));
+}
+
+/// <summary>Port-only (Redux HD): a save refused as its map changed says how, and which kinds of its files.</summary>
+TEST_CASE("mission save: a changed map is told by the kinds of its files that differ")
+{
+    const auto of = [](std::vector<MCScenarioDataHashes::MCMapFile> files)
+    { return MCScenarioDataHashes{.Mission = 0, .Map = 0, .MapFiles = std::move(files)}; };
+    const auto change = [](const MCScenarioDataHashes& saved, const MCScenarioDataHashes& now)
+    {
+        const auto [fault, kinds] = MCMissionSave::MapChangeOf(saved, now);
+        return fault + " " + kinds;
+    };
+
+    const MCScenarioDataHashes saved = of({{"dat", "5 a"}, {"elv", "7 b"}, {"other", "1 c"}});
+    CHECK_EQ(change(of({}), saved), std::string("mapUnlisted "));
+    CHECK_EQ(change(saved, of({{"dat", "5 a"}, {"elv", "7 d"}, {"other", "1 c"}})), std::string("mapChanged elv"));
+    CHECK_EQ(change(saved, of({{"dat", "5 b"}, {"elv", "none"}, {"other", "1 c"}})), std::string("mapChanged dat.elv"));
+    CHECK_EQ(change(saved, of({{"dat", "5 a"}, {"other", "1 c"}})), std::string("mapMissing elv"));
+    CHECK_EQ(change(saved, of({{"dat", "5 a"}, {"elv", "7 b"}, {"new", "2 e"}, {"other", "1 c"}, {"other", "1 f"}})),
+             std::string("mapAdded new.other"));
+    CHECK_EQ(change(saved, saved), std::string("mapChanged other"));
 }
 
 /// <summary>The battle stands still as the screen goes dark for a quick load: no 1998 pause box shows over it meanwhile.</summary>

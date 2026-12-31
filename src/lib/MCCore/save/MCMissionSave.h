@@ -53,6 +53,18 @@ namespace MCMissionSave
         bool Quick = false;
     };
 
+    /// <summary>How a save's map differs from the one there now, as the reports say it.</summary>
+    struct MCMapChange
+    {
+        /// <summary>"mapChanged" (files of other content), "mapMissing" (gone), "mapAdded" (not there then), the first of
+        /// these there is; "mapUnlisted" for a save that doesn't list its map's files.</summary>
+        std::string Fault;
+        /// <summary>The kinds of those files, between dots ("dat.elv").</summary>
+        std::string Kinds;
+    };
+
+    MCMapChange MapChangeOf(const MCScenarioDataHashes& saved, const MCScenarioDataHashes& now);
+
     /// <summary>
     /// Where the player's force is on the mission's map now, as LOAD GAME marks it: its unit nearest the middle of them
     /// all, so a force in two places is marked at one of them; none with no unit left.
