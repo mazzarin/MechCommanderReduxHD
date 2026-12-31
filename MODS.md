@@ -143,7 +143,7 @@ not have one, `--mod pack` writes it for you.
 | `name` | The name that **MODS** shows. Without it, the game uses the name of the folder or the zip. |
 | `version` | One to four numbers, with periods between them, such as `1` or `1.2`. |
 | `authors` | A list of a maximum of 8 names. |
-| `summary` | One or two sentences about the mod, with a maximum of 400 characters. |
+| `summary` | One or two sentences about the mod, with a maximum of 400 characters. A letter with an accent counts as two. |
 
 Only `format` is necessary. If two mods that are on have the same `id`, the game uses the one with the higher version. A mod
 has only one `mod.json`.

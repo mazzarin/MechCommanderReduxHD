@@ -724,13 +724,21 @@ TEST_CASE("mods: one mod.json says whose a mod is, and its author's saved games 
     const std::filesystem::path folder = folders.Author / "Faster";
     WriteFaster(folder, "24.0");
     WriteFile(folder / ".backup" / "mod.json", BytesOf(Alpha));
-    WriteFile(folder / "data" / "savegame" / "mine.pkk", BytesOf("a save"));
+    const std::array<std::string, 3> saves = {"data/savegame/mine.coop", "data/savegame/mine.pkk",
+                                              "data/savegame/mine.sav"};
+    std::vector<MCModPackage::MCLeftOut> leftOut;
+
+    for (const std::string& save : saves)
+    {
+        WriteFile(folder / save, BytesOf("a save"));
+        leftOut.push_back({save, "A mod's saved games are never used."});
+    }
+
     const auto packed = MCModPackage::Pack(folder, "1", {}, Game());
     REQUIRE(packed.has_value());
     CHECK(!packed->Facts.empty());
     CHECK(packed->Mod.Facts.Id.starts_with("faster-"));
-    CHECK_EQ(packed->Mod.LeftOut,
-             (std::vector<MCModPackage::MCLeftOut>{{"data/savegame/mine.pkk", "A mod's saved games are never used."}}));
+    CHECK_EQ(packed->Mod.LeftOut, leftOut);
     MCPackedFiles::MCZipIn zip(packed->Zip, 10, {.NotOne = "no", .TooLarge = "no"});
     CHECK(!zip.Look().has_value());
     CHECK_EQ(zip.Names(), (std::vector<std::string>{std::string(Unit), "mod.json"}));

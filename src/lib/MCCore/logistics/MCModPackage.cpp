@@ -52,8 +52,8 @@ namespace
     constexpr std::array<std::string_view, 7> Notes = {".txt", ".md", ".pdf", ".doc", ".docx", ".rtf", ".html"};
     /// <summary>What a computer or a program leaves in folders by itself.</summary>
     constexpr std::array<std::string_view, 3> Litter = {"thumbs.db", "desktop.ini", "__macosx"};
-    /// <summary>The type of a file of packets: a campaign's start, or somebody's save.</summary>
-    constexpr std::string_view PacketsType = ".pkk";
+    /// <summary>The types of a saved game: 1998's, whose campaigns' starts have it too, Redux's and its co-op's.</summary>
+    constexpr std::array<std::string_view, 3> SaveTypes = {".pkk", ".sav", ".coop"};
     /// <summary>The files a new campaign of the game's starts from: any other there is a map or somebody's save.</summary>
     constexpr std::array<std::string_view, 2> Starts = {"data/savegame/start0.pkk", "data/savegame/xstart0.pkk"};
 
@@ -321,8 +321,8 @@ namespace
 
             if (place.starts_with(SaveFolder) && !std::ranges::contains(Starts, place))
             {
-                Leave(shown, TypeOf(place) == PacketsType ? "A mod's saved games are never used."
-                                                          : "A map goes in the Maps folder.");
+                Leave(shown, std::ranges::contains(SaveTypes, TypeOf(place)) ? "A mod's saved games are never used."
+                                                                             : "A map goes in the Maps folder.");
                 return;
             }
 
@@ -786,9 +786,9 @@ std::expected<MCPacked, std::string> MCModPackage::Pack(const std::filesystem::p
 
     for (const std::string& path : paths->Used)
     {
-        // The author's own saved games are nobody else's: any packet file the game leaves out.
-        const bool isSave =
-            TypeOf(Lowered(path)) == PacketsType && std::ranges::contains(mod->LeftOut, Shown(path), &MCLeftOut::File);
+        // The author's own saved games are nobody else's: any file of theirs that the game leaves out.
+        const bool isSave = std::ranges::contains(SaveTypes, TypeOf(Lowered(path))) &&
+                            std::ranges::contains(mod->LeftOut, Shown(path), &MCLeftOut::File);
 
         if (MCGathering::IsLitter(Lowered(path)) || MCGathering::IsProgram(Lowered(path)) || isSave)
         {
