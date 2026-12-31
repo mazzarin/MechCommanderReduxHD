@@ -576,6 +576,9 @@
     <ClCompile Include="tests\ScriptCheckTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\ScriptEventTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\SdlPresenterResetTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

@@ -326,6 +326,8 @@ public:
     /// is theirs: a script of the mission's puts one on its side (sidesOfTaken).
     /// </summary>
     bool isVehicleBay(uint32_t id);
+    /// <summary>Port-only (Redux HD): the building of type <paramref name="id"/> mends 'Mechs or vehicles.</summary>
+    bool isBay(uint32_t id) { return objectIdClass(id) == OBJECT_CLASS_REPAIR_BAY || isVehicleBay(id); }
     /// <summary>
     /// Port-only (Redux HD): the building of type <paramref name="id"/> is a power plant that stands still. 1998's list
     /// lacks them, so no class is theirs: one is a power station once something is linked to it.

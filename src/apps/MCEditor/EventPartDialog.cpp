@@ -8,6 +8,8 @@
 #include "EditorTheme.h"
 #include "EventSettingsLayout.h"
 #include "EventsBoxEdit.h"
+#include "MissionForceText.h"
+#include "SalvageDialog.h"
 #include "resource.h"
 
 #include <algorithm>
@@ -272,8 +274,16 @@ void EventPartDialog::placeSetting(size_t index, const EventSettingPlace& place)
             break;
         }
         case EventSettingKind::Number:
-            addField(numberText(setting.value), place.left, field, place.width, ES_NUMBER, NUMBER_CHARS, id);
+            // Digits alone, but where less than none can be meant.
+            addField(numberText(setting.value, setting.least), place.left, field, place.width,
+                     setting.least < 0 ? 0 : ES_NUMBER, NUMBER_CHARS, id);
             break;
+        case EventSettingKind::Salvage:
+        {
+            addField(salvageText(_draft.edit.salvage()), place.left, field, place.width, ES_READONLY, 0, id);
+            addButton(resourceText(IDS_EVENT_SALVAGE), *place.button, field, idOf(index, EDIT_PART));
+            return;
+        }
         case EventSettingKind::Clock:
             addField(shownText(setting.text), place.left, field, place.width, 0, CLOCK_CHARS, id);
             break;
@@ -442,10 +452,10 @@ void EventPartDialog::OnSettingChanged(UINT nID)
     const size_t index = settingOf(nID);
     const EventSetting& setting = _settings[index];
     EventPartEdit& edit = _draft.edit;
-    const auto number = [this](UINT id)
+    const auto number = [this](UINT id, bool isSigned = false)
     {
         BOOL isNumber = FALSE;
-        const UINT typed = GetDlgItemInt(static_cast<int>(id), &isNumber, FALSE);
+        const UINT typed = GetDlgItemInt(static_cast<int>(id), &isNumber, isSigned ? TRUE : FALSE);
         return isNumber != FALSE ? std::optional(static_cast<int32_t>(typed)) : std::nullopt;
     };
 
@@ -458,7 +468,7 @@ void EventPartDialog::OnSettingChanged(UINT nID)
             break;
         }
         case EventSettingKind::Number:
-            edit.setValue(setting.id, number(nID));
+            edit.setValue(setting.id, number(nID, setting.least < 0));
             break;
         case EventSettingKind::Clock:
         case EventSettingKind::Text:
@@ -488,8 +498,18 @@ void EventPartDialog::OnSettingButton(UINT nID)
             editAmong(std::nullopt);
             break;
         case EDIT_PART:
-            editAmong(amongList()->picked());
+        {
+            if (_settings[settingOf(nID)].kind == EventSettingKind::Salvage)
+            {
+                editSalvage(settingOf(nID));
+            }
+            else
+            {
+                editAmong(amongList()->picked());
+            }
+
             break;
+        }
         case REMOVE_PART:
             PostMessage(WM_REMOVE_AMONG);
             break;
@@ -547,6 +567,18 @@ void EventPartDialog::OnLineKey(UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
     *pResult = 0;
 }
 
+void EventPartDialog::editSalvage(size_t setting)
+{
+    EventPartEdit& edit = _draft.edit;
+
+    if (SalvageDialog dialog(edit.salvageOwner(), edit.salvage(), this); dialog.DoModal() == IDOK)
+    {
+        edit.setSalvage(dialog.salvage());
+        SetDlgItemText(static_cast<int>(idOf(setting, FIELD_PART)), salvageText(edit.salvage()));
+        showChange();
+    }
+}
+
 SearchList* EventPartDialog::amongList()
 {
     const auto parts = std::ranges::find(_settings, EventSettingKind::Parts, &EventSetting::kind);
@@ -601,7 +633,7 @@ LRESULT EventPartDialog::OnRemoveAmong([[maybe_unused]] WPARAM wParam, [[maybe_u
 
 LRESULT EventPartDialog::OnOpenAmong([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
-    EventPartDialog dialog(*_draft.among, resourceText(IDS_EVENT_ANY_OF), this);
+    EventPartDialog dialog(*_draft.among, resourceText(amongTitleOf(_draft.edit)), this);
     const INT_PTR answer = dialog.DoModal();
 
     if (answer == PICKING)

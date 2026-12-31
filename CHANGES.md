@@ -445,12 +445,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
   `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
 - **Redux HD.** The map editor opens the missions of the campaigns, the solo missions, and solo missions made in the 1998
   editor (an `.fst` and an `.sol` file) with their units and objectives, to change and save as your own. A solo mission's
-  starting force and shop come too, and so do the parts of the scripts that the editor has no settings for. Each unit
+  starting force and shop come too, and so do the scripts that their map makers wrote, as events that you can change. Each unit
   starts exactly where it did, and takes the same ways until you change the ground. Buildings, trees and drop zones keep
   their exact places too, and a drop zone takes as many units as it did. Notes say what a copy doesn't have. See the [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
 - **Redux HD.** In such a copy, more of the mission is yours to change in the editor: the parts that the capture of a building
   gives, the units that a script brings in or wakes, and the places that it shows. An objective to destroy a whole
   group is one of the editor's own too. The marker of an objective stays where the mission has it.
+- **Redux HD.** The events of a solo mission can do what the scripts of 1998's missions do: switches, counters and timers,
+  an event that happens all the while, units that are lost, captured or withdrawn, a gate that is open or closed, and
+  buildings turned on or off, seen by sensors, given another picture or salvage. They can also give the player a strike or a
+  sensor probe, close a repair bay, play a sound or end the mission.
 - **Redux HD.** An event of a solo mission can show a place to the enemy, as 1998's missions do.
 - **Redux HD.** In a solo mission that you make in the map editor, the enemy's 'Mechs do not go to a building for repairs
   because it can be captured.

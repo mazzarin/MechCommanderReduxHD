@@ -85,6 +85,9 @@ private:
 /// <summary>The number <paramref name="text"/> is, whole and within an int32_t; none for any other text.</summary>
 std::optional<int32_t> wholeNumberOf(std::string_view text);
 
+/// <summary>Whether <paramref name="letter"/> can be in a script's name.</summary>
+bool isNameLetter(char letter);
+
 /// <summary>
 /// The script's own variable for the building the next lines are about: "x = 44680;" names none.
 /// </summary>

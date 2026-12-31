@@ -1,0 +1,19 @@
+#pragma once
+
+#include <expected>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "ScriptRules.h"
+
+// Port-only (Redux HD): the events that do what a script's rules do (ScriptRules.h), as a map maker would make them: one
+// that happens once has no switch to say so, and what a switch only passes on is asked where it is needed.
+
+/// <summary>
+/// The events for <paramref name="rules"/>, in their order, or why there are none. Their buildings are named by their
+/// numbers, "#44680", and the names of those are in the events' own names too.
+/// </summary>
+/// <param name="taken">The names of the events that the mission has.</param>
+std::expected<std::vector<MCMissionEvent>, std::string> eventsOfRules(ScriptRules rules, const ScriptWorld& world,
+                                                                      const std::set<std::string>& taken);

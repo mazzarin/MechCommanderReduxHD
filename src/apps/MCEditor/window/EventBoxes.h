@@ -112,6 +112,8 @@ private:
     void change(const BoxFieldChange& change);
     /// <summary>The number typed in the field <paramref name="id"/>.</summary>
     std::optional<int32_t> numberIn(const std::string& id) const;
+    /// <summary>Opens the box of the salvage that the setting <paramref name="index"/> is, or takes it all away.</summary>
+    void editSalvage(const BoxFieldChange& change, size_t index);
     /// <summary>Ticks the name <paramref name="name"/> of the list, or no more.</summary>
     void turnTick(size_t name);
     void pickOnMap(size_t index);

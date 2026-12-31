@@ -149,16 +149,29 @@ bool EventsBoxEdit::leaveName()
     return true;
 }
 
-bool EventsBoxEdit::isAgain() const
+std::vector<CString> EventsBoxEdit::timesChoices() const
 {
-    return _event.has_value() && _edit.events()[*_event].Again;
+    std::vector<CString> choices = {resourceText(IDS_EVENT_ONCE), resourceText(IDS_EVENT_EACH_TIME)};
+
+    // A match's games follow the host's, which such an event was not made for.
+    if (!_map.isMatchMap())
+    {
+        choices.push_back(resourceText(IDS_EVENT_ALL_THE_WHILE));
+    }
+
+    return choices;
 }
 
-void EventsBoxEdit::setAgain(bool isAgain)
+int32_t EventsBoxEdit::times() const
 {
-    if (_event.has_value())
+    return _event.has_value() ? static_cast<int32_t>(_edit.times(*_event)) : 0;
+}
+
+void EventsBoxEdit::setTimes(int32_t times)
+{
+    if (_event.has_value() && times >= 0)
     {
-        _edit.setAgain(*_event, isAgain);
+        _edit.setTimes(*_event, static_cast<EventTimes>(times));
     }
 }
 
@@ -321,6 +334,12 @@ EventRemark eventPartRemark(const EventPartEdit& edit, const std::optional<size_
                                                                     : shownText(sentenceOf(edit.sentence()))};
 }
 
+UINT amongTitleOf(const EventPartEdit& edit)
+{
+    const std::vector<std::string_view> kinds = edit.kinds();
+    return edit.kind() < kinds.size() && kinds[edit.kind()].starts_with("All") ? IDS_EVENT_ALL_OF : IDS_EVENT_ANY_OF;
+}
+
 int32_t eventPickMode(const EventPartEdit& edit, EventSettingId id)
 {
     const std::vector<EventSetting> settings = edit.settings();
@@ -334,6 +353,8 @@ int32_t eventPickMode(const EventPartEdit& edit, EventSettingId id)
             return PICK_STRUCTURE | (PICK_DESTROYABLE | PICK_WALLS) << PICK_FILTER_SHIFT;
         case EventPick::Capturable:
             return PICK_STRUCTURE | PICK_CAPTURABLE << PICK_FILTER_SHIFT;
+        case EventPick::Prize:
+            return PICK_UNIT_OR_STRUCTURE | PICK_CAPTURABLE << PICK_FILTER_SHIFT;
         case EventPick::Unit:
             return PICK_UNIT;
         default:

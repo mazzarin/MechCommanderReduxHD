@@ -439,6 +439,17 @@ namespace
     constexpr std::string_view Returning =
         "            //---------------------------------------\r\n            // RETURN RESULT";
 
+    /// <summary>What no event does, so that a copy keeps what its script does by hand.</summary>
+    constexpr std::string_view NoEventDoes =
+        "            while (gametime < 0.0) do\r\n                  Flag10 = FALSE;\r\n"
+        "            endwhile;\r\n\r\n";
+
+    /// <summary>Has <paramref name="script"/> stay a script in a copy, but for what has an event of its own.</summary>
+    void KeepAsScript(std::string& script)
+    {
+        Put(script, Returning, NoEventDoes);
+    }
+
     std::string Including(std::string_view file)
     {
         return std::format("#include_ \"{}\"", file);
@@ -483,7 +494,7 @@ namespace
 
 /// <summary>
 /// The missions of 1998's campaigns open with their units and objectives. A copy has every unit with the brain it had, its
-/// script compiles, and what the editor has no settings for is in its own script's file.
+/// script compiles, and what the original's script does by hand is events.
 /// </summary>
 TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it plays as it did")
 {
@@ -499,7 +510,7 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         {.Room = "mis0101", .LeftAlone = 5, .Objectives = {Destroy, Destroy, ByScript}},
         {.Room = "mis0103", .Joining = 1, .Objectives = {ByScript, ByScript}},
         {.Room = "mis0205", .Cars = 11, .Objectives = {ByScript}},
-        {.Room = "mis0305", .Joining = 3, .LeftAlone = 10, .Objectives = {ByScript, ByScript, ByScript, ByScript}},
+        {.Room = "mis0305", .Joining = 3, .Objectives = {ByScript, ByScript, ByScript, ByScript}},
         {.Room = "mis0206", .Objectives = {Capture, ByScript}, .FirstLimit = 360},
         {.Room = "mis0401", .Cars = 13, .Joining = 2, .Objectives = {ByScript, Destroy}},
         {.Room = "mis0406", .LeftAlone = 16, .Objectives = {Destroy, Destroy, Destroy}},
@@ -559,12 +570,15 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         {
             const MCMissionObjective& objective = mission.Objectives[0][i];
             CHECK_EQ(static_cast<int32_t>(objective.Do), static_cast<int32_t>(wanted.Objectives[i]));
-            CHECK_EQ(objective.IsByScript, wanted.Objectives[i] == ByScript);
+            // What the script decides, events of the map maker's do in the copy.
+            CHECK(!objective.IsByScript);
             CHECK_EQ(objective.Reward, FitText(original).whole(std::format("Objective{}", i), "Points"));
         }
 
-        // The script decides those, so nothing is wrong with them.
-        CHECK(eventWarnings(*document.map).empty());
+        const std::vector<std::string> warnings = eventWarnings(*document.map);
+        CHECK_EQ(LinesOf(std::multiset<std::string>(warnings.begin(), warnings.end())), "");
+        // A copy of the one before it has the script of its events once its text is gone.
+        std::filesystem::remove(game.DataFolder() / "Missions" / std::format("{}{}", CopyName, OWN_SCRIPT_SUFFIX));
 
         const bool saved = document.saveAll(game.MapPath(CopyName), true);
         CHECK_EQ(std::format("{}: {}", room, saved ? "saved" : MCEditorTestGame::Said()),
@@ -1336,9 +1350,28 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     // It can name a unit by its place.
     CHECK_EQ(again.keptPlaces, 8);
 
+    // A save finds that a force is dead after the own part: what that part asks, it finds first.
+    PutSolo(game, "dead", AceHunt, AceHuntScript,
+            [](std::string&, std::string& script)
+            {
+                KeepAsScript(script);
+                Put(script, Returning,
+                    "            if (PlayerForceDead) then\r\n                  Flag7 = TRUE;\r\n            "
+                    "endif;\r\n\r\n");
+            });
+    const std::string dead = CopyOf(game, "dead").own;
+    const size_t found = dead.find("if (isDeadorFled(PLAYER_FORCE)) then");
+    CHECK(found != std::string::npos);
+    CHECK(found < dead.find("Flag7 = TRUE;"));
+    CHECK(!dead.contains("isDeadorFled(ALLIED_FORCE)"));
+
     // Bays for vehicles, whose side a save gives by its number: the same as the original's, and as itself read back.
     PutSolo(game, "bays", "mis0202", "mis0202",
-            [](std::string&, std::string& script) { Drop(script, Including("2_2LOP.ABI")); });
+            [](std::string&, std::string& script)
+            {
+                KeepAsScript(script);
+                Drop(script, Including("2_2LOP.ABI"));
+            });
     const SoloCopy bays = CopyOf(game, "bays");
     CHECK(bays.script.contains("OwnPass;"));
     CHECK(!bays.isLost);
@@ -1448,7 +1481,8 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
 
 /// <summary>
 /// What a script does by hand that the editor has a setting or an event for is that in a copy, and not in its own script:
-/// 1998's look-outs, units that come in at a time, and salvage. What does more than an event can stays in the script.
+/// 1998's look-outs, units that come in at a time, and salvage. What does more than an event can stays in the script, and
+/// where nothing does, all of it is events.
 /// </summary>
 TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the map maker's to change")
 {
@@ -1479,7 +1513,12 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
 
     const auto copied = [&](std::string_view room, const Change& change)
     {
-        PutSolo(game, room, AceHunt, AceHuntScript, change);
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [&change](std::string& mission, std::string& script)
+                {
+                    KeepAsScript(script);
+                    change(mission, script);
+                });
         MapDocument document;
         OpenSolo(document, room);
         const std::string events = eventsOf(document);
@@ -1487,6 +1526,21 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
         CHECK_EQ(copy.mistake, "none");
         return std::pair(events, copy.own);
     };
+
+    // The script whole.
+    PutSolo(game, "whole", AceHunt, AceHuntScript, [](std::string&, std::string&) {});
+    MapDocument whole;
+    OpenSolo(whole, "whole");
+    const std::string wholeEvents = eventsOf(whole);
+    const SoloCopy wholeCopy = CopyOf(game, "whole", whole);
+    CHECK_EQ(wholeCopy.own, "");
+    CHECK_EQ(wholeCopy.mistake, "none");
+    CHECK(wholeEvents.contains("Bombsdropped on\n  Tower isn't destroyed\n  The switch \"Bombsdropped\" is off\n"
+                               "  One of the player's units is within 60 m of the place at [158, 211]\n"
+                               "  - Turn the switch \"Bombsdropped\" on\n"
+                               "  - Have the enemy call a small artillery strike on the place at [175, 214], in 4 "
+                               "seconds\n"));
+    CHECK(wholeEvents.contains("  - Show the enemy the map within 220 m of the place at [66, 229]\n"));
 
     const auto [plain, plainOwn] = copied("plain", [](std::string&, std::string&) {});
     constexpr std::string_view First = "Look-out 1\n"
@@ -1641,6 +1695,15 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
              "289 294 310 310 287 305 305 305 310 310 296 292 505 355 -2 -2 -2 -2 -2 455 90 455 32 32 32 32 380 6 3 "
              "380 9 ");
     CHECK(!arrivingCopy.own.contains("objectCreate"));
+    // Its script has a building be no contact as the mission starts, then one that sensors find: the last counts, but for one
+    // that another line makes no contact.
+    CHECK(eventsOf(document).contains("  - Give SiloN to the player and the allies, not as a contact\n"
+                                      "  - Show SiloN as a contact, on sensors too\n"));
+    CHECK(eventsOf(document).contains("  - Stop showing DblSiloN as a contact\n"));
+
+    // Vehicles are named by a function, whose own commas are no end of what it names.
+    copyOfCampaign("mcx0202");
+    CHECK(eventsOf(document).contains("  - Allow the capture of Salvage Rig (Clan) 4\n"));
 
     // A marker that isn't on its objective's first target is moved there as the mission starts.
     const auto [marked, markedCopy] = copyOfCampaign("mis0406");
@@ -1666,6 +1729,7 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     PutSolo(game, "halted", "mis0205", "mis0205",
             [](std::string&, std::string& script)
             {
+                KeepAsScript(script);
                 Put(script, Returning,
                     "            if (gametime > 600.0) then\r\n                  SetTrainSpeed(512001,0.0);\r\n"
                     "            endif;\r\n\r\n");
@@ -1676,6 +1740,18 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     const std::string haltedOwn = CopyOf(game, "halted", halted).own;
     CHECK(haltedOwn.contains("SetTrainSpeed(512000,8.0)"));
     CHECK(haltedOwn.contains("SetTrainSpeed(512001,0.0)"));
+    // Events have both where they have all of the script.
+    PutSolo(game, "halts", "mis0205", "mis0205",
+            [](std::string&, std::string& script)
+            {
+                Put(script, Returning,
+                    "            if (gametime > 600.0) then\r\n                  SetTrainSpeed(512001,0.0);\r\n"
+                    "            endif;\r\n\r\n");
+            });
+    MapDocument halts;
+    OpenSolo(halts, "halts");
+    CHECK(eventsOf(halts).contains("  The mission has run for 10:00\n  - Stop train 1\n"));
+    CHECK_EQ(CopyOf(game, "halts", halts).own, "");
 
     const auto [stocked, stockedCopy] = copyOfCampaign("mis0202");
     std::string salvage;
@@ -1826,17 +1902,36 @@ TEST_CASE("Solo read back: a unit's script has the mission's names in a copy too
     const std::string guard =
         "module zzguard : integer;\r\nvar\r\n    integer Seen;\r\nfunction Init;\r\ncode\r\n"
         "endfunction;\r\ncode\r\n    #include_ \"zzguard.abi\"\r\n    return (1);\r\nendmodule.\r\n";
-    PutSolo(game, "signal", AceHunt, AceHuntScript,
-            [](std::string& mission, std::string& script)
-            {
-                constexpr std::string_view Brain = "\"MX0401Jumper\"";
-                const size_t at = mission.find(Brain);
-                REQUIRE(at != std::string::npos);
-                mission.replace(at, Brain.size(), "\"zzguard\"");
-                Drop(script, Including(AceHuntLookouts));
-                Put(script, "static integer      ScenarioResult;", "eternal integer Signal;\r\n            ");
-            },
-            {{"warriors\\zzguard.abl", guard}, {"warriors\\zzguard.abi", "    Seen = Signal;\r\n"}});
+    const auto putNamed = [&game, &guard](std::string_view room, bool isKept)
+    {
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [isKept](std::string& mission, std::string& script)
+                {
+                    constexpr std::string_view Brain = "\"MX0401Jumper\"";
+                    const size_t at = mission.find(Brain);
+                    REQUIRE(at != std::string::npos);
+                    mission.replace(at, Brain.size(), "\"zzguard\"");
+
+                    if (isKept)
+                    {
+                        KeepAsScript(script);
+                    }
+
+                    Drop(script, Including(AceHuntLookouts));
+                    Put(script, "static integer      ScenarioResult;", "eternal integer Signal;\r\n            ");
+                },
+                {{"warriors\\zzguard.abl", guard}, {"warriors\\zzguard.abi", "    Seen = Signal;\r\n"}});
+    };
+
+    putNamed("counted", false);
+    const SoloCopy counted = CopyOf(game, "counted");
+    CHECK(!counted.isLost);
+    CHECK_EQ(counted.own, "");
+    CHECK_EQ(scriptWords(TextOf(GameFiles(EditorDataPath() + "\\"), "data\\missions\\copyofcounted_VAR.ABI")),
+             std::vector<std::string>({"?"}));
+    CHECK_EQ(counted.mistake, "none");
+
+    putNamed("signal", true);
     const SoloCopy copy = CopyOf(game, "signal");
     CHECK(!copy.isLost);
     CHECK(copy.own.contains("eternal integer Signal;"));
@@ -1995,7 +2090,12 @@ TEST_CASE("Solo read back: an objective to capture is the script's where that ca
     game.TakeUnitArchive();
     const auto kindOfFirst = [&game](std::string_view room, const Change& change)
     {
-        PutSolo(game, room, "mis0206", "mis0206", change);
+        PutSolo(game, room, "mis0206", "mis0206",
+                [&change](std::string& mission, std::string& script)
+                {
+                    KeepAsScript(script);
+                    change(mission, script);
+                });
         MapDocument document;
         OpenSolo(document, room);
         CHECK(!document.isScriptLost);

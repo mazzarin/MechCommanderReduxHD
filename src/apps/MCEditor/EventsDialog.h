@@ -60,7 +60,8 @@ protected:
     afx_msg void OnNameChanged();
     /// <summary>A name the event can't have gives way to the one it has as the keys leave the field.</summary>
     afx_msg void OnNameLeft();
-    afx_msg void OnAgain();
+    /// <summary>How often the event may happen, picked.</summary>
+    afx_msg void OnTimes();
 
     afx_msg void OnLinePicked(UINT nID, NMHDR* pNMHDR, LRESULT* pResult);
     afx_msg void OnLineDoubleClicked(UINT nID, NMHDR* pNMHDR, LRESULT* pResult);

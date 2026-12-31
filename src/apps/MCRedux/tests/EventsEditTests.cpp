@@ -150,6 +150,13 @@ a solo mission
 0: An objective is done or failed | Objective 1 (destroy all enemies) is done
 0: Units are fighting | The guard is fighting
 0: Any of these | Any of these: none | Add a condition.
+0: All of these | All of these: none | Add a condition.
+0: Units are lost | All of the enemy's units are destroyed
+0: A switch is on or off | The switch "" is on | No event has a switch yet. First add an action that turns on one.
+0: A counter has a number | The counter "" is at least 1 | No event has a counter yet. First add an action that changes one.
+0: A timer runs out | The timer "" has run out | No event has a timer yet. First add an action that starts one.
+0: The alarm was raised | The alarm was raised
+0: A gate is open or closed | No building is open | No gate has a name yet. Pick one on the map.
 1: Units are near a place | One of the player's units is within 100 m of the depot
 1: A building is damaged | The depot is at least 50 % damaged
 1: Buildings are destroyed | The depot is destroyed
@@ -162,6 +169,13 @@ a solo mission
 1: Units are fighting | The guard is fighting
 1: Any of these | Any of these: none | Add a condition.
 1: By chance | 50 % of the time
+1: All of these | All of these: none | Add a condition.
+1: Units are lost | All of the enemy's units are destroyed
+1: A switch is on or off | The switch "" is on | No event has a switch yet. First add an action that turns on one.
+1: A counter has a number | The counter "" is at least 1 | No event has a counter yet. First add an action that changes one.
+1: A timer runs out | The timer "" has run out | No event has a timer yet. First add an action that starts one.
+1: The alarm was raised | The alarm was raised
+1: A gate is open or closed | No building is open | No gate has a name yet. Pick one on the map.
 2: Play the computer's voice | The computer's voice: Objective complete
 2: Wake units | Wake no unit | No unit is asleep. Choose Asleep until woken in a unit's settings.
 2: Show a place on the map | Show the player the map within 100 m of the depot
@@ -175,9 +189,20 @@ a solo mission
 2: Wait | Wait 10 seconds
 2: Decide an objective | Mark objective 1 (destroy all enemies) as done
 2: Change a building's side | Give the depot to the player and the allies
-2: Allow or refuse a capture | Allow the capture of the depot
+2: Allow or refuse a capture | Allow the capture of no building | Tick a building or a vehicle.
 2: Sound or stop the alarm | Sound the alarm
 2: Make an earthquake | Make an earthquake of 100 % within 500 m of the depot
+2: Turn a switch on or off | Turn the switch "" on | Type a name for the switch.
+2: Change a counter | Add 1 to the counter "" | Type a name for the counter.
+2: Start a timer | Start the timer "" at 60 seconds | Type a name for the timer.
+2: Turn buildings on or off | Turn on the depot
+2: Show or hide contacts | Show the depot as a contact
+2: Change a building's picture | Give the depot the plain picture
+2: Put salvage in a building | Put salvage in the depot: none | Choose the parts.
+2: Give the player a strike | Give the player 1 small artillery strike
+2: Play a sound | Play the sound of the alarm
+2: Close repair bays | Close no repair bay | No building has a name yet. Pick one on the map.
+2: End the mission | End the mission: it is won
 )";
 
     /// <summary>A map with a text's mission on it.</summary>
@@ -428,7 +453,7 @@ TEST_CASE("Events box: events are added, copied, named, moved and taken out")
     CHECK_EQ(edit.moveLine(0, {EventList::When, 1}, -1), 0U);
     edit.removeLine(0, {EventList::OnlyIf, 0});
     CHECK_EQ(edit.sentences(0, EventList::OnlyIf).size(), 1U);
-    edit.setAgain(0, false);
+    edit.setTimes(0, EventTimes::Once);
     CHECK(!edit.events()[0].Again);
     CHECK(edit.isChanged());
 
@@ -578,7 +603,7 @@ TEST_CASE("Events box: a condition's settings are the map's own things, and say 
     CHECK_EQ(near.mistake(), "That place is off the map.");
     near.setCell(EventSettingId::PlaceCell, 230, 118);
     near.setValue(EventSettingId::Within, std::nullopt);
-    CHECK_EQ(near.mistake(), "Within: type a number from 1 to 2000.");
+    CHECK_EQ(near.mistake(), "Within: type a number from 1 to 5000.");
     near.setValue(EventSettingId::Within, 60);
     CHECK_EQ(Listed(SettingOf(near, EventSettingId::Force).choices), "Team 1\nTeam 2\nThird side\nThese units\n");
     near.setValue(EventSettingId::Force, 3);
@@ -641,14 +666,15 @@ TEST_CASE("Events box: a condition's settings are the map's own things, and say 
     time.setText(EventSettingId::Clock, "0:00");
     CHECK_EQ(time.mistake(), "");
 
-    // Any of these: conditions with an edit of their own, which has no such list in it.
+    // Any of these: conditions with an edit of their own, a list among them too.
     EventPartEdit any = edit.editLine(0, EventList::OnlyIf, 1);
     CHECK(any.isNot());
     CHECK_EQ(any.among().size(), 2U);
-    CHECK(!any.canEditAmong(0));
+    CHECK(any.canEditAmong(0));
     CHECK(any.canEditAmong(1));
     EventPartEdit one = any.editAmong(1);
-    CHECK(!std::ranges::contains(one.kinds(), "Any of these"));
+    CHECK(std::ranges::contains(one.kinds(), "Any of these"));
+    CHECK(!std::ranges::contains(one.kinds(), "All of these"));
     one.setValue(EventSettingId::Seconds, 7);
     any.setAmong(1, one.part());
     any.setAmong(std::nullopt, any.editAmong(std::nullopt).part());

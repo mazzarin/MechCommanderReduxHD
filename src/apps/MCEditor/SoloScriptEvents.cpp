@@ -149,60 +149,6 @@ namespace
         return found != FORCES.end() ? MCOptionalRef<const Force>(*found) : std::nullopt;
     }
 
-    /// <summary>
-    /// The number of a unit as 1998's scripts have it, "VehicleID(CLAN_STAR7 + 1,4,0)", "getVehicleID(CLAN_FORCE,7,2)" or the
-    /// number itself; none for another, as one that the script looks for among those still alive.
-    /// </summary>
-    std::optional<int32_t> unitNumberOf(std::string_view text)
-    {
-        if (const std::optional<int32_t> number = wholeNumberOf(text); number.has_value())
-        {
-            return number;
-        }
-
-        const auto partId = [](const Force& force, std::optional<int32_t> group,
-                               const std::string& slot) -> std::optional<int32_t>
-        {
-            const std::optional<int32_t> place = wholeNumberOf(slot);
-            const bool isOne = group.has_value() && *group >= 0 && *group < MCUnitGroups && place.has_value() &&
-                               *place >= 0 && *place < MCUnitGroupSize;
-            return isOne ? std::optional(MCUnitPartId(force.commander, *group, *place)) : std::nullopt;
-        };
-
-        if (const auto parts = partsOf(text, "getvehicleid(@,?,?)"); parts.has_value())
-        {
-            const MCOptionalRef<const Force> force = forceNamed(parts->front());
-            return force.has_value() ? partId(*force, wholeNumberOf((*parts)[1]), parts->back()) : std::nullopt;
-        }
-
-        auto parts = partsOf(text, "vehicleid(@,?,0)");
-        int32_t more = 0;
-
-        if (!parts.has_value())
-        {
-            parts = partsOf(text, "vehicleid(@+?,?,0)");
-            more = parts.has_value() ? wholeNumberOf((*parts)[1]).value_or(-1) : 0;
-        }
-
-        if (!parts.has_value() || more < 0)
-        {
-            return std::nullopt;
-        }
-
-        const std::string_view group = parts->front();
-
-        for (const Force& force : FORCES)
-        {
-            if (group.starts_with(force.group))
-            {
-                const std::optional<int32_t> first = wholeNumberOf(group.substr(force.group.size()));
-                return partId(force, first.has_value() ? std::optional(*first + more) : std::nullopt, parts->back());
-            }
-        }
-
-        return std::nullopt;
-    }
-
     class ScriptEventReader
     {
     public:
@@ -373,38 +319,8 @@ namespace
 
         std::optional<MCEventThing> thingAt(const Point& point) const
         {
-            return point.at[0].has_value() && point.at[1].has_value() ? thingAt(*point.at[0], *point.at[1])
+            return point.at[0].has_value() && point.at[1].has_value() ? eventPlaceAt(_map, *point.at[0], *point.at[1])
                                                                       : std::nullopt;
-        }
-
-        /// <summary>A place in map units as an event has it; none off the map.</summary>
-        std::optional<MCEventThing> thingAt(double x, double y) const
-        {
-            // Past any ground's.
-            constexpr double Furthest = 1'000'000.0;
-
-            if (!(std::abs(x) <= Furthest) || !(std::abs(y) <= Furthest))
-            {
-                return std::nullopt;
-            }
-
-            const auto wholeX = static_cast<int32_t>(std::lround(x));
-            const auto wholeY = static_cast<int32_t>(std::lround(y));
-            MCMapCell cell;
-            _map.worldToCell(wholeX, wholeY, &cell.Col, &cell.Row);
-
-            if (!_map.isCellInGrid(cell.Col, cell.Row))
-            {
-                return std::nullopt;
-            }
-
-            int32_t middleX = 0;
-            int32_t middleY = 0;
-            _map.cellToWorld(cell.Col, cell.Row, &middleX, &middleY);
-            const MCEventThing thing{.Name = {}, .Cell = cell, .ShiftX = wholeX - middleX, .ShiftY = wholeY - middleY};
-            const bool isNear =
-                std::abs(thing.ShiftX) <= MCEventLimit::Shift && std::abs(thing.ShiftY) <= MCEventLimit::Shift;
-            return isNear ? std::optional(thing) : std::nullopt;
         }
 
         /// <summary>
@@ -428,14 +344,14 @@ namespace
                 return unit.side == who->get().side && unit.entryTime == MCUnitEntry::InPlay && !unit.joinsPlayer;
             };
 
-            if (isPastEveryCorner(*radius, x, y))
+            if (isPastEveryCorner(_map, *radius, x, y))
             {
                 return who->get().event == MCEventForce::First || std::ranges::any_of(_map.movers, awake)
                            ? std::optional(MCEventCondition{.Ask = MCEventAsk::Time, .Seconds = 0})
                            : std::nullopt;
             }
 
-            const std::optional<MCEventThing> place = thingAt(x, y);
+            const std::optional<MCEventThing> place = eventPlaceAt(_map, x, y);
             const double whole = std::floor(*radius);
 
             if (!place.has_value() || whole != *radius || *radius > MCEventLimit::Within)
@@ -448,24 +364,6 @@ namespace
                                     .Force = who->get().event,
                                     .Within = static_cast<int32_t>(whole),
                                     .Number = 1};
-        }
-
-        bool isPastEveryCorner(double radius, double x, double y) const
-        {
-            // Of the last cell's middle, its own corner is a little further.
-            constexpr double Rest = 10.0;
-            const int32_t cols = _map.maxRow * MAP_CELLS_PER_TILE;
-            const int32_t rows = _map.maxCol * MAP_CELLS_PER_TILE;
-            const std::array<MCMapCell, 4> corners = {
-                {{.Col = 0, .Row = 0}, {.Col = cols, .Row = 0}, {.Col = 0, .Row = rows}, {.Col = cols, .Row = rows}}};
-            return std::ranges::all_of(corners,
-                                       [&](const MCMapCell& corner)
-                                       {
-                                           int32_t cornerX = 0;
-                                           int32_t cornerY = 0;
-                                           _map.cellToWorld(corner.Col, corner.Row, &cornerX, &cornerY);
-                                           return std::hypot(cornerX - x, cornerY - y) * METERS + Rest < radius;
-                                       });
         }
 
         /// <summary>
@@ -605,8 +503,14 @@ namespace
             if (const std::optional<Setting> sets = settingIn(text, SETS_ACTIVE); sets.has_value() && sets->isTrue)
             {
                 const std::optional<ScriptedUnit> unit = unitOf(sets->of);
-                return unit.has_value() && unit->unit->entryTime == MCUnitEntry::Asleep &&
-                       addUnit(deed, MCEventAct::Wake, *unit->unit);
+
+                if (!unit.has_value() || unit->unit->entryTime != MCUnitEntry::Asleep)
+                {
+                    return false;
+                }
+
+                addUnit(deed, {.Act = MCEventAct::Wake}, *unit->unit);
+                return true;
             }
 
             if (text.starts_with(Creates) && text.ends_with(')'))
@@ -614,14 +518,21 @@ namespace
                 const std::optional<ScriptedUnit> unit =
                     unitOf(text.substr(Creates.size(), text.size() - Creates.size() - 1));
 
-                if (!unit.has_value() || unit->unit->entryTime != MCUnitEntry::OutOfPlay || !unit->isAwake)
+                if (!unit.has_value() || unit->unit->entryTime != MCUnitEntry::OutOfPlay)
                 {
                     return false;
                 }
 
                 if (!time.has_value())
                 {
-                    return addUnit(deed, MCEventAct::BringIn, *unit->unit);
+                    addUnit(deed, {.Act = MCEventAct::BringIn, .IsSilent = !unit->isAwake}, *unit->unit);
+                    return true;
+                }
+
+                // One that comes in at a time is awake then.
+                if (!unit->isAwake)
+                {
+                    return false;
                 }
 
                 deed.arrivals.emplace_back(unit->unit, *time);
@@ -644,16 +555,23 @@ namespace
             return std::ranges::any_of(_map.events, brings) || std::ranges::any_of(_events, brings);
         }
 
-        static bool addUnit(Deed& deed, MCEventAct act, const MoverObject& unit)
+        /// <summary>
+        /// Has the deed do <paramref name="act"/> to the unit, with those before it that it does the same to: one that comes
+        /// in asleep isn't with those that are awake.
+        /// </summary>
+        static void addUnit(Deed& deed, const MCEventAction& act, const MoverObject& unit)
         {
-            if (deed.does.empty() || deed.does.back().Act != act ||
+            if (deed.does.empty() || deed.does.back().Act != act.Act || deed.does.back().IsSilent != act.IsSilent ||
                 deed.does.back().Units.size() >= MCEventLimit::Things)
             {
-                deed.does.push_back({.Act = act});
+                deed.does.push_back(act);
             }
 
-            deed.does.back().Units.push_back(unit.name);
-            return true;
+            // The player's lances after the first have the same units that join them, by which of those they fill.
+            if (std::vector<std::string>& units = deed.does.back().Units; !std::ranges::contains(units, unit.name))
+            {
+                units.push_back(unit.name);
+            }
         }
 
         /// <summary>
@@ -999,6 +917,110 @@ namespace
         /// <summary>The buildings that the script's start lets be captured.</summary>
         std::set<const EditorObject*> _capturable;
     };
+}
+
+std::optional<int32_t> unitNumberOf(std::string_view text)
+{
+    if (const std::optional<int32_t> number = wholeNumberOf(text); number.has_value())
+    {
+        return number;
+    }
+
+    const auto partId = [](const Force& force, std::optional<int32_t> group,
+                           const std::string& slot) -> std::optional<int32_t>
+    {
+        const std::optional<int32_t> place = wholeNumberOf(slot);
+        const bool isOne = group.has_value() && *group >= 0 && *group < MCUnitGroups && place.has_value() &&
+                           *place >= 0 && *place < MCUnitGroupSize;
+        return isOne ? std::optional(MCUnitPartId(force.commander, *group, *place)) : std::nullopt;
+    };
+
+    // The commander himself in place of his force.
+    if (const auto parts = partsOf(text, "getvehicleid(?,?,?)"); parts.has_value())
+    {
+        const std::optional<int32_t> commander = wholeNumberOf(parts->front());
+        const auto force = std::ranges::find(FORCES, commander.value_or(-1), &Force::commander);
+        return force != FORCES.end() ? partId(*force, wholeNumberOf((*parts)[1]), parts->back()) : std::nullopt;
+    }
+
+    if (const auto parts = partsOf(text, "getvehicleid(@,?,?)"); parts.has_value())
+    {
+        const MCOptionalRef<const Force> force = forceNamed(parts->front());
+        return force.has_value() ? partId(*force, wholeNumberOf((*parts)[1]), parts->back()) : std::nullopt;
+    }
+
+    auto parts = partsOf(text, "vehicleid(@,?,0)");
+    int32_t more = 0;
+
+    if (!parts.has_value())
+    {
+        parts = partsOf(text, "vehicleid(@+?,?,0)");
+        more = parts.has_value() ? wholeNumberOf((*parts)[1]).value_or(-1) : 0;
+    }
+
+    if (!parts.has_value() || more < 0)
+    {
+        return std::nullopt;
+    }
+
+    const std::string_view group = parts->front();
+
+    for (const Force& force : FORCES)
+    {
+        if (group.starts_with(force.group))
+        {
+            const std::optional<int32_t> first = wholeNumberOf(group.substr(force.group.size()));
+            return partId(force, first.has_value() ? std::optional(*first + more) : std::nullopt, parts->back());
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::optional<MCEventThing> eventPlaceAt(const EditorMap& map, double x, double y)
+{
+    // Past any ground's.
+    constexpr double Furthest = 1'000'000.0;
+
+    if (!(std::abs(x) <= Furthest) || !(std::abs(y) <= Furthest))
+    {
+        return std::nullopt;
+    }
+
+    const auto wholeX = static_cast<int32_t>(std::lround(x));
+    const auto wholeY = static_cast<int32_t>(std::lround(y));
+    MCMapCell cell;
+    map.worldToCell(wholeX, wholeY, &cell.Col, &cell.Row);
+
+    if (!map.isCellInGrid(cell.Col, cell.Row))
+    {
+        return std::nullopt;
+    }
+
+    int32_t middleX = 0;
+    int32_t middleY = 0;
+    map.cellToWorld(cell.Col, cell.Row, &middleX, &middleY);
+    const MCEventThing thing{.Name = {}, .Cell = cell, .ShiftX = wholeX - middleX, .ShiftY = wholeY - middleY};
+    const bool isNear = std::abs(thing.ShiftX) <= MCEventLimit::Shift && std::abs(thing.ShiftY) <= MCEventLimit::Shift;
+    return isNear ? std::optional(thing) : std::nullopt;
+}
+
+bool isPastEveryCorner(const EditorMap& map, double radius, double x, double y)
+{
+    // Of the last cell's middle, its own corner is a little further.
+    constexpr double Rest = 10.0;
+    const int32_t cols = map.maxRow * MAP_CELLS_PER_TILE;
+    const int32_t rows = map.maxCol * MAP_CELLS_PER_TILE;
+    const std::array<MCMapCell, 4> corners = {
+        {{.Col = 0, .Row = 0}, {.Col = cols, .Row = 0}, {.Col = 0, .Row = rows}, {.Col = cols, .Row = rows}}};
+    return std::ranges::all_of(corners,
+                               [&](const MCMapCell& corner)
+                               {
+                                   int32_t cornerX = 0;
+                                   int32_t cornerY = 0;
+                                   map.cellToWorld(corner.Col, corner.Row, &cornerX, &cornerY);
+                                   return std::hypot(cornerX - x, cornerY - y) * METERS + Rest < radius;
+                               });
 }
 
 std::set<size_t> readScriptEvents(EditorMap& map, const ScriptOutline& script, const std::set<size_t>& lines,

@@ -175,9 +175,16 @@ void EventsEdit::rename(size_t event, const std::string& name)
     check();
 }
 
-void EventsEdit::setAgain(size_t event, bool isAgain)
+EventTimes EventsEdit::times(size_t event) const
 {
-    at(event).Again = isAgain;
+    const MCMissionEvent& one = events()[event];
+    return one.Always ? EventTimes::AllTheWhile : one.Again ? EventTimes::EachTime : EventTimes::Once;
+}
+
+void EventsEdit::setTimes(size_t event, EventTimes times)
+{
+    at(event).Again = times == EventTimes::EachTime;
+    at(event).Always = times == EventTimes::AllTheWhile;
     check();
 }
 

@@ -317,6 +317,27 @@ namespace
         std::string_view value;
     };
 
+    /// <summary>
+    /// The place of the comma after the first of what the call <paramref name="line"/> gives, past those of a call in it:
+    /// "setcaptureable(getvehicleid(clan_force,1,0),true)".
+    /// </summary>
+    size_t commaAfterFirst(std::string_view line)
+    {
+        int32_t depth = 0;
+
+        for (size_t at = 0; at < line.size(); at++)
+        {
+            depth += line[at] == '(' ? 1 : line[at] == ')' ? -1 : 0;
+
+            if (line[at] == ',' && depth == 1)
+            {
+                return at;
+            }
+        }
+
+        return std::string_view::npos;
+    }
+
     std::optional<Setting> settingOf(std::string_view line)
     {
         const size_t first = line.find_first_of("=([ ");
@@ -330,7 +351,7 @@ namespace
         if (line[first] == '(')
         {
             const std::string_view call = line.substr(0, first);
-            const size_t comma = line.find(',');
+            const size_t comma = commaAfterFirst(line);
             const bool isLast = std::ranges::contains(SETTERS, call) || std::ranges::contains(LAST_ONE_COUNTS, call);
             return isLast && comma != std::string_view::npos
                        ? std::optional(Setting{.what = line.substr(0, comma), .value = line.substr(comma + 1)})
@@ -498,9 +519,37 @@ namespace
 
     /// <summary>
     /// Leaves out of <paramref name="deeds"/>, a script's first time through, each value that a later line sets again.
+    /// <paramref name="isContact"/> says which buildings are a contact before the script does (ScriptNumbers).
     /// </summary>
-    void keepLastValues(std::vector<ScriptDeed>& deeds)
+    void keepLastValues(std::vector<ScriptDeed>& deeds, const std::function<bool(int32_t)>& isContact)
     {
+        // Most buildings are no contact of the sensors as the mission starts, so one made none stays what it is.
+        constexpr std::string_view MadeContact = "setpotentialcontact(#";
+        constexpr std::string_view MadeNone = ",0)";
+        std::set<std::string> contacts;
+
+        for (const ScriptDeed& deed : deeds)
+        {
+            if (deed.text.starts_with(MadeContact) && !deed.text.ends_with(MadeNone))
+            {
+                contacts.insert(deed.text.substr(0, deed.text.find(',')));
+            }
+        }
+
+        std::erase_if(deeds,
+                      [&](const ScriptDeed& deed)
+                      {
+                          if (!deed.text.starts_with(MadeContact) || !deed.text.ends_with(MadeNone) ||
+                              contacts.contains(deed.text.substr(0, deed.text.find(','))))
+                          {
+                              return false;
+                          }
+
+                          const std::string_view number = std::string_view(deed.text).substr(MadeContact.size());
+                          return isContact == nullptr ||
+                                 !isContact(wholeNumberOf(number.substr(0, number.find(','))).value_or(0));
+                      });
+
         std::set<std::string, std::less<>> set;
         std::vector<ScriptDeed> kept;
 
@@ -797,7 +846,7 @@ void ScriptMeaning::readSections()
         {
             values.lookout = EVERY_LOOKOUT;
             function.then = deedsOf(lines, values, 0);
-            keepLastValues(function.then);
+            keepLastValues(function.then, _numbers.isContact);
         }
         else if (function.text != MESSAGES)
         {
@@ -1014,7 +1063,11 @@ void ScriptMeaning::addDeed(std::vector<ScriptDeed>& deeds, const Lines& lines, 
     bool isLeftOut = false;
     std::string said = meaningOf(words, values, isLeftOut);
 
-    if (!isLeftOut && !(words.size() > 1 && words[1] == "=" && isAlways(words[0])))
+    const size_t call = said.find('(');
+    const bool isOfNothing = isOfGone(said) || (call != std::string::npos && !said.substr(0, call).contains('=') &&
+                                                isOfGone(std::string_view(said).substr(call + 1)));
+
+    if (!isLeftOut && !isOfNothing && !(words.size() > 1 && words[1] == "=" && isAlways(words[0])))
     {
         addWhole(deeds, {.text = std::move(said), .line = check.line, .then = {}, .otherwise = {}});
     }
@@ -1051,6 +1104,37 @@ bool ScriptMeaning::addMessage(std::vector<ScriptDeed>& deeds, const Lines& line
     std::ranges::move(deedsOf(message, inside, depth + 1), std::back_inserter(deeds));
     values.x = inside.x;
     values.point = inside.point;
+    return true;
+}
+
+bool ScriptMeaning::isOfGone(std::string_view said) const
+{
+    constexpr std::string_view Digits = "0123456789";
+
+    if (_numbers.isGone == nullptr || !said.starts_with('#'))
+    {
+        return false;
+    }
+
+    const std::optional<int32_t> number = wholeNumberOf(said.substr(1, said.find_first_not_of(Digits, 1) - 1));
+    return number.has_value() && _numbers.isGone(*number);
+}
+
+bool ScriptMeaning::leaveOutGone(std::vector<std::string>& conditions) const
+{
+    constexpr std::string_view Dead = "isdead(";
+    constexpr std::array<std::string_view, 3> Never = {"isalive(", "iscaptured(", "not isdead("};
+    const auto asks = [this](std::string_view condition, std::string_view what)
+    { return condition.starts_with(what) && isOfGone(condition.substr(what.size())); };
+
+    if (std::ranges::any_of(
+            conditions, [&](const std::string& condition)
+            { return std::ranges::any_of(Never, [&](std::string_view what) { return asks(condition, what); }); }))
+    {
+        return false;
+    }
+
+    std::erase_if(conditions, [&](const std::string& condition) { return asks(condition, Dead); });
     return true;
 }
 
@@ -1099,6 +1183,16 @@ void ScriptMeaning::addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& 
     bool isPartial = false;
     std::vector<std::string> conditions = conditionsOf(_script.lines[check.line].text, values, isPartial);
     Values holds = values;
+
+    if (!leaveOutGone(conditions))
+    {
+        std::ranges::move(
+            deedsOf({.list = &check.otherwise, .first = 0, .last = check.otherwise.size()}, holds, depth + 1),
+            std::back_inserter(deeds));
+        values.x = holds.x;
+        values.point = holds.point;
+        return;
+    }
 
     if (conditions.size() == 1 && partsOf(conditions.front(), "lop?").has_value())
     {
@@ -1605,6 +1699,27 @@ ScriptDifferences scriptDifferences(const std::vector<ScriptDeed>& first, const 
     ScriptDifferences differences;
     compare(first, second, nullptr, nullptr, differences);
     return differences;
+}
+
+bool isSetAgain(const ScriptDeed& deed, const ScriptDeed& part)
+{
+    const auto isLine = [](const ScriptDeed& one) { return one.then.empty() && one.otherwise.empty(); };
+    const std::string_view text = deed.text;
+    const std::optional<Setting> setting = settingOf(text);
+
+    if (part.text != START || !isLine(deed) || !setting.has_value() ||
+        !std::ranges::contains(SETTERS, text.substr(0, text.find('('))))
+    {
+        return false;
+    }
+
+    return std::ranges::any_of(part.then,
+                               [&](const ScriptDeed& other)
+                               {
+                                   const std::optional<Setting> later = settingOf(other.text);
+                                   return isLine(other) && other.line > deed.line && later.has_value() &&
+                                          later->what == setting->what;
+                               });
 }
 
 bool undoEachOther(const ScriptDeed& one, const ScriptDeed& other)

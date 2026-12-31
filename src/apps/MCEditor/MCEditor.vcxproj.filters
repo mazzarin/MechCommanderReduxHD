@@ -277,8 +277,12 @@
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SaveName.cpp" />
     <ClCompile Include="ScriptCarry.cpp" />
+    <ClCompile Include="ScriptConditions.cpp" />
     <ClCompile Include="ScriptMistake.cpp" />
     <ClCompile Include="ScriptOutline.cpp" />
+    <ClCompile Include="ScriptRules.cpp" />
+    <ClCompile Include="ScriptTranslator.cpp" />
+    <ClCompile Include="ScriptTree.cpp" />
     <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SearchList.cpp" />
     <ClCompile Include="SelectTool.cpp" />
@@ -686,8 +690,12 @@
     <ClInclude Include="SaveDialog.h" />
     <ClInclude Include="SaveName.h" />
     <ClInclude Include="ScriptCarry.h" />
+    <ClInclude Include="ScriptConditions.h" />
     <ClInclude Include="ScriptMistake.h" />
     <ClInclude Include="ScriptOutline.h" />
+    <ClInclude Include="ScriptRules.h" />
+    <ClInclude Include="ScriptTranslator.h" />
+    <ClInclude Include="ScriptTree.h" />
     <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SearchList.h" />

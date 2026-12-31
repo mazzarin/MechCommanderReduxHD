@@ -1,12 +1,17 @@
 #include "stdafx.h"
 #include "MissionWriteBack.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <functional>
+#include <iterator>
+#include <set>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include "DaoDatabase.h"
 #include "EditorFiles.h"
@@ -218,9 +223,10 @@ namespace
     std::expected<WrittenMission, std::string> writeScriptsWith(EditorMap& map, const CString& name,
                                                                 const OwnScript& own)
     {
+        const std::set<std::string> known = namesUnitsKnow(map);
         return writeApart(
             name, [&](DaoDatabase& rows) { return map.saveRows(rows, name, MissionSave::Full); },
-            [&](FitAbl& writer) { tellWriter(writer, map, own); });
+            [&](FitAbl& writer) { tellWriter(writer, map, own, known); });
     }
 }
 
@@ -252,11 +258,14 @@ std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map)
         });
 }
 
-void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own)
+void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own, const std::set<std::string>& known)
 {
     writer.objectiveTargets = map.objectiveTargetIds();
     writer.musicTrack = map.musicTrack;
-    writer.events = eventsScriptOf(map);
+    writer.namesForUnits = namesForUnits(map, known);
+    std::vector<std::string> taken = own.words;
+    std::ranges::transform(writer.namesForUnits, std::back_inserter(taken), &std::pair<std::string, int32_t>::first);
+    writer.events = eventsScriptOf(map, taken);
     writer.ordersTold = map.ordersTold;
     writer.hasJoiningUnits = map.hasJoiningUnits();
     writer.capturable = partsToCapture(map);

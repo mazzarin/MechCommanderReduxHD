@@ -1,5 +1,6 @@
 #include "mission/MCMissionEvents.h"
 
+#include "mission/MCKeptNames.h"
 #include "mission/MCMissionEventFields.h"
 
 #include <algorithm>
@@ -49,6 +50,24 @@ namespace
         }
     }
 
+    /// <summary>The names of the switches, counters or timers that <paramref name="asks"/> ask about.</summary>
+    void AddKept(const std::vector<MCEventCondition>& asks, MCEventAct kind, std::vector<std::string>& names)
+    {
+        const MCEventAsk asked = kind == MCEventAct::Switch    ? MCEventAsk::Switch
+                                 : kind == MCEventAct::Counter ? MCEventAsk::Counter
+                                                               : MCEventAsk::Timer;
+
+        for (const MCEventCondition& ask : asks)
+        {
+            if (ask.Ask == asked)
+            {
+                AddNames({ask.Event}, names);
+            }
+
+            AddKept(ask.Among, kind, names);
+        }
+    }
+
     /// <summary>The buildings that <paramref name="asks"/> wait to see captured.</summary>
     void AddCaptured(const std::vector<MCEventCondition>& asks, std::vector<std::string>& names)
     {
@@ -92,6 +111,7 @@ namespace
             {
                 _event = event.Name;
                 const std::string path = std::format("{}/{}", EventsKey, event.Name);
+                Always(path, event);
 
                 for (size_t i = 0; i < event.When.size(); i++)
                 {
@@ -129,6 +149,83 @@ namespace
             May,
             Never,
         };
+
+        /// <summary>
+        /// Notes what an event that happens all the while can't be or do: over in a moment, it would be said, sounded or
+        /// called some 15 times a second.
+        /// </summary>
+        void Always(const std::string& path, const MCMissionEvent& event)
+        {
+            if (!event.Always)
+            {
+                return;
+            }
+
+            const std::string at = std::format("{}/{}", path, AlwaysKey);
+            OnlyForSolo(at, AlwaysKey);
+
+            if (event.Again)
+            {
+                Note(at, std::format("an event has {} or \"again\", not both", Quoted(AlwaysKey)));
+            }
+
+            constexpr std::array<MCEventAct, 8> Once = {MCEventAct::Wait,    MCEventAct::Say,    MCEventAct::Voice,
+                                                        MCEventAct::Orders,  MCEventAct::Strike, MCEventAct::Earthquake,
+                                                        MCEventAct::Support, MCEventAct::Salvage};
+
+            for (size_t i = 0; i < event.Do.size(); i++)
+            {
+                if (std::ranges::contains(Once, event.Do[i].Act))
+                {
+                    Note(std::format("{}/{}/{}", path, DoKey, i + 1),
+                         std::format("an event with {} can't have {}", Quoted(AlwaysKey),
+                                     Quoted(MCEventWords::Acts[static_cast<size_t>(event.Do[i].Act)])));
+                }
+            }
+        }
+
+        /// <summary>Notes, in a match, what only a solo mission's events have.</summary>
+        void OnlyForSolo(std::string_view path, std::string_view key)
+        {
+            if (_mission.Kind == MCMissionKind::Match)
+            {
+                Note(path, std::format("{} is for a solo mission", Quoted(key)));
+            }
+        }
+
+        /// <summary>A place that units are near: a building's, a unit's where it is then, or a cell's.</summary>
+        void NearPlace(std::string_view path, std::string_view key, const std::vector<MCEventThing>& things)
+        {
+            if (things.empty() || things.front().Cell.has_value() ||
+                !_mission.FindUnit(things.front().Name).has_value())
+            {
+                Buildings(path, key, things, Cells::May);
+            }
+            else
+            {
+                OnlyForSolo(path, "near a unit");
+            }
+        }
+
+        /// <summary>
+        /// What may be captured or holds parts: buildings, and in a solo mission vehicles too (EventOnMapChecks says that a
+        /// unit is one).
+        /// </summary>
+        void Prizes(std::string_view path, std::string_view key, const std::vector<MCEventThing>& things)
+        {
+            for (size_t i = 0; i < things.size(); i++)
+            {
+                if (!things[i].Cell.has_value() && _mission.FindUnit(things[i].Name).has_value() &&
+                    !_mission.FindBuilding(things[i].Name).has_value())
+                {
+                    OnlyForSolo(std::format("{}/{}/{}", path, key, i), "a unit here");
+                }
+                else
+                {
+                    Buildings(path, key, {things[i]}, Cells::Never);
+                }
+            }
+        }
 
         void Buildings(std::string_view path, std::string_view key, const std::vector<MCEventThing>& things,
                        Cells cells)
@@ -196,6 +293,11 @@ namespace
         {
             const std::string_view key = MCEventWords::Asks[static_cast<size_t>(ask.Ask)];
 
+            if (MCIsForSolo(ask.Ask))
+            {
+                OnlyForSolo(path, key);
+            }
+
             switch (ask.Ask)
             {
                 case MCEventAsk::Time:
@@ -215,9 +317,16 @@ namespace
                 {
                     Buildings(path, key, ask.Things, Cells::May);
 
-                    if (ask.Number > static_cast<int32_t>(ask.Things.size()))
+                    if (ask.Train > 0)
                     {
-                        Note(path, std::format("{} of {} can't be destroyed", ask.Number, ask.Things.size()));
+                        OnlyForSolo(path, TrainKey);
+                        Cars(path, key, ask);
+                    }
+
+                    if (const size_t count = ask.Train > 0 ? ask.Cars.size() : ask.Things.size();
+                        ask.Number > static_cast<int32_t>(count))
+                    {
+                        Note(path, std::format("{} of {} can't be destroyed", ask.Number, count));
                     }
 
                     break;
@@ -230,8 +339,14 @@ namespace
                 }
                 case MCEventAsk::Near:
                 {
-                    Buildings(path, key, ask.Things, Cells::May);
+                    NearPlace(path, key, ask.Things);
                     Units(path, WhoKey, ask.Units);
+
+                    if (ask.Train > 0)
+                    {
+                        Train(path, TrainKey, ask.Train);
+                    }
+
                     break;
                 }
                 case MCEventAsk::UnitsLeft:
@@ -274,7 +389,34 @@ namespace
 
                     break;
                 }
+                case MCEventAsk::UnitsLost:
+                {
+                    Units(path, key, ask.Units);
+
+                    if (!ask.Force.has_value() && ask.Number > static_cast<int32_t>(ask.Units.size()))
+                    {
+                        Note(path, std::format("{} of {} units can't be lost", ask.Number, ask.Units.size()));
+                    }
+
+                    // The game counts those of a force that are captured or gone, and can't say that all of them are.
+                    if (ask.Force.has_value() && ask.Number == 0 &&
+                        (ask.Loss == MCUnitLoss::Captured || ask.Loss == MCUnitLoss::Withdrawn))
+                    {
+                        Note(path, "a force that is captured or withdrawn needs a number: \"at least\"");
+                    }
+
+                    break;
+                }
+                case MCEventAsk::Gate:
+                    Buildings(path, key, ask.Things, Cells::Never);
+                    break;
+                case MCEventAsk::Switch:
+                case MCEventAsk::Counter:
+                case MCEventAsk::Timer:
+                case MCEventAsk::Alarm:
+                    break;
                 case MCEventAsk::AnyOf:
+                case MCEventAsk::AllOf:
                 case MCEventAsk::Not:
                 {
                     for (size_t i = 0; i < ask.Among.size(); i++)
@@ -283,6 +425,22 @@ namespace
                     }
 
                     break;
+                }
+            }
+        }
+
+        /// <summary>Notes a car that the train of <paramref name="ask"/> doesn't have.</summary>
+        void Cars(const std::string& path, std::string_view key, const MCEventCondition& ask)
+        {
+            Train(path, TrainKey, ask.Train);
+            const auto count = std::ranges::count(_mission.TrainCars, ask.Train, &MCMissionTrainCar::Train);
+
+            for (size_t i = 0; count > 0 && i < ask.Cars.size(); i++)
+            {
+                if (ask.Cars[i] > count)
+                {
+                    Note(std::format("{}/{}/{}", path, key, i),
+                         std::format("train {} has {} cars, and no car {}", ask.Train, count, ask.Cars[i]));
                 }
             }
         }
@@ -319,6 +477,11 @@ namespace
         {
             const std::string_view key = MCEventWords::Acts[static_cast<size_t>(act.Act)];
 
+            if (MCIsForSolo(act.Act) && act.Act != MCEventAct::TrainSpeed)
+            {
+                OnlyForSolo(path, key);
+            }
+
             switch (act.Act)
             {
                 case MCEventAct::Say:
@@ -337,6 +500,12 @@ namespace
                 case MCEventAct::Wait:
                 case MCEventAct::Voice:
                 case MCEventAct::Alarm:
+                case MCEventAct::Switch:
+                case MCEventAct::Counter:
+                case MCEventAct::Timer:
+                case MCEventAct::Sound:
+                case MCEventAct::Support:
+                case MCEventAct::End:
                     break;
                 case MCEventAct::Wake:
                     Entries(path, key, act, MCUnitEntry::Asleep, MCMissionWords::Asleep);
@@ -355,14 +524,49 @@ namespace
                 case MCEventAct::Earthquake:
                     Buildings(path, key, act.Things, Cells::May);
                     break;
-                case MCEventAct::Side:
                 case MCEventAct::Capture:
+                case MCEventAct::Salvage:
+                {
+                    Prizes(path, key, act.Things);
+
+                    if (act.Act == MCEventAct::Salvage && act.Parts.empty())
+                    {
+                        Note(path, std::format("{} needs its parts", Quoted(key)));
+                    }
+
+                    break;
+                }
+                case MCEventAct::Side:
+                case MCEventAct::Power:
+                case MCEventAct::Contact:
+                {
+                    if (act.OnSensors && !act.IsFirst)
+                    {
+                        Note(path, "sensors find only a contact that is shown");
+                    }
+
+                    // 1998's missions do these with walls and bridges too.
+                    Buildings(path, key, act.Things, _mission.Kind == MCMissionKind::Solo ? Cells::May : Cells::Never);
+                    break;
+                }
                 case MCEventAct::Gate:
+                case MCEventAct::Animation:
+                case MCEventAct::CloseBay:
                     Buildings(path, key, act.Things, Cells::Never);
                     break;
                 case MCEventAct::Marker:
                 {
-                    if (!act.At.has_value())
+                    if (act.Train > 0)
+                    {
+                        OnlyForSolo(path, TrainKey);
+                        Train(path, TrainKey, act.Train);
+                    }
+                    else if (!act.Named.empty())
+                    {
+                        OnlyForSolo(path, WithKey);
+                        Unit(std::format("{}/{}", path, WithKey), act.Named);
+                    }
+                    else if (!act.At.has_value())
                     {
                         Note(path, std::format("{} needs \"at\"", Quoted(key)));
                     }
@@ -560,12 +764,50 @@ namespace
 
                     return why;
                 }
+                case MCEventAsk::AllOf:
+                    return WhyNotAll(ask.Among);
                 case MCEventAsk::Near:
+                    return ask.Train > 0 ? std::nullopt : WhyNotIn(ask);
                 case MCEventAsk::Fighting:
                     return WhyNotIn(ask);
+                case MCEventAsk::Switch:
+                    return ask.IsDone && !IsSet(MCEventAct::Switch, ask.Event) && !CanUnitsSet(ask.Event)
+                               ? std::optional(std::format("no event turns on the switch {}", Quoted(ask.Event)))
+                               : std::nullopt;
+                case MCEventAsk::Timer:
+                    return !IsSet(MCEventAct::Timer, ask.Event)
+                               ? std::optional(std::format("no event starts the timer {}", Quoted(ask.Event)))
+                               : std::nullopt;
                 default:
                     return std::nullopt;
             }
+        }
+
+        /// <summary>
+        /// Whether an event that can happen turns on the switch <paramref name="name"/>, or starts the timer of it.
+        /// </summary>
+        bool IsSet(MCEventAct kind, const std::string& name) const
+        {
+            const auto sets = [kind, &name](const MCEventAction& act)
+            { return act.Act == kind && act.Named == name && (kind != MCEventAct::Switch || act.IsFirst); };
+
+            for (size_t i = 0; i < _canHappen.size(); i++)
+            {
+                if (_canHappen[i] && std::ranges::any_of(_mission.Events[i].Do, sets))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether a script of a unit's can turn on the switch, a name that a script can have (MCKeptNames.h).</summary>
+        bool CanUnitsSet(const std::string& name) const
+        {
+            const bool isScripts = MCIsScriptFlag(name) || MCIsNameForScripts(name);
+            return isScripts && std::ranges::any_of(_mission.Units, [](const MCMissionUnitSource& unit)
+                                                    { return !unit.Script.empty(); });
         }
 
         const MCMissionSource& _mission;
@@ -596,6 +838,30 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
     return names;
 }
 
+std::vector<std::string> MCKeptInEvents(const std::vector<MCMissionEvent>& events, MCEventAct kind)
+{
+    std::vector<std::string> names;
+
+    for (const MCMissionEvent& event : events)
+    {
+        AddKept(event.When, kind, names);
+        AddKept(event.OnlyIf, kind, names);
+
+        for (const MCEventAction& act : event.Do)
+        {
+            // A building's picture may be a counter's number.
+            const bool isRead = act.Act == MCEventAct::Animation && kind == MCEventAct::Counter && !act.Named.empty();
+
+            if (act.Act == kind || isRead)
+            {
+                AddNames({act.Named}, names);
+            }
+        }
+    }
+
+    return names;
+}
+
 std::vector<std::string> MCNamesInEvents(const std::vector<MCMissionEvent>& events)
 {
     std::vector<std::string> names = MCBuildingsOfEvents(events);
@@ -604,7 +870,16 @@ std::vector<std::string> MCNamesInEvents(const std::vector<MCMissionEvent>& even
     {
         AddUnits(event.When, names);
         AddUnits(event.OnlyIf, names);
-        std::ranges::for_each(event.Do, [&names](const MCEventAction& act) { AddNames(act.Units, names); });
+        std::ranges::for_each(event.Do,
+                              [&names](const MCEventAction& act)
+                              {
+                                  AddNames(act.Units, names);
+
+                                  if (act.Act == MCEventAct::Marker && !act.Named.empty())
+                                  {
+                                      AddNames({act.Named}, names);
+                                  }
+                              });
     }
 
     return names;

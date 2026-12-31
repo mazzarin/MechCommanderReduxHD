@@ -970,6 +970,9 @@
     <ClCompile Include="mission\MCEventsScript.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCKeptNames.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCMission.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -3024,6 +3027,9 @@
     <ClInclude Include="mission\MCEventsScript.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCKeptNames.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMission.h">
       <Filter>mission</Filter>
     </ClInclude>
@@ -3094,6 +3100,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScriptPlace.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCScriptWords.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCStagedBattle.h">

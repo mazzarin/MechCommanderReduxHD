@@ -63,7 +63,7 @@ ON_BN_CLICKED(IDC_EVENT_UP, &EventsDialog::OnUp)
 ON_BN_CLICKED(IDC_EVENT_DOWN, &EventsDialog::OnDown)
 ON_EN_CHANGE(IDC_EVENT_NAME, &EventsDialog::OnNameChanged)
 ON_EN_KILLFOCUS(IDC_EVENT_NAME, &EventsDialog::OnNameLeft)
-ON_BN_CLICKED(IDC_EVENT_AGAIN, &EventsDialog::OnAgain)
+ON_CBN_SELCHANGE(IDC_EVENT_TIMES, &EventsDialog::OnTimes)
 ON_NOTIFY_RANGE(LVN_ITEMCHANGED, IDC_EVENT_WHEN_LIST, IDC_EVENT_DO_LIST, &EventsDialog::OnLinePicked)
 ON_NOTIFY_RANGE(NM_DBLCLK, IDC_EVENT_WHEN_LIST, IDC_EVENT_DO_LIST, &EventsDialog::OnLineDoubleClicked)
 ON_NOTIFY_RANGE(LVN_KEYDOWN, IDC_EVENT_WHEN_LIST, IDC_EVENT_DO_LIST, &EventsDialog::OnLineKey)
@@ -99,6 +99,13 @@ BOOL EventsDialog::OnInitDialog()
     {
         list.SetImageList(&_signs, LVSIL_SMALL);
         list.start(LINE_COLUMNS);
+    }
+
+    auto& times = static_cast<CComboBox&>(*GetDlgItem(IDC_EVENT_TIMES));
+
+    for (const CString& choice : _box.timesChoices())
+    {
+        times.AddString(choice);
     }
 
     showEvents();
@@ -204,7 +211,7 @@ void EventsDialog::showEvent()
     const bool wasShowing = std::exchange(_isShowing, true);
     SetDlgItemText(IDC_EVENT_NAME, _box.name());
     _name.SetReadOnly(_box.canRename() ? FALSE : TRUE);
-    CheckDlgButton(IDC_EVENT_AGAIN, _box.isAgain() ? BST_CHECKED : BST_UNCHECKED);
+    static_cast<CComboBox*>(GetDlgItem(IDC_EVENT_TIMES))->SetCurSel(_box.event().has_value() ? _box.times() : -1);
     _isShowing = wasShowing;
     showState();
 }
@@ -220,7 +227,7 @@ void EventsDialog::showState()
     enableButton(*this, IDC_EVENT_UP, _box.canMoveEvent(-1), _events);
     enableButton(*this, IDC_EVENT_DOWN, _box.canMoveEvent(1), _events);
     _name.EnableWindow(hasEvent ? TRUE : FALSE);
-    GetDlgItem(IDC_EVENT_AGAIN)->EnableWindow(hasEvent ? TRUE : FALSE);
+    GetDlgItem(IDC_EVENT_TIMES)->EnableWindow(hasEvent ? TRUE : FALSE);
 
     for (const EventListWords& words : EVENT_LISTS)
     {
@@ -360,9 +367,9 @@ void EventsDialog::takeName()
     }
 }
 
-void EventsDialog::OnAgain()
+void EventsDialog::OnTimes()
 {
-    _box.setAgain(IsDlgButtonChecked(IDC_EVENT_AGAIN) == BST_CHECKED);
+    _box.setTimes(static_cast<CComboBox*>(GetDlgItem(IDC_EVENT_TIMES))->GetCurSel());
     showLines();
     showState();
 }

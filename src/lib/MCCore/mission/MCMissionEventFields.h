@@ -7,6 +7,7 @@
 #include "mission/MCMissionOrderFields.h"
 
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -39,9 +40,20 @@ namespace MCMissionFields
     inline constexpr std::string_view WithinKey = "within";
     inline constexpr std::string_view WhoKey = "who";
     inline constexpr std::string_view ForKey = "for";
+    inline constexpr std::string_view TrainKey = "train";
+    inline constexpr std::string_view NumberKey = "number";
+    inline constexpr std::string_view SecondsKey = "seconds";
+    inline constexpr std::string_view AlwaysKey = "always";
+    inline constexpr std::string_view WithKey = "with";
+    inline constexpr std::string_view PartsKey = "parts";
     /// <summary>For "at least": every one of them.</summary>
     inline constexpr std::array<std::string_view, 1> AllWord = {"all"};
     inline constexpr std::array<int32_t, 1> AllNumber = {0};
+    /// <summary>For a building's picture: the one it has at first, without lights or movement.</summary>
+    inline constexpr std::array<std::string_view, 1> PlainWord = {"plain"};
+    inline constexpr std::array<int32_t, 1> PlainNumber = {-1};
+    /// <summary>For a number that is written whatever it is: no value starts so.</summary>
+    inline constexpr int32_t NoStart = std::numeric_limits<int32_t>::min();
 
     inline MCWords ForcesOf(MCMissionKind kind)
     {
@@ -104,7 +116,17 @@ namespace MCMissionFields
             }
             case MCEventAsk::Destroyed:
             {
-                io.Things(key, ask.Things, MCEventLimit::Things);
+                io.Number(TrainKey, ask.Train, 1, MCMissionLimit::Trains);
+
+                if (ask.Train > 0)
+                {
+                    io.Numbers(key, ask.Cars, 1, MCTrainPartIds);
+                }
+                else
+                {
+                    io.Things(key, ask.Things, MCEventLimit::Things);
+                }
+
                 io.Number(AtLeastKey, ask.Number, 1, static_cast<int32_t>(MCEventLimit::Things));
                 break;
             }
@@ -123,6 +145,13 @@ namespace MCMissionFields
 
                 io.Things(key, ask.Things, 1);
                 io.Number(WithinKey, ask.Within, 1, MCEventLimit::Within, MCEventLimit::WithinStart);
+                io.Number(TrainKey, ask.Train, 1, MCMissionLimit::Trains);
+
+                if (ask.Train > 0)
+                {
+                    break;
+                }
+
                 io.WordOrNames(WhoKey, ask.Force, ask.Units, forces, MCEventLimit::Things);
                 io.WordOrNumber(AtLeastKey, ask.Number, AllWord, AllNumber, MCEventLimit::Units, 1);
                 break;
@@ -131,6 +160,7 @@ namespace MCMissionFields
             {
                 io.WordOrNames(key, ask.Force, ask.Units, forces, MCEventLimit::Things);
                 io.Number("at most", ask.Number, 0, MCEventLimit::Units);
+                io.Flag("awake", ask.IsAwake);
                 break;
             }
             case MCEventAsk::Fighting:
@@ -148,7 +178,7 @@ namespace MCMissionFields
             case MCEventAsk::After:
             {
                 io.Text(key, ask.Event, MCNeed::Must, MCMissionLimit::Name);
-                io.Number("seconds", ask.Seconds, 1, MCMissionLimit::DelaySeconds);
+                io.Number(SecondsKey, ask.Seconds, 1, MCMissionLimit::DelaySeconds);
                 break;
             }
             case MCEventAsk::Objective:
@@ -160,7 +190,51 @@ namespace MCMissionFields
             case MCEventAsk::Chance:
                 io.Number(key, ask.Number, 1, MCMissionLimit::Percent);
                 break;
+            case MCEventAsk::Switch:
+            {
+                io.Text(key, ask.Event, MCNeed::Must, MCMissionLimit::Name);
+                io.Either(IsKey, ask.IsDone, MCEventWords::OnOff, MCNeed::Must);
+                break;
+            }
+            case MCEventAsk::Counter:
+            {
+                io.Text(key, ask.Event, MCNeed::Must, MCMissionLimit::Name);
+                DescribeKind(io, IsKey, ask.Compare, MCEventWords::Compares, MCNeed::Must);
+                io.Number(NumberKey, ask.Number, -MCEventLimit::Count, MCEventLimit::Count, NoStart);
+                break;
+            }
+            case MCEventAsk::Timer:
+            {
+                io.Text(key, ask.Event, MCNeed::Must, MCMissionLimit::Name);
+                io.Number("left", ask.Seconds, 0, MCMissionLimit::DelaySeconds);
+                break;
+            }
+            case MCEventAsk::Alarm:
+            {
+                io.Either(key, ask.IsDone, MCEventWords::Raised, MCNeed::Must);
+
+                if (ask.IsDone)
+                {
+                    io.Number(SecondsKey, ask.Seconds, 1, MCMissionLimit::DelaySeconds);
+                }
+
+                break;
+            }
+            case MCEventAsk::UnitsLost:
+            {
+                io.WordOrNames(key, ask.Force, ask.Units, forces, MCEventLimit::Things);
+                io.WordOrNumber(AtLeastKey, ask.Number, AllWord, AllNumber, MCEventLimit::Units);
+                DescribeKind(io, "how", ask.Loss, MCEventWords::Losses, MCNeed::May);
+                break;
+            }
+            case MCEventAsk::Gate:
+            {
+                io.Things(key, ask.Things, 1);
+                io.Either(IsKey, ask.IsDone, MCEventWords::OpenOrClosed, MCNeed::Must);
+                break;
+            }
             case MCEventAsk::AnyOf:
+            case MCEventAsk::AllOf:
                 io.OneOrList(key, ask.Among, MCEventLimit::Conditions, MCNeed::Must, inside);
                 break;
             case MCEventAsk::Not:
@@ -195,8 +269,16 @@ namespace MCMissionFields
                 break;
             case MCEventAct::Wake:
             case MCEventAct::BringIn:
+            {
                 io.NameOrNames(key, act.Units, MCEventLimit::Things);
+
+                if (!match)
+                {
+                    io.Flag("asleep", act.IsSilent);
+                }
+
                 break;
+            }
             case MCEventAct::Say:
             {
                 io.Text(key, act.Line, MCNeed::Must, MCEventLimit::Line);
@@ -210,8 +292,11 @@ namespace MCMissionFields
                 break;
             }
             case MCEventAct::Alarm:
+            {
                 io.Either(key, act.IsFirst, MCEventWords::OnOff, MCNeed::Must);
+                io.Flag("silent", act.IsSilent);
                 break;
+            }
             case MCEventAct::Destroy:
                 io.Things(key, act.Things, MCEventLimit::Things);
                 break;
@@ -225,6 +310,7 @@ namespace MCMissionFields
             {
                 io.Things(key, act.Things, MCEventLimit::Things);
                 io.Word(IsKey, act.Side, SidesOf(kind), MCNeed::Must);
+                io.Flag("hidden", act.IsSilent);
                 break;
             }
             case MCEventAct::Capture:
@@ -244,6 +330,14 @@ namespace MCMissionFields
                 io.Number(key, act.Number, 1, static_cast<int32_t>(MCMissionLimit::Objectives));
                 team(OfKey);
                 io.Either(IsKey, act.IsFirst, MCEventWords::Done, MCNeed::Must);
+
+                if (!match)
+                {
+                    io.Flag("silent", act.IsSilent);
+                    io.Number("spoken", act.Spoken, 1, MCEventLimit::Spoken);
+                    io.Number("music", act.Music, 1, MCEventLimit::Music);
+                }
+
                 break;
             }
             case MCEventAct::Reveal:
@@ -258,12 +352,23 @@ namespace MCMissionFields
                 io.Number(key, act.Number, 1, static_cast<int32_t>(MCMissionLimit::Objectives));
                 team(OfKey);
                 io.Cell("at", act.At);
+                // In place of a cell: it follows a unit.
+                io.Text(WithKey, act.Named, MCNeed::May, MCMissionLimit::Name);
+                io.Number(TrainKey, act.Train, 1, MCMissionLimit::Trains);
                 break;
             }
             case MCEventAct::Strike:
             {
                 io.Things(key, act.Things, 1);
-                io.Either("with", act.IsFirst, MCEventWords::Strikes, MCNeed::May);
+                io.Either(WithKey, act.IsFirst, MCEventWords::Strikes, MCNeed::May);
+
+                if (!match)
+                {
+                    io.Word("by", act.Team, MCEventWords::Callers);
+                    io.Number(SecondsKey, act.Seconds, 1, MCEventLimit::StrikeDelay);
+                    io.Number("scatter", act.Number, 1, MCEventLimit::Within);
+                }
+
                 break;
             }
             case MCEventAct::Earthquake:
@@ -282,10 +387,82 @@ namespace MCMissionFields
             }
             case MCEventAct::TrainSpeed:
             {
+                if constexpr (!std::is_const_v<T>)
+                {
+                    act.Train = 1;
+                }
+
                 // Written where it is 0 too, which stops the train.
-                constexpr int32_t NoStart = -1;
                 io.Number(key, act.Number, 0, MCEventLimit::TrainSpeed, NoStart);
-                io.Number("train", act.Train, 1, MCMissionLimit::Trains, 1);
+                io.Number(TrainKey, act.Train, 1, MCMissionLimit::Trains, 1);
+                break;
+            }
+            case MCEventAct::Switch:
+            {
+                io.Text(key, act.Named, MCNeed::Must, MCMissionLimit::Name);
+                io.Either(IsKey, act.IsFirst, MCEventWords::OnOff, MCNeed::Must);
+                break;
+            }
+            case MCEventAct::Counter:
+            {
+                io.Text(key, act.Named, MCNeed::Must, MCMissionLimit::Name);
+                DescribeKind(io, "change", act.Change, MCEventWords::Changes, MCNeed::Must);
+                io.Number(NumberKey, act.Number, -MCEventLimit::Count, MCEventLimit::Count, NoStart);
+                break;
+            }
+            case MCEventAct::Timer:
+            {
+                io.Text(key, act.Named, MCNeed::Must, MCMissionLimit::Name);
+                io.Number(SecondsKey, act.Seconds, 0, MCMissionLimit::DelaySeconds);
+                break;
+            }
+            case MCEventAct::Power:
+            {
+                io.Things(key, act.Things, MCEventLimit::Things);
+                io.Either(IsKey, act.IsFirst, MCEventWords::OnOff, MCNeed::Must);
+                break;
+            }
+            case MCEventAct::Contact:
+            {
+                io.Things(key, act.Things, MCEventLimit::Things);
+                io.Either(IsKey, act.IsFirst, MCEventWords::Shown, MCNeed::Must);
+                io.Flag("on sensors", act.OnSensors);
+                break;
+            }
+            case MCEventAct::Animation:
+            {
+                io.Things(key, act.Things, MCEventLimit::Things);
+                // In place of a picture: the counter that has its number.
+                io.Text(WithKey, act.Named, MCNeed::May, MCMissionLimit::Name);
+                io.WordOrNumber("picture", act.Number, PlainWord, PlainNumber, MCEventLimit::Animation,
+                                act.Named.empty() ? NoStart : 0);
+                break;
+            }
+            case MCEventAct::Sound:
+                io.WordOrNumber(key, act.Number, MCEventWords::Sounds, MCEventWords::SoundNumbers, MCEventLimit::Sound,
+                                NoStart);
+                break;
+            case MCEventAct::Support:
+            {
+                if constexpr (!std::is_const_v<T>)
+                {
+                    act.Number = 1;
+                }
+
+                io.Word(key, act.Support, MCEventWords::Supports, MCNeed::Must);
+                io.Number(NumberKey, act.Number, 1, MCEventLimit::Strikes, 1);
+                break;
+            }
+            case MCEventAct::CloseBay:
+                io.Things(key, act.Things, MCEventLimit::Things);
+                break;
+            case MCEventAct::End:
+                DescribeKind(io, key, act.Ending, MCEventWords::Ends, MCNeed::Must);
+                break;
+            case MCEventAct::Salvage:
+            {
+                io.Things(key, act.Things, 1);
+                io.Counts(PartsKey, act.Parts, MCCountRange{.Least = 1, .Most = MCEventLimit::Salvage});
                 break;
             }
             case MCEventAct::Orders:
@@ -303,6 +480,7 @@ namespace MCMissionFields
         io.OneOrList(WhenKey, event.When, MCEventLimit::Conditions, MCNeed::Must, condition);
         io.OneOrList(OnlyIfKey, event.OnlyIf, MCEventLimit::Conditions, MCNeed::May, condition);
         io.Flag("again", event.Again);
+        io.Flag(AlwaysKey, event.Always);
         io.OneOrList(DoKey, event.Do, MCEventLimit::Actions, MCNeed::Must,
                      [kind](auto& inside, auto& one) { DescribeAction(inside, one, kind); });
     }

@@ -128,6 +128,11 @@ public:
     std::vector<int32_t> capturable;
 
     /// <summary>
+    /// Port-only (Redux HD): the buildings and units that the units' own scripts know by their names, and their part numbers
+    /// (namesForUnits).
+    /// </summary>
+    std::vector<std::pair<std::string, int32_t>> namesForUnits;
+    /// <summary>
     /// Port-only (Redux HD): the part numbers of the buildings that can be captured only once an event allows it, though
     /// an objective is to capture them (partsAllowedLater).
     /// </summary>

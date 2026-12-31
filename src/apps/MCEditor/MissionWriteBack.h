@@ -4,6 +4,7 @@
 #include <expected>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -36,9 +37,10 @@ std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map);
 
 /// <summary>
 /// Tells <paramref name="writer"/> what a full save's FIT and script say of <paramref name="map"/>'s mission beyond its
-/// rows, once those are written, but for its units' own profiles. <paramref name="own"/>: the map maker's own script.
+/// rows, once those are written, but for its units' own profiles. <paramref name="own"/>: the map maker's own script;
+/// <paramref name="known"/>: the names that its units' scripts have (namesUnitsKnow).
 /// </summary>
-void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own);
+void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own, const std::set<std::string>& known);
 
 /// <summary>
 /// The FIT and the script that a full save of <paramref name="map"/>'s mission as <paramref name="name"/> writes, with its

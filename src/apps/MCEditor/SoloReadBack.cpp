@@ -7,11 +7,14 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "BuildingLooks.h"
 #include "ControlLink.h"
 #include "EditorMap.h"
+#include "MapOverlay.h"
 #include "MissionFile.h"
 #include "MissionForce.h"
 #include "MissionStock.h"
@@ -25,9 +28,13 @@
 #include "ScriptCarry.h"
 #include "ScriptMistake.h"
 #include "ScriptOutline.h"
+#include "ScriptTranslator.h"
+#include "ScriptTree.h"
 #include "SoloScriptEvents.h"
+#include "TileLibrary.h"
 #include "UnitBrain.h"
 #include "abl/MCAblIncludes.h"
+#include "mission/MCKeptNames.h"
 #include "platform/MCWindows1252.h"
 
 // Port-only (Redux HD): a campaign's mission, or a solo one of 1998's editor, read back from its files
@@ -80,7 +87,6 @@ namespace
             leaveAlone();
             readUnits();
             noteRenumbered();
-            noteAsleepOnArrival();
             readObjectives(checks);
             _result.Mission = missionOf(_map);
             checkKept();
@@ -524,27 +530,6 @@ namespace
             }
         }
 
-        /// <summary>A unit that a script brings in comes awake from the editor, whatever the mission has.</summary>
-        void noteAsleepOnArrival()
-        {
-            const bool bringsIn = std::ranges::any_of(_script.lines, [](const ScriptLine& line)
-                                                      { return line.text.contains("objectcreate("); });
-            size_t asleep = 0;
-
-            for (int32_t part = 1; bringsIn && part <= static_cast<int32_t>(_slots.size()); part++)
-            {
-                const std::string block = std::format("Part{}", part);
-                asleep +=
-                    isOnMap(part) && _fit.whole(block, "Exists", 1) == 0 && _fit.whole(block, "Active", 1) == 0 ? 1 : 0;
-            }
-
-            if (asleep > 0)
-            {
-                note("In the mission, {} asleep when the script brings them in. In your copy, they are awake.",
-                     counted(asleep, "unit is", "units are"));
-            }
-        }
-
         /// <summary>
         /// Whether <paramref name="checks"/> do no more than "SetObjectiveStatus(0,SUCCESS); playBetty(...); VictoryLevel =
         /// VictoryLevel + 1; Objective_0_Decided = TRUE;", with the music that goes with it, or set an action's flag.
@@ -765,8 +750,12 @@ namespace
         {
             ScriptNumbers ownOnes = ownNumbers();
             ownOnes.isPlayerAlone = _isPlayerAlone;
+            ownOnes.isGone = [this](int32_t number) { return isGone(number); };
+            ScriptNumbers savedOnes = writtenNumbers();
+            ownOnes.isContact = [this](int32_t number) { return isTurret(number); };
+            savedOnes.isContact = ownOnes.isContact;
             const ScriptMeaning own(_script, std::move(ownOnes));
-            const ScriptMeaning saved(written, writtenNumbers());
+            const ScriptMeaning saved(written, std::move(savedOnes));
 
             if (!own.isWhole() || !saved.isWhole())
             {
@@ -777,6 +766,11 @@ namespace
 
             const ScriptDifferences differences = scriptDifferences(own.parts(), saved.parts());
 
+            if (setWatchers(differences))
+            {
+                return true;
+            }
+
             const ScriptOutline outline(_script);
             const ScriptOutline copy(written);
             ScriptToCarry carry;
@@ -784,7 +778,11 @@ namespace
 
             for (const ScriptDifference& difference : differences.onlyFirst)
             {
-                addDeedLines(*difference.deed, carry.lines);
+                // Two names for one building: the save has what the second one gives it.
+                if (difference.in == nullptr || !isSetAgain(*difference.deed, *difference.in))
+                {
+                    addDeedLines(*difference.deed, carry.lines);
+                }
             }
 
             for (const ScriptDifference& difference : differences.onlySecond)
@@ -913,22 +911,29 @@ namespace
 
             const std::vector<int32_t> numbers = MCUnitPartIds(_slots, _map.isMatchMap());
             std::map<int32_t, ScriptedUnit> units;
+            const auto add = [&](int32_t number, int32_t part, MoverObject* unit)
+            {
+                const std::string block = std::format("Part{}", part);
+                units.emplace(number, ScriptedUnit{.unit = unit,
+                                                   .x = _fit.whole(block, "PositionX"),
+                                                   .y = _fit.whole(block, "PositionY"),
+                                                   .isAwake = _fit.whole(block, "Active", 1) != 0});
+            };
 
             for (size_t place = 0; place < numbers.size(); place++)
             {
-                const auto part = static_cast<int32_t>(place) + 1;
-                const auto joins = std::ranges::find(_joining, part);
-                const std::map<int32_t, MoverObject*>& known = joins != _joining.end() ? joining : byNumber;
-                const auto unit = known.find(joins != _joining.end() ? static_cast<int32_t>(joins - _joining.begin())
-                                                                     : numbers[place]);
-
-                if (unit != known.end())
+                if (const auto unit = byNumber.find(numbers[place]); unit != byNumber.end())
                 {
-                    const std::string block = std::format("Part{}", part);
-                    units.emplace(numbers[place], ScriptedUnit{.unit = unit->second,
-                                                               .x = _fit.whole(block, "PositionX"),
-                                                               .y = _fit.whole(block, "PositionY"),
-                                                               .isAwake = _fit.whole(block, "Active", 1) != 0});
+                    add(numbers[place], static_cast<int32_t>(place) + 1, unit->second);
+                }
+            }
+
+            // The game puts them in the lance after the player's last: 1998's scripts wake the units of both that it can be.
+            for (const auto& [role, unit] : joining)
+            {
+                for (int32_t lance = 1; lance <= MCPlayersUnitGroup; lance++)
+                {
+                    add(MCUnitPartId(0, lance, role), unitInPlaceOf(_joining[static_cast<size_t>(role)]), unit);
                 }
             }
 
@@ -1067,6 +1072,39 @@ namespace
         }
 
         /// <summary>
+        /// Puts on the enemy's side the perimeter alarms on no side that watch for the player all the same: their map maker
+        /// had a save write them as the enemy's, and changed their side in the script. That goes with the rest of the script's
+        /// own then.
+        /// </summary>
+        /// <returns>Whether there is one that wasn't.</returns>
+        bool setWatchers(const ScriptDifferences& differences)
+        {
+            const size_t before = _watching.size();
+
+            for (const ScriptChange& change : differences.changed)
+            {
+                if (change.second->text != "if 1==0")
+                {
+                    continue;
+                }
+
+                for (EditorObject* const object : _map.objects)
+                {
+                    if (object->side == MCMapSide::Neutral &&
+                        objectLibrary->linkClass(object->id) == OBJECT_CLASS_PERIMETER_ALARM &&
+                        change.first->text.starts_with(
+                            std::format("if inhotspot(player_force,place({}).", numberOf(*object))))
+                    {
+                        object->side = MCMapSide::Team2;
+                        _watching.insert(object);
+                    }
+                }
+            }
+
+            return _watching.size() > before;
+        }
+
+        /// <summary>
         /// Leaves the buildings alone that a save's script does something with that the map's doesn't: all that the map's does
         /// with them goes into the own part.
         /// </summary>
@@ -1074,8 +1112,8 @@ namespace
         bool leaveBuildings(const std::set<std::string>& about)
         {
             std::set<const EditorObject*> found;
-            std::ranges::copy_if(_map.objects, std::inserter(found, found.end()),
-                                 [&](const EditorObject* object) { return about.contains(numberOf(*object)); });
+            std::ranges::copy_if(_map.objects, std::inserter(found, found.end()), [&](const EditorObject* object)
+                                 { return about.contains(numberOf(*object)) && !_watching.contains(object); });
 
             // One that has a control goes with it.
             for (const ControlLink* const link : _map.controlLinks)
@@ -1145,6 +1183,47 @@ namespace
             }
 
             return isAny;
+        }
+
+        /// <summary>The first cell of the tile of <paramref name="number"/>, a building's, a wall's or a bridge's.</summary>
+        MCMapCell cellOf(int32_t number) const
+        {
+            const int32_t tile = (number - MCFirstStructurePartId) / MCStructurePartIdsPerTile;
+            const int32_t blocksInRow = (std::max)((_map.maxRow + 1) / MAP_BLOCK_TILES, 1);
+            const int32_t block = tile / MCMapBlockTiles;
+            const int32_t vertex = tile % MCMapBlockTiles;
+            const int32_t col = (block % blocksInRow) * MAP_BLOCK_TILES + vertex % MAP_BLOCK_TILES;
+            const int32_t row = (block / blocksInRow) * MAP_BLOCK_TILES + vertex / MAP_BLOCK_TILES;
+            return {.Col = col * MAP_CELLS_PER_TILE, .Row = row * MAP_CELLS_PER_TILE};
+        }
+
+        bool isTurret(int32_t number)
+        {
+            const EditorObject* const building = buildingSaid(std::to_string(number));
+            return building != nullptr && objectIdClass(building->id) == OBJECT_CLASS_TURRET;
+        }
+
+        /// <summary>Whether <paramref name="number"/>, a building's, is neither one's on the map nor a wall's or bridge's.</summary>
+        bool isGone(int32_t number)
+        {
+            if (number < MCFirstStructurePartId || number >= MCFirstTrainPartId)
+            {
+                return false;
+            }
+
+            const auto [found, isNew] = _gone.try_emplace(number, false);
+
+            if (isNew)
+            {
+                const auto isIt = [&](const EditorObject* object) { return _map.objectPartId(*object) == number; };
+                const MCMapCell cell = cellOf(number);
+                const bool isWall = _map.isCellInGrid(cell.Col, cell.Row) &&
+                                    _map.wallAtCell(cell.Col, cell.Row) != OVERLAY_NONE &&
+                                    _map.wallPartId(cell.Col, cell.Row) == number;
+                found->second = !isWall && std::ranges::none_of(_map.objects, isIt);
+            }
+
+            return found->second;
         }
 
         /// <summary>How a deed names <paramref name="building"/>, "#44680".</summary>
@@ -1400,6 +1479,547 @@ namespace
         }
 
         /// <summary>
+        /// The number that the mission's script had for the building or the unit <paramref name="name"/>, in small letters:
+        /// one that its units' scripts know by its name, which the save has already, and so what it leaves hasn't.
+        /// </summary>
+        std::optional<double> numberNamed(const std::string& name,
+                                          const std::function<std::optional<ScriptedUnit>(int32_t)>& unit)
+        {
+            if (!_unitsWords.contains(name))
+            {
+                return std::nullopt;
+            }
+
+            const auto isIt = [&name](const EditorObject* object) { return lowerOf(object->name) == name; };
+
+            if (const auto building = std::ranges::find_if(_map.objects, isIt); building != _map.objects.end())
+            {
+                const int32_t number = _map.objectPartId(**building);
+                return buildingSaid(std::to_string(number)) == *building ? std::optional<double>(number) : std::nullopt;
+            }
+
+            constexpr int32_t Sides = 3;
+
+            for (int32_t number = MCFirstUnitPartId; number < MCFirstUnitPartId + Sides * MCUnitPartIdsPerCommander;
+                 number++)
+            {
+                if (const std::optional<ScriptedUnit> found = unit(number); found.has_value() && isIt(found->unit))
+                {
+                    return number;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        /// <summary>The number that <paramref name="name"/> stands for in a script, one of its constants.</summary>
+        std::optional<double> constantOf(const ScriptOutline& outline, const std::string& name)
+        {
+            readConstants();
+
+            if (const auto known = _constants.find(name); known != _constants.end())
+            {
+                return known->second;
+            }
+
+            // "CLAN_STAR = CLAN_FIRST;"
+            constexpr int32_t Deepest = 5;
+            std::string said = name;
+
+            for (int32_t depth = 0; depth < Deepest; depth++)
+            {
+                const MCOptionalRef<const ScriptName> found = outline.nameOf(said);
+
+                if (!found.has_value() || !found->get().isConstant || !found->get().kind.starts_with('='))
+                {
+                    return std::nullopt;
+                }
+
+                said = found->get().kind.substr(1);
+                char* end = nullptr;
+
+                if (const double number = std::strtod(said.c_str(), &end); end == said.c_str() + said.size())
+                {
+                    return number;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        /// <summary>Reads the game's own names, "CLAN_FORCE = 501;", once.</summary>
+        void readConstants()
+        {
+            if (!_constants.empty())
+            {
+                return;
+            }
+
+            // The second are the units' scripts', which a mission's may include too.
+            std::istringstream text(
+                withoutComments(gameTextOf(_read, MISSIONS_FOLDER, "misconst", ".abi").value_or("") + "\n" +
+                                gameTextOf(_read, WARRIORS_FOLDER, "oconst", ".abi").value_or("")));
+
+            for (std::string line; std::getline(text, line);)
+            {
+                const size_t is = line.find('=');
+                const size_t end = line.find(';');
+
+                if (is == std::string::npos || end == std::string::npos || end < is)
+                {
+                    continue;
+                }
+
+                const std::string value(trimmed(std::string_view(line).substr(is + 1, end - is - 1)));
+                char* last = nullptr;
+
+                if (const double number = std::strtod(value.c_str(), &last);
+                    !value.empty() && last == value.c_str() + value.size())
+                {
+                    _constants.emplace(lowerOf(trimmed(std::string_view(line).substr(0, is))), number);
+                }
+            }
+
+            _constants.emplace("", 0.0);
+        }
+
+        /// <summary>A building, wall or bridge as the script's number means it, called "#44680".</summary>
+        std::optional<MCEventThing> thingNumbered(int32_t number)
+        {
+            if (isGone(number) || number < MCFirstStructurePartId || number >= MCFirstTrainPartId)
+            {
+                return std::nullopt;
+            }
+
+            if (const EditorObject* const building = buildingSaid(std::to_string(number)); building != nullptr)
+            {
+                return !isMarker(*building) ? std::optional(MCEventThing{.Name = std::format("#{}", number)})
+                                            : std::nullopt;
+            }
+
+            return MCEventThing{.Cell = cellOf(number)};
+        }
+
+        /// <summary>Whether <paramref name="object"/> only marks a place, so that it has no name.</summary>
+        static bool isMarker(const EditorObject& object)
+        {
+            return isAreaFlag(object.id) || MCIsPassedOverOnMap(objectFrame(object.id).fitId);
+        }
+
+        /// <summary>The x in map units where one railroad crosses the line of all places with <paramref name="y"/>.</summary>
+        std::optional<double> railAcross(double y) const
+        {
+            constexpr int32_t Middle = 1;
+            // One that crosses at an angle has two or three tiles there.
+            constexpr double Widest = 384.0;
+            double least = (std::numeric_limits<double>::max)();
+            double most = std::numeric_limits<double>::lowest();
+
+            for (int32_t row = 0; row < _map.maxCol; row++)
+            {
+                for (int32_t col = 0; col < _map.maxRow; col++)
+                {
+                    const EditorTile* const tile = std::as_const(_map).getTile(col, row);
+
+                    if (tile == nullptr || tile->overlay == nullptr ||
+                        std::ranges::none_of(tile->overlay->kinds, [](auto kind)
+                                             { return kind == OVERLAY_RAILROAD || kind == OVERLAY_RAIL_BRIDGE; }))
+                    {
+                        continue;
+                    }
+
+                    constexpr double HalfTile = 64.0;
+                    int32_t atX = 0;
+                    int32_t atY = 0;
+                    _map.cellToWorld(col * MAP_CELLS_PER_TILE + Middle, row * MAP_CELLS_PER_TILE + Middle, &atX, &atY);
+
+                    if (std::abs(atY - y) <= HalfTile)
+                    {
+                        least = (std::min)(least, static_cast<double>(atX));
+                        most = (std::max)(most, static_cast<double>(atX));
+                    }
+                }
+            }
+
+            return least <= most && most - least <= Widest ? std::optional((least + most) / 2.0) : std::nullopt;
+        }
+
+        /// <summary>What the script's numbers and names stand for.</summary>
+        ScriptWorld worldOf(const ScriptOutline& outline)
+        {
+            const ScriptedThings things = scriptedThings();
+            ScriptWorld world{
+                .constant =
+                    [this, &outline, unit = things.unit](const std::string& name)
+                {
+                    const std::optional<double> number = constantOf(outline, name);
+                    return number.has_value() ? number : numberNamed(name, unit);
+                },
+                .thing = [this](int32_t number) { return thingNumbered(number); },
+                .unit =
+                    [unit = things.unit](int32_t number)
+                {
+                    const std::optional<ScriptedUnit> found = unit(number);
+                    return found.has_value() && !found->unit->name.empty() ? std::optional(found->unit->name)
+                                                                           : std::nullopt;
+                },
+                .isAsleep =
+                    [unit = things.unit](int32_t number)
+                {
+                    const std::optional<ScriptedUnit> found = unit(number);
+                    return found.has_value() && !found->isAwake;
+                },
+                .place = [this](double x, double y) { return eventPlaceAt(_map, x, y); },
+                .isPastEveryCorner = [this](double x, double y, double within)
+                { return isPastEveryCorner(_map, within, x, y); },
+                .cellOf = [this](int32_t number) -> std::optional<MCMapCell>
+                {
+                    const EditorObject* const building = buildingSaid(std::to_string(number));
+                    return building != nullptr ? MCMapCell{.Col = building->cellCol, .Row = building->cellRow}
+                                               : cellOf(number);
+                },
+                .marker = [this](int32_t number) -> std::optional<MCEventThing>
+                {
+                    const EditorObject* const object = buildingSaid(std::to_string(number));
+                    return object != nullptr && isMarker(*object)
+                               ? std::optional(
+                                     MCEventThing{.Cell = MCMapCell{.Col = object->cellCol, .Row = object->cellRow}})
+                               : std::nullopt;
+                },
+                .railAcross = [this](double y) { return railAcross(y); },
+                .part = [this](int32_t number) { return partNameOf(number); },
+                .joining = [this](int32_t type) { return joiningOf(type); },
+                .objectives = {},
+                .unitsWords = _unitsWords,
+                .trains = things.trains,
+                .hasPerimeterAlarms = std::ranges::any_of(outline.script().lines, [](const ScriptLine& line)
+                                                          { return line.text.contains("not perimeterbreach"); }),
+                .hasTimeLimit = MCReadMission(MCMissionText(missionOf(_map))).Mission.TimeLimit > 0};
+            std::ranges::transform(
+                _map.objectives, std::back_inserter(world.objectives), [](const Objective* objective)
+                { return ScriptWorld::Objective{.isPrimary = objective->primary, .counts = objective->primary}; });
+
+            for (const EditorObject* const object : _map.movers)
+            {
+                const auto& unit = static_cast<const MoverObject&>(*object);
+                const auto force = static_cast<size_t>(unit.side == MCMapSide::Team2   ? MCEventForce::Second
+                                                       : unit.side == MCMapSide::Third ? MCEventForce::Third
+                                                                                       : MCEventForce::First);
+                world.strength[force]++;
+                world.hasArrivals[force] = world.hasArrivals[force] || unit.entryTime > 0;
+            }
+
+            return world;
+        }
+
+        /// <summary>The numbers that the script has for the units of the game's type <paramref name="type"/> that join the
+        /// player.</summary>
+        std::vector<int32_t> joiningOf(int32_t type)
+        {
+            std::vector<int32_t> found;
+
+            for (const EditorObject* const object : _map.movers)
+            {
+                const auto& unit = static_cast<const MoverObject&>(*object);
+
+                if (!unit.joinsPlayer || !unit.keptPlace.has_value() ||
+                    static_cast<size_t>(unit.keptPlace->Role) >= _joining.size())
+                {
+                    continue;
+                }
+
+                const ObjectType& own = objectLibrary->moverGroups[objectIdGroup(unit.id)].types[objectIdType(unit.id)];
+
+                if ((unit.body != 0 ? unit.body : gameTypeNumber(_database, own).value_or(0)) == type)
+                {
+                    found.push_back(MCUnitPartId(0, MCPlayersUnitGroup, unit.keptPlace->Role));
+                }
+            }
+
+            std::ranges::sort(found);
+            return found;
+        }
+
+        /// <summary>
+        /// Gives the map events that do all that <paramref name="part"/>, an own part, would.
+        /// </summary>
+        /// <returns>Whether events can; else it gives the map none.</returns>
+        bool putScriptRules(const ScriptOutline& outline, const std::string& part)
+        {
+            constexpr std::string_view Name = "part";
+            const GameFileReader read = [&part](std::string_view path) -> std::optional<std::vector<uint8_t>>
+            {
+                return path.ends_with(".abl") ? std::optional(std::vector<uint8_t>(part.begin(), part.end()))
+                                              : std::nullopt;
+            };
+
+            const MissionScript script(read, std::string(Name));
+            const std::expected<std::vector<ScriptFunction>, std::string> functions = scriptFunctionsOf(script.lines);
+
+            if (!functions.has_value())
+            {
+                return false;
+            }
+
+            const ScriptWorld world = worldOf(outline);
+            std::expected<ScriptRules, std::string> rules = scriptRulesOf(*functions, world);
+
+            if (!rules.has_value())
+            {
+                return false;
+            }
+
+            const std::map<int32_t, int32_t> labels = rules->labels;
+            std::set<std::string> taken;
+            std::ranges::transform(_map.events, std::inserter(taken, taken.end()), &MCMissionEvent::Name);
+            std::expected<std::vector<MCMissionEvent>, std::string> events =
+                eventsOfRules(std::move(*rules), world, taken);
+
+            if (!events.has_value() || !giveNames(rules->names))
+            {
+                return false;
+            }
+
+            const size_t count = events->size();
+
+            if (!putEvents(std::move(*events)))
+            {
+                return false;
+            }
+
+            if (count > 0)
+            {
+                note("Your copy does the work of the script with {}. You can find them in Mission > Events.",
+                     counted(count, "event", "events"));
+            }
+
+            for (const auto& [number, text] : labels)
+            {
+                EditorObject* const building = buildingSaid(std::to_string(number));
+
+                if (const std::optional<std::string> label = buildingLabelOf(std::to_string(text));
+                    building != nullptr && label.has_value() && objectLibrary->hasLabel(building->id))
+                {
+                    building->label = *label;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Gives buildings and units <paramref name="names"/>, by their numbers, as the units' scripts know them.
+        /// </summary>
+        /// <returns>Whether each could have its name; else it gives none.</returns>
+        bool giveNames(const std::map<int32_t, std::string>& names)
+        {
+            const ScriptedThings things = scriptedThings();
+            std::vector<std::pair<std::string*, std::string>> given;
+
+            for (const auto& [number, name] : names)
+            {
+                EditorObject* building = nullptr;
+                const std::optional<ScriptedUnit> unit = things.unit(number);
+                std::string* own = nullptr;
+
+                if (unit.has_value())
+                {
+                    own = &unit->unit->name;
+                }
+                else if (building = buildingSaid(std::to_string(number)); building != nullptr)
+                {
+                    own = &building->name;
+                }
+
+                if (own == nullptr || lowerOf(*own) == lowerOf(name))
+                {
+                    continue;
+                }
+
+                // Another name that something on the map goes by already.
+                if (!own->empty() || !MCIsNameForScripts(name))
+                {
+                    return false;
+                }
+
+                given.emplace_back(own, name);
+            }
+
+            for (const auto& [own, name] : given)
+            {
+                *own = name;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Puts <paramref name="events"/>, whose buildings have numbers for names, on the map.
+        /// </summary>
+        /// <returns>Whether nothing is the matter with them; else it puts none there.</returns>
+        bool putEvents(std::vector<MCMissionEvent> events)
+        {
+            std::map<std::string, std::string> names;
+            const auto name = [&](MCEventThing& thing)
+            {
+                if (thing.Name.starts_with('#'))
+                {
+                    thing.Name = nameOfNumbered(thing.Name, names);
+                }
+            };
+
+            const auto nameIn = [&name](const auto& self, std::vector<MCEventCondition>& asks) -> void
+            {
+                for (MCEventCondition& ask : asks)
+                {
+                    std::ranges::for_each(ask.Things, name);
+                    self(self, ask.Among);
+                }
+            };
+
+            for (MCMissionEvent& event : events)
+            {
+                nameIn(nameIn, event.When);
+                nameIn(nameIn, event.OnlyIf);
+                std::ranges::for_each(event.Do,
+                                      [&name](MCEventAction& act) { std::ranges::for_each(act.Things, name); });
+
+                if (const size_t end = event.Name.find(' '); event.Name.starts_with('#'))
+                {
+                    event.Name = nameOfNumbered(event.Name.substr(0, end), names) +
+                                 (end != std::string::npos ? event.Name.substr(end) : std::string());
+                }
+            }
+
+            const std::vector<MCMissionEvent> before = _map.events;
+            _map.events.insert(_map.events.begin(), std::make_move_iterator(events.begin()),
+                               std::make_move_iterator(events.end()));
+            const std::vector<Objective*> byEvents = takeObjectives();
+            const MCMissionReading reading = MCReadMission(MCMissionText(missionOf(_map)));
+
+            if (reading.Mistakes.empty())
+            {
+                return true;
+            }
+
+            _map.events = before;
+            std::ranges::for_each(byEvents, [](Objective* objective) { objective->isByScript = true; });
+            return false;
+        }
+
+        /// <summary>Has the objectives that the script decided be the events'.</summary>
+        std::vector<Objective*> takeObjectives()
+        {
+            std::vector<Objective*> taken;
+            std::ranges::copy_if(_map.objectives, std::back_inserter(taken), &Objective::isByScript);
+            std::ranges::for_each(taken, [](Objective* objective) { objective->isByScript = false; });
+            return taken;
+        }
+
+        /// <summary>The name of the building "#44680", which gets one.</summary>
+        std::string nameOfNumbered(const std::string& number, std::map<std::string, std::string>& names)
+        {
+            const auto [found, isNew] = names.try_emplace(number);
+
+            if (isNew)
+            {
+                found->second = nameBuilding(_map, *buildingSaid(number.substr(1)), {});
+            }
+
+            return found->second;
+        }
+
+        /// <summary>
+        /// <paramref name="part"/> for the copy: a building by the number that the copy has for it, which counts those on one
+        /// tile in another order than some maps do, and a unit that comes in asleep put to sleep, which a save has awake.
+        /// </summary>
+        std::string asInCopy(const std::string& part)
+        {
+            constexpr std::string_view Creates = "objectcreate(";
+            constexpr std::string_view Digits = "0123456789";
+            const ScriptedThings things = scriptedThings();
+            std::string text;
+
+            for (size_t at = 0; at < part.size();)
+            {
+                const size_t end = (std::min)(part.find('\n', at), part.size() - 1) + 1;
+                std::string line = part.substr(at, end - at);
+                at = end;
+
+                for (size_t digit = line.find_first_of(Digits); digit != std::string::npos;)
+                {
+                    const size_t after = (std::min)(line.find_first_not_of(Digits, digit), line.size());
+                    const bool isAlone = (digit == 0 || (!isNameLetter(line[digit - 1]) && line[digit - 1] != '.')) &&
+                                         (after == line.size() || (!isNameLetter(line[after]) && line[after] != '.'));
+                    const std::string said = line.substr(digit, after - digit);
+                    const std::optional<int32_t> number = isAlone ? wholeNumberOf(said) : std::nullopt;
+                    const EditorObject* const building =
+                        number.value_or(0) >= MCFirstStructurePartId ? buildingSaid(said) : nullptr;
+                    const std::string own = building != nullptr ? std::to_string(_map.objectPartId(*building)) : said;
+                    line.replace(digit, said.size(), own);
+                    digit = line.find_first_of(Digits, digit + own.size());
+                }
+
+                const size_t first = line.find_first_not_of(" \t");
+                const size_t last = line.find(");");
+
+                if (first != std::string::npos && last != std::string::npos &&
+                    lowerOf(line).substr(first).starts_with(Creates))
+                {
+                    const std::string who = line.substr(first + Creates.size(), last - first - Creates.size());
+                    const std::optional<int32_t> number = unitNumberOf(lowerOf(who));
+
+                    if (const std::optional<ScriptedUnit> unit =
+                            number.has_value() ? things.unit(*number) : std::nullopt;
+                        unit.has_value() && !unit->isAwake)
+                    {
+                        line.insert(last + std::string_view(");").size(),
+                                    std::format(" setObjectActive({}, FALSE);", who));
+                    }
+                }
+
+                text += line;
+            }
+
+            return withForcesDead(std::move(text));
+        }
+
+        /// <summary>
+        /// Has the own part <paramref name="part"/> find out whether a force is dead before it asks: a save does so after it,
+        /// and 1998's scripts before the lines that a map maker adds.
+        /// </summary>
+        static std::string withForcesDead(std::string part)
+        {
+            constexpr std::string_view Pass = "function OwnPass;";
+            constexpr std::string_view Code = "     code\n";
+            constexpr std::array<std::pair<std::string_view, std::string_view>, 3> Forces = {
+                {{"PLAYER_FORCE", "PlayerForceDead"},
+                 {"CLAN_FORCE", "ClanForceDead"},
+                 {"ALLIED_FORCE", "AlliedForceDead"}}};
+            const std::vector<std::string> words = scriptWords(lowerOf(part));
+            const size_t pass = part.find(Pass);
+            const size_t code = pass != std::string::npos ? part.find(Code, pass) : pass;
+            std::string finds;
+
+            for (const auto& [force, dead] : Forces)
+            {
+                if (std::ranges::contains(words, lowerOf(dead)))
+                {
+                    finds += std::format(
+                        "          if (isDeadorFled({})) then\n               {} = TRUE;\n          endif;\n", force,
+                        dead);
+                }
+            }
+
+            if (code != std::string::npos)
+            {
+                part.insert(code + Code.size(), finds);
+            }
+
+            return part;
+        }
+
+        /// <summary>
         /// Makes the own part, if the map's script can run with it. Nothing is lost then: the notes say what the editor shows as
         /// the script's. A script that has one of its map maker's already keeps that as it is.
         /// </summary>
@@ -1418,6 +2038,17 @@ namespace
                      "that the "
                      "original does.");
                 _result.IsScriptLost = true;
+            }
+
+            if (_script.ownPart.empty() && carried.isWhole && carried.text.has_value() &&
+                putScriptRules(outline, *carried.text))
+            {
+                return;
+            }
+
+            if (carried.text.has_value())
+            {
+                carried.text = asInCopy(*carried.text);
             }
 
             const std::optional<std::vector<uint8_t>> theirs =
@@ -1508,6 +2139,12 @@ namespace
         bool _isReturnLeftOut = false;
         /// <summary>The buildings the script does more with than a save's would.</summary>
         std::vector<EditorObject*> _scripted;
+        /// <summary>The perimeter alarms that the script puts on another side than the one they watch for.</summary>
+        std::set<const EditorObject*> _watching;
+        /// <summary>The game's own names for numbers, in small letters (<see cref="readConstants"/>).</summary>
+        std::map<std::string, double> _constants;
+        /// <summary>By a building's number in the script, whether it is nothing's (<see cref="isGone"/>).</summary>
+        std::map<int32_t, bool> _gone;
         /// <summary>The parts that are cars of trains.</summary>
         std::set<int32_t> _trainParts;
         /// <summary>How many units join the player so far.</summary>

@@ -975,7 +975,14 @@ An event has three lists. Each line of a list is a sentence.
 6. Click **OK**.
 7. Below **Do**, click **Add...**. Then do steps 4 to 6 again for the action.
 8. If it is necessary, add conditions to **Only if**.
-9. To let the event occur more than one time, select **It can happen again**.
+9. To let the event occur more than one time, change the list next to the name:
+
+   | Selection | The event occurs |
+   |---|---|
+   | **Happens once** | One time |
+   | **Happens each time** | Each time that the conditions of **When** become true |
+   | **Happens all the while** | Again and again, while the conditions are true. Only a solo mission has this. |
+
 10. Click **OK**.
 
 To change a line, double-click it. To change the sequence of the events or the lines, click **Up** and **Down**. **Copy**
@@ -1009,6 +1016,18 @@ you what is not correct.
 
 To make a condition true when it is false, and false when it is true, select **Not**.
 
+A solo mission also has these conditions:
+
+| Condition | It is true when |
+|---|---|
+| **Units are lost** | Units of a force are destroyed, captured or withdrawn. You set the number of units. |
+| **A switch is on or off** | The [switch](#switches-counters-and-timers) is on, or it is off. |
+| **A counter has a number** | The counter has this number, or more, or less. |
+| **A timer runs out** | The timer is at 0, or it has this time left or less. |
+| **The alarm was raised** | The alarm of the base started. You can set the number of seconds since then. |
+| **A gate is open or closed** | The gate is open, or it is closed. |
+| **All of these** | All of a list of conditions are true. Use it in **Any of these**. |
+
 ### Actions of an Event
 
 | Action | Result |
@@ -1031,8 +1050,55 @@ To make a condition true when it is false, and false when it is true, select **N
 | **Make an earthquake** | An earthquake occurs around the position. It causes damage to buildings, and 'Mechs can fall. |
 | **Set a train's speed** | The train runs at this speed. At the speed 0, it stops. Only a copy of a mission that has a train has this action. |
 
+A solo mission also has these actions:
+
+| Action | Result |
+|---|---|
+| **Turn a switch on or off** | A different event can wait for the [switch](#switches-counters-and-timers). |
+| **Change a counter** | The counter gets a different number. |
+| **Start a timer** | The timer starts at this time and goes down to 0. |
+| **Turn buildings on or off** | A turret that is off does not fire. A generator that is off gives no power. |
+| **Show or hide contacts** | The buildings are contacts on the map of the player, or they are not. |
+| **Change a building's picture** | The building shows a different picture, such as a gun that goes up. |
+| **Put salvage in a building** | The player gets these parts for the capture of the building or the vehicle. |
+| **Give the player a strike** | The player gets one more artillery strike, sensor probe or camera drone. |
+| **Play a sound** | The game plays one of its sounds. |
+| **Close repair bays** | The repair bays do no more repairs. |
+| **End the mission** | The mission ends. The player wins or loses. |
+
+Some actions have more settings in a solo mission:
+
+- **Decide an objective**: **Voice and music** sets what the player hears. Select **The usual**, **None** or **By their
+  numbers**.
+- **Bring in units**: with **Asleep**, the units have no power until a different event wakes them.
+- **Call an artillery strike**: **The enemy** can call the strike. It then falls only where a unit of the enemy sees the
+  position. **Falls after** is the time to the strike: with 0, the strike has its usual time. With **Falls within**, the
+  strike falls at a random position near the place.
+- **Sound or stop the alarm**: the alarm can start without a sound.
+- **Move an objective's marker**: the marker can move with a unit or a train.
+
 An event can also give units new orders. The box shows this action, but you make it only in the [text
-file](#events-in-the-file). The same is true for **Any of these** in a different **Any of these**.
+file](#events-in-the-file).
+
+### Switches, Counters and Timers
+
+These are for a solo mission. Use them when one event must know what a different event did.
+
+| Name | Use |
+|---|---|
+| Switch | It is on or off. At the start of the mission, all switches are off. |
+| Counter | It has a number. At the start of the mission, each counter is at 0. |
+| Timer | It goes down to 0. A timer that did not start does not run out. |
+
+You do not make them in a different box. When you type a new name in an action, the editor makes the switch, the counter
+or the timer. Then you can select the name in the conditions of the other events.
+
+In this example, the enemy sends units 30 seconds after the player captures two of three buildings:
+
+1. Make three events. Each waits until the player captures one of the buildings. Then it adds 1 to the counter "captures".
+2. Make the event "call for help". It waits until the counter "captures" has 2 or more. Then it starts the timer "help" at
+   0:30.
+3. Make the event "help comes". It waits until the timer "help" runs out. Then it brings in the units.
 
 To make sure that the events are correct, use the [preview](#preview-in-redux-hd). The command [`--map
 play`](#play-without-a-player) shows when each event occurred.
@@ -1663,23 +1729,26 @@ version of the added map has a different file with the same name, the game does 
 
 ### A Solo Mission or a Mission of a Campaign
 
-A person wrote parts of the script of most of these missions. Your copy keeps these parts in the file
-`Data\Missions\NAME_OWN.abi`. NAME is the name of your map. You can change this file in a text editor. Refer to [Your Part
-of the Script of a Mission](#your-part-of-the-script-of-a-mission).
+A person wrote parts of the script of most of these missions. In your copy, these parts are [events](#events) that you can
+change. Their names tell you what they do, such as "Mission start", "HQ captured", "Objective 1 done", "Look-out 1" and
+"Arrival 1". Many of them use [switches, counters and timers](#switches-counters-and-timers) with the names from the script.
 
-The editor puts these parts in functions of their own, and it can change how they declare a variable. If your copy does not
-have a part, or if a part can operate differently, a note tells you. Read the notes. Then [play the
-map](#play-without-a-player).
+If the editor cannot make events from the script of a mission, your copy keeps these parts in the file
+`Data\Missions\NAME_OWN.abi`. NAME is the name of your map. Of the missions of the game, only Operation Excalibur Part 1
+and P S Banawe need this file. You can change it in a text editor. Refer to [Your Part of the Script of a
+Mission](#your-part-of-the-script-of-a-mission).
+
+The events can occur a moment before or after the same part of the original script. If your copy does not have a part, or if
+a part can operate differently, a note tells you. Read the notes. Then [play the map](#play-without-a-player).
 
 - If the mission has its own file `_OWN.abi`, your copy keeps that file as it is.
-- The script can show a place, wake a unit, bring in a unit or start a train. In your copy, these are [events](#events),
-  such as "Look-out 1", "Wake-up 1", "Arrival 1" and "Train 1". If a unit comes in at a set time, **Comes in at** in the
-  settings of the unit has the time. If the script does more at the same moment, it stays in the file.
+- If a unit comes in at a set time, **Comes in at** in the settings of the unit has the time.
 - The marker of an objective can be away from its first target. In your copy, the event "Markers" moves it there.
-- The editor shows an objective that the script decides in its own way as **Decided by Events**, with "Own Script" in the
-  list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
-- The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
-  numbers can change. If you remove a unit, the script does not find it. Then examine the file.
+- The editor shows an objective that the script decides in its own way as **Decided by Events**. The events with the number
+  of the objective in their names make it a success or a failure. If the file decides the objective, the list of objectives
+  shows "Own Script".
+- The file finds a unit by its group, and a building by its number. If you add or remove a building, some of these numbers
+  can change. If you remove a unit, the file does not find it. Then examine the file.
 - Trains stay in your copy, but the map does not show them. To run or stop a train, use an
   [event](#actions-of-an-event). If the editor does not have the type of the first car of a train, or if this car does not
   point along its track, the train is not in your copy.
@@ -2088,6 +2157,7 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"only if"` | One condition, or a list. The game examines them only at the moment of `"when"`. If one of them is not true, the event does not occur. |
 | `"do"` | One action, or a list of a maximum of 50 actions. They occur in the sequence of the list. You must write it. |
 | `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
+| `"always"` | `true` lets the event occur again and again while `"when"` is true. Only a solo mission has it, and an event cannot also have `"again"`. |
 
 A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host. Each
 computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
@@ -2120,8 +2190,25 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"not": { ... }` | The condition is not true. |
 | `"chance": 25` | 25 times in 100. You can use it only in `"only if"`. |
 
+A solo mission also has these conditions:
+
+| Condition | True when |
+|---|---|
+| `"units lost": "enemy"`, `"at least": 4`, `"how": "captured"` | 4 units of the enemy are captured. `"how"` can also be `"destroyed"`, `"destroyed or withdrawn"` or `"withdrawn"`. The start value is `"destroyed"`. |
+| `"switch": "ambush"`, `"is": "on"` | The [switch](#switches-counters-and-timers) is on. `"off"` is also possible. |
+| `"counter": "captures"`, `"is": "at least"`, `"number": 2` | The counter has 2 or more. `"at most"` and `"exactly"` are also possible. |
+| `"timer": "help"` | The timer is at 0. With `"left": 10`, it has 10 seconds or less. |
+| `"alarm": "raised"`, `"seconds": 5` | The alarm of the base started 5 seconds before. `"not raised"` is also possible. |
+| `"gate": "south gate"`, `"is": "open"` | The gate is open. `"closed"` is also possible. |
+| `"all of": [...]` | All the conditions in the list are true. |
+
+- `"units lost"` can have a list of the names of units. Without `"at least"`, all the units are necessary. For a force that
+  is `"captured"` or `"withdrawn"`, write `"at least"`.
+- In a solo mission, `"near"` can have the name of a unit. With `"train": 1` in place of `"who"`, it is the first train.
+- `"destroyed"` with `"train": 1` has the numbers of the cars, such as `[2, 3]`.
+- `"units left"` with `"awake": true` counts only the units that have power.
 - `"near"` can also have a position, such as `[120, 140]`.
-- For `"near"`, `"within"` sets the distance, from 1 to 2,000 meters.
+- For `"near"`, `"within"` sets the distance, from 1 to 5,000 meters.
 - For `"near"` and `"fighting"`, `"at least"` sets how many units are necessary. `"all"` is all of them.
 - `"who"` and `"units left"` can have a list of the names of units.
 - In a solo mission, `"objective"` has no `"of"`.
@@ -2148,6 +2235,36 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"strike": "lab"`, `"with": "small artillery"` | An artillery strike hits the building. The start value is `"large artillery"`. |
 | `"earthquake": "lab"`, `"within": 500`, `"strength": 100` | An earthquake occurs around the building. It causes damage to buildings, and 'Mechs can fall. |
 | `"train speed": 8`, `"train": 1` | The train runs at this speed. At `0`, it stops. Only a solo mission has this action. |
+
+A solo mission also has these actions:
+
+| Action | Result |
+|---|---|
+| `"switch": "ambush"`, `"is": "on"` | The switch goes on. `"off"` is also possible. |
+| `"counter": "captures"`, `"change": "add"`, `"number": 1` | The counter gets 1 more. A number below 0 takes away. `"set"` gives it the number. `"by chance"` gives it a number from 0 to this number. |
+| `"timer": "help"`, `"seconds": 30` | The timer starts at 30 seconds. |
+| `"power": ["tower"]`, `"is": "off"` | The buildings go off. `"on"` is also possible. |
+| `"contact": ["tower"]`, `"is": "shown"` | The buildings are contacts for the player when a unit sees them. With `"on sensors": true`, the sensors also find them. `"hidden"` is also possible. |
+| `"animation": ["gun"]`, `"picture": 3` | The buildings show this picture. `"plain"` is the picture at the start. `"with": "captures"` uses the number of a counter. |
+| `"salvage": "lab"`, `"parts": { "ER PPC": 3 }` | The player gets these parts for the capture of the building or the vehicle. |
+| `"support": "sensor probe"`, `"number": 1` | The player gets one more. `"small artillery"`, `"large artillery"`, `"camera drone"` and `"by chance"` are also possible. |
+| `"sound": "transmitter"` | The game plays the sound. `"alarm"`, `"perimeter alarm"`, `"orbital gun"` or the number of a sound are also possible. |
+| `"close repair bay": ["bay 1"]` | The repair bays do no more repairs. |
+| `"end mission": "won"` | The mission ends. `"lost"` and `"by its objectives"` are also possible. |
+
+These settings are for a solo mission only:
+
+- `"objective"` can have `"silent": true` for no voice and no music. In place of the usual ones, `"spoken"` and `"music"`
+  give the numbers of a voice and a piece of music.
+- `"bring in"` can have `"asleep": true`. The units then have no power until a different event wakes them.
+- `"strike"` can have `"by": "enemy"`. It then falls only where a unit of the enemy sees the position. `"seconds"` sets the
+  time before it falls, and `"scatter"` sets a distance in meters.
+- `"side"` can have `"hidden": true`. The buildings are then not contacts for the player.
+- `"alarm"` can have `"silent": true`. The alarm then starts without a sound.
+- `"gate"` can be `"as it is"`. The gate then stays open or closed.
+- `"marker"` can have `"with"` and the name of a unit, or `"train"` and a number, in place of `"at"`.
+
+These rules are for all the actions:
 
 - `"reveal"`, `"strike"` and `"earthquake"` can also have a position, such as `[120, 140]`.
 - Two more numbers move a position away from the middle of its cell, such as `[120, 140, 12, -5]`. They are from -30 to 30.
@@ -2673,6 +2790,8 @@ These functions are not in the 1998 editor:
 - A time for a unit to come into the battle
 - A sequence of 16 orders for a unit, with the conditions that end them
 - [Events](#events-in-the-file), such as reinforcements after the capture of a building, or an earthquake
+- The missions of the game with their scripts as [events](#a-solo-mission-or-a-mission-of-a-campaign) that you can change
+- [Switches, counters and timers](#switches-counters-and-timers) for the events of a solo mission
 - Orders to destroy walls and bridges, to withdraw and to start again
 - [Scripts that you write](#write-scripts) for a mission and its units. A save does not replace them.
 - The weapons and the sensors of each unit
@@ -2906,7 +3025,9 @@ A launcher can also set the values of a match. Refer to [Premade Matches](MANUAL
 | Ally | A side that fights on the same side as a team |
 | Cell | One of the 9 parts of a tile |
 | Computer unit | A unit that the computer controls |
+| Contact | A mark on the map for a unit or a building that the units of the player find |
 | Control building | A building that controls the buildings that you link to it |
+| Counter | A number that events change and wait for |
 | Drop zone | The position where the units of a player come into the battle |
 | Drop weight | The maximum weight of the units that a team can bring |
 | Engage radius | The distance at which a unit starts to attack |
@@ -2924,8 +3045,10 @@ A launcher can also set the values of a match. Refer to [Premade Matches](MANUAL
 | Script | The file of a mission that tells the game what occurs and when |
 | Side | Team 1, Team 2, the third side or neutral |
 | Solo mission | A mission for one player |
+| Switch | A name that events turn on and off, and wait for |
 | Terrain set | The art for the ground and the buildings: Port Arthur or Cermak |
 | Text file | The file `NAME.mission.json`, which contains a mission as text |
 | Tile | One square of the ground |
+| Timer | A time that an event starts, and that other events wait for |
 | Unit | A 'Mech or a vehicle |
 | Vertex | The corner of a tile |

@@ -1,0 +1,4264 @@
+#include "stdafx.h"
+#include "ScriptRules.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <format>
+#include <iterator>
+#include <numeric>
+#include <ranges>
+#include <string_view>
+#include <utility>
+
+#include "network/MCMapUnits.h"
+
+using namespace ScriptConditions;
+
+namespace
+{
+    using Kind = ScriptValue::Kind;
+
+    /// <summary>Whether <paramref name="act"/> is the voice for an objective that is decided, or another in its place.</summary>
+    bool isVoiceForObjective(const MCEventAction& act)
+    {
+        constexpr int32_t LastOfThose = 2;
+        return act.Act == MCEventAct::Voice && (act.Number <= LastOfThose || act.Number == OTHER_VOICE);
+    }
+
+    /// <summary>What ends the reading: something that no event has words for.</summary>
+    struct NoWords
+    {
+        std::string what;
+    };
+
+    [[noreturn]] void fail(std::string what)
+    {
+        throw NoWords{std::move(what)};
+    }
+
+    [[noreturn]] void fail(const ScriptValue& value)
+    {
+        fail(textOf(value));
+    }
+
+    /// <summary>A variable of the script's own that has to be kept from pass to pass after all: the reading starts again.</summary>
+    struct NeedsKeeping
+    {
+        std::string name;
+    };
+
+    constexpr std::string_view STARTED = "carriedpartstarted";
+    constexpr std::string_view UNKNOWN = "?";
+    /// <summary>What the reading calls some values: a number that chance gave, how many of the player's units of a type are
+    /// lost, how many units the player has, and each of them.</summary>
+    constexpr std::string_view DRAW = "draw of";
+    constexpr std::string_view TYPE_LOST = "lost of the type";
+    constexpr std::string_view PLAYERS_COUNT = "the player's units";
+    constexpr std::string_view ANY_OF_PLAYER = "a unit of the player's";
+    /// <summary>What a script calls the side of a building that is no more, "HQAlignment = -2;".</summary>
+    constexpr double NO_SIDE = -2.0;
+    constexpr double INNER_SPHERE = 1.0;
+    constexpr int32_t PERCENT = 100;
+    /// <summary>What a timer that notes the time starts at, in seconds, until it is known what is asked of it.</summary>
+    constexpr int32_t CLOCK = 100'000;
+    constexpr int32_t MOST_TURNS = 500;
+    /// <summary>Of all the loops of a script: the longest of 1998's are of a few dozen turns.</summary>
+    constexpr int32_t MOST_TURNS_IN_ALL = 20'000;
+    /// <summary>A loop's numbers are smaller, as the numbers of all things on a map are.</summary>
+    constexpr double MOST_NUMBER = 1'000'000.0;
+    /// <summary>What an event has for more than any number that a script counts to.</summary>
+    constexpr int32_t NO_NUMBER = 9999;
+
+    /// <summary>How many things the game's functions that are read here are given: one given fewer isn't read.</summary>
+    constexpr auto GIVEN = std::to_array<std::pair<std::string_view, size_t>>({
+        {"addstrikes", 3},
+        {"callstrikeex", 7},
+        {"checkobjectivestatus", 1},
+        {"checktimer", 1},
+        {"distancetoobject", 2},
+        {"distancetoposition", 2},
+        {"getobjectdamage", 1},
+        {"getobjectposition", 2},
+        {"getstrikes", 2},
+        {"getunitmates", 2},
+        {"inarea", 4},
+        {"inhotspot", 4},
+        {"isalive", 1},
+        {"iscaptured", 1},
+        {"isdead", 1},
+        {"isdeadorfled", 1},
+        {"isgateopen", 1},
+        {"iswithinarea", 3},
+        {"lockgateclosed", 1},
+        {"lockgateopen", 1},
+        {"numalive", 1},
+        {"numcapturedeadorfled", 1},
+        {"numdead", 1},
+        {"numdeadorfled", 1},
+        {"numinactive", 1},
+        {"numobjectlistalive", 1},
+        {"numvehicletype", 1},
+        {"objectchangesides", 2},
+        {"objectcommander", 1},
+        {"objectcreate", 1},
+        {"objectside", 1},
+        {"objecttypeid", 1},
+        {"objpos", 1},
+        {"playbetty", 1},
+        {"playsoundeffect", 1},
+        {"random", 1},
+        {"releasegatelock", 1},
+        {"removemechbay", 1},
+        {"removevehiclebay", 1},
+        {"setanimation", 3},
+        {"setbuildingname", 2},
+        {"setcaptureable", 2},
+        {"setobjectactive", 2},
+        {"setobjectdamage", 2},
+        {"setobjectivepos", 3},
+        {"setobjectivestatus", 2},
+        {"setobjectivetimer", 2},
+        {"setpotentialcontact", 2},
+        {"setrevealed", 3},
+        {"setsalvage", 3},
+        {"setsalvagestatus", 2},
+        {"settimer", 2},
+        {"settrainspeed", 2},
+        {"trunc", 1},
+    });
+
+    ScriptValue nameOf(std::string word)
+    {
+        return {.kind = Kind::Name, .word = std::move(word)};
+    }
+
+    ScriptValue truth(bool isTrue)
+    {
+        return nameOf(isTrue ? "true" : "false");
+    }
+
+    /// <summary>Whether <paramref name="value"/> is a number that the game's own hold.</summary>
+    bool isNumber(const ScriptValue& value)
+    {
+        constexpr double Most = 2'000'000'000.0;
+        return value.kind == Kind::Number && std::abs(value.number) <= Most;
+    }
+
+    std::optional<bool> truthOf(const ScriptValue& value)
+    {
+        return value.isName("true")    ? std::optional(true)
+               : value.isName("false") ? std::optional(false)
+               : isNumber(value)       ? std::optional(value.number != 0.0)
+                                       : std::nullopt;
+    }
+
+    /// <summary>Whether <paramref name="value"/> or anything in it is so.</summary>
+    template <typename Test> bool anyIn(const ScriptValue& value, const Test& test)
+    {
+        return test(value) ||
+               std::ranges::any_of(value.of, [&test](const ScriptValue& one) { return anyIn(one, test); });
+    }
+
+    /// <summary>Does <paramref name="each"/> with every value that <paramref name="steps"/> have, those in them too.</summary>
+    template <typename Each> void eachValue(const std::vector<ScriptStep>& steps, const Each& each)
+    {
+        for (const ScriptStep& step : steps)
+        {
+            each(step.target);
+            each(step.value);
+            each(step.last);
+            eachValue(step.then, each);
+            eachValue(step.otherwise, each);
+        }
+    }
+
+    /// <summary>What sets the value of the name or place that a condition or a rule asks, in the start or a pass.</summary>
+    struct Rule
+    {
+        struct Asked
+        {
+            MCEventCondition ask;
+            /// <summary>How many rules came before it was asked.</summary>
+            size_t after = 0;
+        };
+
+        std::vector<Asked> when;
+        std::vector<MCEventAction> does;
+        size_t line = 0;
+    };
+
+    class RuleReader
+    {
+    public:
+        RuleReader(const std::vector<ScriptFunction>& functions, const ScriptWorld& world,
+                   const std::set<std::string>& kept)
+            : _world(world), _keptOnes(kept)
+        {
+            for (const ScriptFunction& function : functions)
+            {
+                for (const ScriptVariable& variable : function.variables)
+                {
+                    std::string name = variable.said;
+                    std::ranges::transform(name, name.begin(), [](unsigned char letter)
+                                           { return static_cast<char>(std::tolower(letter)); });
+                    _variables.insert_or_assign(name, variable);
+                }
+            }
+        }
+
+        /// <summary>The line being read.</summary>
+        size_t line() const { return _line; }
+
+        ScriptRules read(const std::vector<ScriptStep>& steps, const std::vector<ScriptStep>& ending)
+        {
+            checkCalls(steps);
+            checkCalls(ending);
+            findClocks(steps);
+            splitStart(steps);
+            clearUnkept();
+            findAlignments(steps);
+
+            for (const std::vector<ScriptStep>* const part : {&_startSteps, &_passSteps})
+            {
+                findSet(*part, part == &_startSteps ? _setInStart : _setInPasses);
+            }
+
+            std::set<std::string> assigned;
+            findEarly(_passSteps, assigned, _early);
+            findPrizes(steps);
+            readStart();
+            readEnding(ending);
+            readPasses();
+            return std::move(_read);
+        }
+
+    private:
+        // What is a variable of which kind.
+
+        /// <summary>The first check, "if (NOT CarriedPartStarted) then", is the start.</summary>
+        void splitStart(const std::vector<ScriptStep>& steps)
+        {
+            for (const ScriptStep& step : steps)
+            {
+                const bool isStart = step.kind == ScriptStep::Kind::Check && step.value.kind == Kind::Not &&
+                                     step.value.of.front().isName(STARTED);
+                std::vector<ScriptStep>& part = isStart ? _startSteps : _passSteps;
+
+                if (isStart)
+                {
+                    part.insert(part.end(), step.then.begin(), step.then.end());
+                }
+                else
+                {
+                    part.push_back(step);
+                }
+            }
+
+            std::erase_if(_startSteps, [](const ScriptStep& step) { return step.target.isName(STARTED); });
+        }
+
+        /// <summary>
+        /// Has each pass start with nothing in the variables that a pass asks for and doesn't keep ("boolean near;", not
+        /// "static boolean near;"), as the game does.
+        /// </summary>
+        void clearUnkept()
+        {
+            std::set<std::string> assigned;
+            std::set<std::string> asked;
+            findEarly(_passSteps, assigned, asked);
+            std::vector<ScriptStep> clears;
+
+            for (const std::string& name : asked)
+            {
+                const auto variable = _variables.find(name);
+
+                if (variable == _variables.end() || variable->second.isKept || variable->second.isList || isGames(name))
+                {
+                    continue;
+                }
+
+                clears.push_back({.kind = ScriptStep::Kind::Set,
+                                  .target = ScriptValue{.kind = Kind::Name, .word = name, .of = {}},
+                                  .value = isTruth(name) ? ScriptValue{.kind = Kind::Name, .word = "false", .of = {}}
+                                                         : ScriptValue::ofNumber(0.0),
+                                  .last = {},
+                                  .then = {},
+                                  .otherwise = {}});
+            }
+
+            _passSteps.insert(_passSteps.begin(), clears.begin(), clears.end());
+        }
+
+        /// <summary>Finds the variables that note the time, "started = gametime;".</summary>
+        void findClocks(const std::vector<ScriptStep>& steps)
+        {
+            for (const ScriptStep& step : steps)
+            {
+                if (step.kind == ScriptStep::Kind::Set && step.target.kind == Kind::Name &&
+                    step.value.isName("gametime"))
+                {
+                    _clocks.insert(step.target.word);
+                }
+
+                findClocks(step.then);
+                findClocks(step.otherwise);
+            }
+        }
+
+        bool isClock(const ScriptValue& value) const
+        {
+            return value.kind == Kind::Name && _clocks.contains(value.word) && isKept(value.word);
+        }
+
+        std::string clockTimer(const std::string& name) const { return std::format("{}, since", saidOf(name)); }
+
+        /// <summary>
+        /// Finds the variables that say whose a building was, "HQAlignment": 1998's script does what a capture brings once,
+        /// when "objectSide(HQ) &lt;&gt; HQAlignment", and never once it is -2, for one in ruins.
+        /// </summary>
+        void findAlignments(const std::vector<ScriptStep>& steps)
+        {
+            const auto take = [this](const ScriptValue& value)
+            {
+                anyIn(value,
+                      [this](const ScriptValue& one)
+                      {
+                          constexpr std::string_view Called = "alignment";
+
+                          if (one.isTwo("<>") && one.of[0].isCall("objectside") && one.of[1].kind == Kind::Name)
+                          {
+                              _alignments.insert(one.of[1].word);
+                          }
+
+                          if (one.kind == Kind::Name && one.word.ends_with(Called) && _variables.contains(one.word))
+                          {
+                              _alignments.insert(one.word);
+                          }
+
+                          return false;
+                      });
+            };
+
+            eachValue(steps, take);
+        }
+
+        /// <summary>Finds the units that the script lets be captured, "setCaptureable(getVehicleID(CLAN_FORCE,1,0),TRUE)".</summary>
+        void findPrizes(const std::vector<ScriptStep>& steps)
+        {
+            for (const ScriptStep& step : steps)
+            {
+                if (step.kind == ScriptStep::Kind::Call && step.target.isCall("setcaptureable") &&
+                    step.target.of.size() == 2 && step.target.of[1].isName("true") &&
+                    step.target.of.front().kind != Kind::Name)
+                {
+                    const ScriptValue part = reduced(step.target.of.front());
+                    const bool isUnit =
+                        isNumber(part) && part.number >= MCFirstUnitPartId && part.number < MCFirstStructurePartId;
+                    const std::optional<std::string> unit =
+                        isUnit ? _world.unit(static_cast<int32_t>(part.number)) : std::nullopt;
+
+                    if (unit.has_value())
+                    {
+                        _prizes.emplace(*unit, (static_cast<int32_t>(part.number) - MCFirstUnitPartId) /
+                                                   MCUnitPartIdsPerCommander);
+                    }
+                }
+
+                findPrizes(step.then);
+                findPrizes(step.otherwise);
+            }
+        }
+
+        static void findSet(const std::vector<ScriptStep>& steps, std::set<std::string>& names)
+        {
+            for (const ScriptStep& step : steps)
+            {
+                if (step.kind == ScriptStep::Kind::Set || step.kind == ScriptStep::Kind::Count)
+                {
+                    names.insert(step.target.word);
+                }
+
+                if (step.kind == ScriptStep::Kind::Call && step.target.isCall("getobjectposition"))
+                {
+                    names.insert(step.target.of.back().word);
+                }
+
+                findSet(step.then, names);
+                findSet(step.otherwise, names);
+            }
+        }
+
+        /// <summary>Finds the variables that a pass asks for before it sets them: they keep what they have.</summary>
+        static void findEarly(const std::vector<ScriptStep>& steps, std::set<std::string>& assigned,
+                              std::set<std::string>& early)
+        {
+            const auto ask = [&](const ScriptValue& value)
+            {
+                anyIn(value,
+                      [&](const ScriptValue& one)
+                      {
+                          if ((one.kind == Kind::Name || one.kind == Kind::Place) && !assigned.contains(one.word))
+                          {
+                              early.insert(one.word);
+                          }
+
+                          return false;
+                      });
+            };
+
+            for (const ScriptStep& step : steps)
+            {
+                ask(step.value);
+                ask(step.last);
+
+                // "getObjectPosition(HQ, aPoint)" fills the second.
+                const bool isFilled = step.kind == ScriptStep::Kind::Call && step.target.isCall("getobjectposition");
+                std::ranges::for_each(step.target.of | std::views::take(isFilled ? 1 : step.target.of.size()), ask);
+
+                if (step.kind == ScriptStep::Kind::Set || step.kind == ScriptStep::Kind::Count)
+                {
+                    assigned.insert(step.target.word);
+                }
+
+                if (step.kind == ScriptStep::Kind::Call && step.target.isCall("getobjectposition"))
+                {
+                    assigned.insert(step.target.of.back().word);
+                }
+
+                std::set<std::string> then = assigned;
+                std::set<std::string> otherwise = assigned;
+                findEarly(step.then, then, early);
+                findEarly(step.otherwise, otherwise, early);
+
+                if (step.kind == ScriptStep::Kind::Count || step.kind == ScriptStep::Kind::Repeat)
+                {
+                    assigned = std::move(then);
+                    continue;
+                }
+
+                std::set<std::string> both;
+                std::ranges::set_intersection(then, otherwise, std::inserter(both, both.end()));
+                assigned = std::move(both);
+            }
+        }
+
+        bool isGames(const std::string& name) const
+        {
+            constexpr std::array<std::string_view, 11> Names = {
+                "generalalarm",    "generalalarmcounter", "exittimerset", "playerforcedead", "clanforcedead",
+                "alliedforcedead", "playgasound",         "playpasound",  "victorylevel",    "gametime",
+                "perimeterbreach"};
+            return std::ranges::contains(Names, std::string_view(name)) || objectiveDecided(name).has_value();
+        }
+
+        /// <summary>The objective of "objective_2_decided", by its number from 0.</summary>
+        std::optional<int32_t> objectiveDecided(const std::string& name) const
+        {
+            constexpr std::string_view First = "objective_";
+            constexpr std::string_view Last = "_decided";
+
+            if (!name.starts_with(First) || !name.ends_with(Last))
+            {
+                return std::nullopt;
+            }
+
+            return wholeNumberOf(std::string_view(name).substr(First.size(), name.size() - First.size() - Last.size()));
+        }
+
+        /// <summary>Whether a pass goes by what the variable had before: an event keeps it as a switch or a counter.</summary>
+        bool isKept(const std::string& name) const
+        {
+            return !isGames(name) && !_alignments.contains(name) && _setInPasses.contains(name) &&
+                   (_early.contains(name) || _keptOnes.contains(name) || _world.unitsWords.contains(name));
+        }
+
+        /// <summary>What an event calls the variable: the script's own word for it.</summary>
+        std::string saidOf(const std::string& name) const
+        {
+            const auto variable = _variables.find(name);
+            return variable != _variables.end() ? variable->second.said : name;
+        }
+
+        bool isTruth(const std::string& name) const
+        {
+            const auto variable = _variables.find(name);
+            return variable == _variables.end() || variable->second.type == "boolean";
+        }
+
+        static std::string takenName(const std::string& alignment) { return std::format("{}, taken", alignment); }
+        static std::string goneName(const std::string& alignment) { return std::format("{}, gone", alignment); }
+
+        // Values.
+
+        ScriptValue reduced(const ScriptValue& value) const
+        {
+            switch (value.kind)
+            {
+                case Kind::Number:
+                case Kind::Text:
+                    return value;
+                case Kind::Name:
+                {
+                    if (value.word == "true" || value.word == "false" || isGames(value.word))
+                    {
+                        return value;
+                    }
+
+                    return variableNow(value, value.word);
+                }
+                case Kind::Place:
+                {
+                    ScriptValue place = value;
+                    std::string key = value.word;
+
+                    for (ScriptValue& at : place.of)
+                    {
+                        at = reduced(at);
+
+                        // One of a list of all of the player's units.
+                        if (at.isCall(ANY_OF_PLAYER))
+                        {
+                            return at;
+                        }
+
+                        if (!isNumber(at))
+                        {
+                            fail(value);
+                        }
+
+                        key += std::format("[{}]", at.number);
+                    }
+
+                    return variableNow(place, key);
+                }
+                case Kind::Not:
+                case Kind::Minus:
+                {
+                    ScriptValue of = reduced(value.of.front());
+
+                    if (value.kind == Kind::Minus)
+                    {
+                        return isNumber(of) ? ScriptValue::ofNumber(-of.number)
+                                            : ScriptValue{.kind = Kind::Minus, .of = {std::move(of)}};
+                    }
+
+                    const std::optional<bool> isTrue = truthOf(of);
+                    return isTrue.has_value() ? truth(!*isTrue) : ScriptValue{.kind = Kind::Not, .of = {std::move(of)}};
+                }
+                case Kind::Call:
+                    return called(value);
+                case Kind::Two:
+                    return two(value.word, reduced(value.of[0]), reduced(value.of[1]));
+            }
+
+            return value;
+        }
+
+        /// <summary>What a variable has here: what this pass gave it, what it always has, or itself.</summary>
+        ScriptValue variableNow(const ScriptValue& value, const std::string& key) const
+        {
+            if (const auto now = _now.find(key); now != _now.end())
+            {
+                if (now->second.word.starts_with(UNKNOWN))
+                {
+                    if (!_keptOnes.contains(value.word))
+                    {
+                        throw NeedsKeeping{value.word};
+                    }
+
+                    fail(value);
+                }
+
+                return now->second;
+            }
+
+            if (!_setInPasses.contains(value.word))
+            {
+                if (const auto started = _started.find(key); started != _started.end())
+                {
+                    return started->second;
+                }
+
+                if (const std::optional<double> number = _world.constant(value.word); number.has_value())
+                {
+                    return ScriptValue::ofNumber(*number);
+                }
+            }
+
+            return value;
+        }
+
+        ScriptValue called(const ScriptValue& value) const
+        {
+            ScriptValue call = value;
+            std::ranges::transform(value.of, call.of.begin(), [this](const ScriptValue& one) { return reduced(one); });
+            const auto numbers = [&call](size_t count)
+            { return call.of.size() == count && std::ranges::all_of(call.of, isNumber); };
+            const auto at = [&call](size_t place) { return static_cast<int32_t>(call.of[place].number); };
+
+            if (call.word == "getvehicleid" && numbers(3))
+            {
+                return ScriptValue::ofNumber(MCUnitPartId(at(0) - FIRST_FORCE, at(1), at(2)));
+            }
+
+            // A building by its map block and tile there, the first of them.
+            if (call.word == "getterrainobjectpartid" && numbers(2))
+            {
+                return ScriptValue::ofNumber(MCStructurePartId(at(0), at(1), 0));
+            }
+
+            if (call.word == "vehicleid" && numbers(3))
+            {
+                const std::optional<std::pair<int32_t, int32_t>> group = groupOf(at(0));
+
+                if (group.has_value())
+                {
+                    return ScriptValue::ofNumber(MCUnitPartId(group->first, group->second, at(1)));
+                }
+            }
+
+            constexpr std::array<std::pair<std::string_view, int32_t>, 3> Groups = {
+                {{"playerlance", 1}, {"clanstar", 165}, {"alliedlance", 329}}};
+
+            if (const auto group = std::ranges::find(Groups, call.word, &std::pair<std::string_view, int32_t>::first);
+                group != Groups.end() && numbers(1))
+            {
+                return ScriptValue::ofNumber(group->second + at(0));
+            }
+
+            // What chance gave is a whole number.
+            if ((call.word == "round" || call.word == "trunc") && call.of.size() == 1 &&
+                (call.of.front().isCall(DRAW) || call.of.front().isCall("random")))
+            {
+                return call.of.front();
+            }
+
+            if ((call.word == "round" || call.word == "trunc") && numbers(1))
+            {
+                return ScriptValue::ofNumber(call.word == "round" ? std::round(call.of[0].number)
+                                                                  : std::trunc(call.of[0].number));
+            }
+
+            return call;
+        }
+
+        static ScriptValue two(const std::string& sign, ScriptValue first, ScriptValue second)
+        {
+            // "nextsecond >= nextsecond"
+            constexpr std::array<std::string_view, 6> Compares = {"==", "<=", ">=", "<>", "<", ">"};
+            constexpr ptrdiff_t WhereSame = 3;
+            const auto compare = std::ranges::find(Compares, std::string_view(sign));
+
+            if (compare != Compares.end() && !isNumber(first) && first == second &&
+                !anyIn(first, [](const ScriptValue& one) { return one.isCall("random"); }))
+            {
+                return truth(compare - Compares.begin() < WhereSame);
+            }
+
+            // "gettimeleft/gettimeleft*300"
+            if (sign == "/" && !isNumber(first) && first == second)
+            {
+                return ScriptValue::ofNumber(1.0);
+            }
+
+            if (sign == "and" || sign == "or")
+            {
+                const std::optional<bool> one = truthOf(first);
+                const std::optional<bool> other = truthOf(second);
+                const bool settles = sign == "or";
+
+                if ((one.has_value() && *one == settles) || (other.has_value() && *other == settles))
+                {
+                    return truth(settles);
+                }
+
+                if (one.has_value())
+                {
+                    return second;
+                }
+
+                if (other.has_value())
+                {
+                    return first;
+                }
+            }
+
+            const std::optional<bool> one = truthOf(first);
+            const std::optional<bool> other = truthOf(second);
+
+            if ((sign == "==" || sign == "<>") && !isNumber(first) && !isNumber(second) &&
+                (one.has_value() || other.has_value()))
+            {
+                const bool isSame = sign == "==";
+
+                if (one.has_value() && other.has_value())
+                {
+                    return truth((*one == *other) == isSame);
+                }
+
+                ScriptValue asked = one.has_value() ? std::move(second) : std::move(first);
+                const bool isAsIs = (one.has_value() ? *one : *other) == isSame;
+                return isAsIs ? asked : ScriptValue{.kind = Kind::Not, .of = {std::move(asked)}};
+            }
+
+            if (isNumber(first) && isNumber(second))
+            {
+                const double a = first.number;
+                const double b = second.number;
+
+                if (const std::optional<bool> isSo = sign == "=="   ? std::optional(a == b)
+                                                     : sign == "<>" ? std::optional(a != b)
+                                                     : sign == "<"  ? std::optional(a < b)
+                                                     : sign == ">"  ? std::optional(a > b)
+                                                     : sign == "<=" ? std::optional(a <= b)
+                                                     : sign == ">=" ? std::optional(a >= b)
+                                                                    : std::nullopt;
+                    isSo.has_value())
+                {
+                    return truth(*isSo);
+                }
+
+                if (const std::optional<double> number = sign == "+"                 ? std::optional(a + b)
+                                                         : sign == "-"               ? std::optional(a - b)
+                                                         : sign == "*"               ? std::optional(a * b)
+                                                         : sign == "/" && b != 0.0   ? std::optional(a / b)
+                                                         : sign == "div" && b != 0.0 ? std::optional(std::trunc(a / b))
+                                                         : sign == "mod" && b != 0.0 ? std::optional(std::fmod(a, b))
+                                                                                     : std::nullopt;
+                    number.has_value())
+                {
+                    return ScriptValue::ofNumber(*number);
+                }
+            }
+
+            return {.kind = Kind::Two, .word = sign, .of = {std::move(first), std::move(second)}};
+        }
+
+        // Who and what a number stands for (cconst.abi).
+
+        static constexpr int32_t FIRST_FORCE = 500;
+        static constexpr int32_t FORCES = 3;
+
+        /// <summary>The commander and the group of "CLAN_STAR3", 168; none for another number.</summary>
+        static std::optional<std::pair<int32_t, int32_t>> groupOf(int32_t number)
+        {
+            constexpr std::array<int32_t, 3> Firsts = {1, 165, 329};
+
+            for (size_t i = Firsts.size(); i > 0; i--)
+            {
+                if (const int32_t group = number - Firsts[i - 1]; group >= 0)
+                {
+                    return group < MCUnitGroups ? std::optional(std::pair(static_cast<int32_t>(i) - 1, group))
+                                                : std::nullopt;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        struct Who
+        {
+            std::optional<int32_t> force;
+            std::vector<std::string> units;
+            std::optional<MCEventThing> thing;
+            /// <summary>Whether it is one unit by its own number: the game then doesn't count one that withdrew.</summary>
+            bool isOne = false;
+            /// <summary>Whether it is one that the player brings, or may: who it is, the mission can't say.</summary>
+            bool isPlayers = false;
+
+            bool isNobody() const { return !force.has_value() && units.empty() && !thing.has_value() && !isPlayers; }
+        };
+
+        /// <summary>Whether <paramref name="value"/> is all of the player's units.</summary>
+        static bool isPlayers(const ScriptValue& value) { return isNumber(value) && value.number == FIRST_FORCE; }
+
+        /// <summary>Whether <paramref name="value"/> is a car of one of the map's trains.</summary>
+        bool isCar(const ScriptValue& value) const
+        {
+            return isNumber(value) && value.number >= MCFirstTrainPartId &&
+                   _world.trains.contains((static_cast<int32_t>(value.number) - MCFirstTrainPartId) / MCTrainPartIds +
+                                          1);
+        }
+
+        /// <summary>That so many of <paramref name="cars"/>, of one train, are destroyed; 0 for all.</summary>
+        MCEventCondition carsLost(const std::vector<ScriptValue>& cars, int32_t many) const
+        {
+            MCEventCondition lost{.Ask = MCEventAsk::Destroyed, .Number = many, .Train = trainOf(cars.front())};
+
+            for (const ScriptValue& car : cars)
+            {
+                if (trainOf(car) != lost.Train)
+                {
+                    fail(car);
+                }
+
+                lost.Cars.push_back((static_cast<int32_t>(car.number) - MCFirstTrainPartId) % MCTrainPartIds + 1);
+            }
+
+            return lost;
+        }
+
+        Who whoOf(const ScriptValue& value) const
+        {
+            if (!isNumber(value))
+            {
+                fail(value);
+            }
+
+            const auto number = static_cast<int32_t>(value.number);
+
+            if (number >= FIRST_FORCE && number < FIRST_FORCE + FORCES)
+            {
+                return {.force = number - FIRST_FORCE};
+            }
+
+            if (number >= MCFirstStructurePartId)
+            {
+                if (isCar(value))
+                {
+                    fail(value);
+                }
+
+                return {.thing = _world.thing(number)};
+            }
+
+            Who who;
+
+            if (number >= MCFirstUnitPartId)
+            {
+                who.isOne = true;
+
+                if (std::optional<std::string> name = _world.unit(number); name.has_value())
+                {
+                    who.units.push_back(std::move(*name));
+                }
+                else if (number < MCUnitPartId(0, MCPlayersUnitGroup + 1, 0))
+                {
+                    who.isPlayers = true;
+                }
+
+                return who;
+            }
+
+            const std::optional<std::pair<int32_t, int32_t>> group = groupOf(number);
+
+            // The player's lances are the player's own.
+            if (!group.has_value() || group->first == 0)
+            {
+                fail(value);
+            }
+
+            for (int32_t slot = 0; slot < MCUnitGroupSize; slot++)
+            {
+                if (std::optional<std::string> name = _world.unit(MCUnitPartId(group->first, group->second, slot));
+                    name.has_value())
+                {
+                    who.units.push_back(std::move(*name));
+                }
+            }
+
+            return who;
+        }
+
+        // Conditions.
+
+        MCEventCondition conditionOf(const ScriptValue& value) const
+        {
+            if (const std::optional<bool> isTrue = truthOf(value); isTrue.has_value())
+            {
+                return *isTrue ? always() : never();
+            }
+
+            switch (value.kind)
+            {
+                case Kind::Not:
+                    return notOf(conditionOf(value.of.front()));
+                case Kind::Name:
+                    return conditionOfName(value);
+                case Kind::Place:
+                    return conditionOfSwitch(value, textOf(value));
+                case Kind::Call:
+                    return conditionOfCall(value);
+                case Kind::Two:
+                {
+                    if (value.word == "and")
+                    {
+                        return conditionOfAll(value);
+                    }
+
+                    if (value.word == "or")
+                    {
+                        return anyOf({conditionOf(value.of[0]), conditionOf(value.of[1])});
+                    }
+
+                    return conditionOfCompare(value);
+                }
+                default:
+                    fail(value);
+            }
+        }
+
+        MCEventCondition conditionOfName(const ScriptValue& value) const
+        {
+            if (value.word == "generalalarm")
+            {
+                return {.Ask = MCEventAsk::Alarm};
+            }
+
+            // A mission that is ending has its objectives decided.
+            if (value.word == "exittimerset")
+            {
+                return never();
+            }
+
+            constexpr std::array<std::string_view, FORCES> Dead = {"playerforcedead", "clanforcedead",
+                                                                   "alliedforcedead"};
+
+            if (const auto force = std::ranges::find(Dead, value.word); force != Dead.end())
+            {
+                return {.Ask = MCEventAsk::UnitsLost,
+                        .Force = static_cast<int32_t>(force - Dead.begin()),
+                        .Loss = MCUnitLoss::DestroyedOrWithdrawn};
+            }
+
+            if (const std::optional<int32_t> objective = objectiveDecided(value.word); objective.has_value())
+            {
+                return anyOf({objectiveIs(*objective, true), objectiveIs(*objective, false)});
+            }
+
+            return conditionOfSwitch(value, value.word);
+        }
+
+        MCEventCondition conditionOfSwitch(const ScriptValue& value, const std::string& key) const
+        {
+            const std::string& name = value.word;
+
+            if (isGames(name) || (!isKept(name) && !_world.unitsWords.contains(name)) || !isTruth(name))
+            {
+                fail(value);
+            }
+
+            return {.Ask = MCEventAsk::Switch, .Event = saidOf(name) + key.substr(name.size())};
+        }
+
+        static MCEventCondition objectiveIs(int32_t objective, bool isDone)
+        {
+            return {.Ask = MCEventAsk::Objective, .Number = objective + 1, .IsDone = isDone};
+        }
+
+        MCEventCondition objectiveStatus(int32_t objective, int32_t status) const
+        {
+            // INCOMPLETE, SUCCESS and FAILED.
+            constexpr int32_t Incomplete = 0;
+            constexpr int32_t Success = 1;
+
+            if (objective < 0 || static_cast<size_t>(objective) >= _world.objectives.size())
+            {
+                fail(std::format("objective {}", objective));
+            }
+
+            return status == Incomplete
+                       ? allOf({notOf(objectiveIs(objective, true)), notOf(objectiveIs(objective, false))})
+                       : objectiveIs(objective, status == Success);
+        }
+
+        /// <summary>Those that "and" joins in <paramref name="value"/>.</summary>
+        static void joined(const ScriptValue& value, std::vector<const ScriptValue*>& all)
+        {
+            if (value.isTwo("and"))
+            {
+                joined(value.of[0], all);
+                joined(value.of[1], all);
+            }
+            else
+            {
+                all.push_back(&value);
+            }
+        }
+
+        /// <summary>
+        /// All of some conditions. What a captured building's side is says no more than its capture does: the player takes
+        /// it, and what a capture brings comes once (<see cref="findAlignments"/>).
+        /// </summary>
+        MCEventCondition conditionOfAll(const ScriptValue& value) const
+        {
+            std::vector<const ScriptValue*> all;
+            joined(value, all);
+            const auto has = [&all](const std::string& call, const ScriptValue& of)
+            {
+                return std::ranges::any_of(all,
+                                           [&](const ScriptValue* one)
+                                           {
+                                               const ScriptValue& asked = one->isTwo("==") ? one->of[0] : *one;
+                                               return asked.isCall(call) && asked.of.front() == of;
+                                           });
+            };
+
+            Conditions asks;
+
+            for (const ScriptValue* const one : all)
+            {
+                if ((one->isTwo("<>") || one->isTwo("==")) && one->of[0].isCall("objectside") &&
+                    has("iscaptured", one->of[0].of.front()))
+                {
+                    const ScriptValue& side = one->of[1];
+                    const bool isNot = one->word == "<>";
+
+                    if (side.kind == Kind::Name && _alignments.contains(side.word) && isNot)
+                    {
+                        // One in ruins isn't taken, which a few scripts forget.
+                        asks.push_back({.Ask = MCEventAsk::Switch, .IsDone = false, .Event = takenName(side.word)});
+                        asks.push_back({.Ask = MCEventAsk::Switch, .IsDone = false, .Event = goneName(side.word)});
+                        continue;
+                    }
+
+                    if (isNumber(side) && (side.number == INNER_SPHERE) != isNot)
+                    {
+                        continue;
+                    }
+                }
+
+                if (one->isTwo("<>") && one->of[0].kind == Kind::Name && _alignments.contains(one->of[0].word) &&
+                    isNumber(one->of[1]) && one->of[1].number == NO_SIDE)
+                {
+                    asks.push_back({.Ask = MCEventAsk::Switch, .IsDone = false, .Event = goneName(one->of[0].word)});
+                    continue;
+                }
+
+                asks.push_back(conditionOf(*one));
+            }
+
+            return allOf(asks);
+        }
+
+        /// <summary>
+        /// What "sign number" comes to for a whole number of which <paramref name="atLeast"/> says when it is so much or
+        /// more.
+        /// </summary>
+        template <typename AtLeast>
+        static MCEventCondition compared(const std::string& sign, double number, const AtLeast& atLeast)
+        {
+            const auto whole = static_cast<int32_t>(std::floor(number));
+            const auto above = static_cast<int32_t>(std::ceil(number));
+
+            if (sign == ">=")
+            {
+                return atLeast(above);
+            }
+
+            if (sign == ">")
+            {
+                return atLeast(whole + 1);
+            }
+
+            if (sign == "<")
+            {
+                return notOf(atLeast(above));
+            }
+
+            if (sign == "<=")
+            {
+                return notOf(atLeast(whole + 1));
+            }
+
+            const MCEventCondition same = whole == above ? allOf({atLeast(whole), notOf(atLeast(whole + 1))}) : never();
+            return sign == "==" ? same : notOf(same);
+        }
+
+        /// <summary>The same for time that passes, or runs out: a moment more or less makes no difference.</summary>
+        template <typename AtMost>
+        static MCEventCondition comparedLeft(const std::string& sign, double number, const AtMost& atMost)
+        {
+            const auto seconds = static_cast<int32_t>(std::lround(number));
+            const bool isLess = sign == "<" || sign == "<=" || sign == "==";
+            return isLess ? atMost(seconds) : notOf(atMost(seconds));
+        }
+
+        static std::string turned(const std::string& sign)
+        {
+            return sign == "<" ? ">" : sign == ">" ? "<" : sign == "<=" ? ">=" : sign == ">=" ? "<=" : sign;
+        }
+
+        MCEventCondition conditionOfCompare(const ScriptValue& value) const
+        {
+            if (isNumber(value.of[0]))
+            {
+                return conditionOfCompare(
+                    {.kind = Kind::Two, .word = turned(value.word), .of = {value.of[1], value.of[0]}});
+            }
+
+            const ScriptValue& of = value.of[0];
+
+            if (const std::optional<MCEventCondition> strength = conditionOfStrength(value); strength.has_value())
+            {
+                return *strength;
+            }
+
+            // "NextSecond" is the second after this one, all of it.
+            if (of.isName("nextsecond") &&
+                textOf(value.of[1]) ==
+                    textOf({.kind = Kind::Two, .word = "+", .of = {nameOf("gametime"), ScriptValue::ofNumber(1.0)}}))
+            {
+                return value.word == "==" ? always() : never();
+            }
+
+            if (const std::optional<MCEventCondition> counts = conditionOfCounts(value); counts.has_value())
+            {
+                return *counts;
+            }
+
+            // "gametime > started + 30" and the like.
+            if (!isNumber(value.of[1]))
+            {
+                fail(value);
+            }
+
+            if (const std::optional<MCEventCondition> clock = conditionOfClock(value); clock.has_value())
+            {
+                return *clock;
+            }
+
+            // It is a second more than the time.
+            if (of.isName("nextsecond"))
+            {
+                return conditionOfCompare(
+                    {.kind = Kind::Two,
+                     .word = value.word,
+                     .of = {nameOf("gametime"), ScriptValue::ofNumber(value.of[1].number - 1.0)}});
+            }
+
+            if (of.isName("numobjectlistalive"))
+            {
+                const auto size = static_cast<double>(objectList(value).size());
+
+                if (const auto said = _started.find("objectlistsize"); said->second.number != size)
+                {
+                    fail(value);
+                }
+
+                return conditionOfCompare(
+                    {.kind = Kind::Two,
+                     .word = turned(value.word),
+                     .of = {nameOf("numobjectlistdead"), ScriptValue::ofNumber(size - value.of[1].number)}});
+            }
+
+            // "7 - lost < 4", "lost - 2 < 5"
+            if (of.isTwo("-") && isNumber(of.of[0]))
+            {
+                return conditionOfCompare(
+                    {.kind = Kind::Two,
+                     .word = turned(value.word),
+                     .of = {of.of[1], ScriptValue::ofNumber(of.of[0].number - value.of[1].number)}});
+            }
+
+            if ((of.isTwo("-") || of.isTwo("+")) && isNumber(of.of[1]))
+            {
+                const double more = of.word == "-" ? of.of[1].number : -of.of[1].number;
+                return conditionOfCompare({.kind = Kind::Two,
+                                           .word = value.word,
+                                           .of = {of.of[0], ScriptValue::ofNumber(value.of[1].number + more)}});
+            }
+
+            const std::string& sign = value.word;
+            const double number = value.of[1].number;
+
+            if (of.isName("gametime"))
+            {
+                return compared(sign == ">"    ? ">="
+                                : sign == "<=" ? "<"
+                                               : sign,
+                                std::round(number),
+                                [](int32_t seconds)
+                                {
+                                    return seconds <= 0 ? always()
+                                                        : MCEventCondition{.Ask = MCEventAsk::Time, .Seconds = seconds};
+                                });
+            }
+
+            if (of.isName("gettimeleft") || of.isCall("gettimeleft"))
+            {
+                return comparedLeft(sign, number,
+                                    [&](int32_t seconds)
+                                    {
+                                        // One without a limit has less than no time left, which is not none.
+                                        if (!_world.hasTimeLimit && (sign != "==" || seconds != 0))
+                                        {
+                                            fail(value);
+                                        }
+
+                                        return _world.hasTimeLimit
+                                                   ? MCEventCondition{.Ask = MCEventAsk::TimeLeft, .Seconds = seconds}
+                                                   : never();
+                                    });
+            }
+
+            if (of.isName("generalalarmcounter"))
+            {
+                return compared(sign, number,
+                                [](int32_t seconds)
+                                {
+                                    return seconds < 0 ? always()
+                                                       : MCEventCondition{.Ask = MCEventAsk::Alarm, .Seconds = seconds};
+                                });
+            }
+
+            if (of.isName("numobjectlistdead") || of.isName("numobjectlistcaptured"))
+            {
+                const std::vector<MCEventThing> list = objectList(value);
+                const bool isDead = of.isName("numobjectlistdead");
+                return compared(sign, number,
+                                [&](int32_t many)
+                                {
+                                    if (many <= 0 || static_cast<size_t>(many) > list.size())
+                                    {
+                                        return many <= 0 ? always() : never();
+                                    }
+
+                                    if (isDead)
+                                    {
+                                        const bool isAll = static_cast<size_t>(many) == list.size();
+                                        return MCEventCondition{
+                                            .Ask = MCEventAsk::Destroyed, .Things = list, .Number = isAll ? 0 : many};
+                                    }
+
+                                    Conditions taken;
+                                    std::ranges::transform(
+                                        list, std::back_inserter(taken), [](const MCEventThing& one)
+                                        { return MCEventCondition{.Ask = MCEventAsk::Captured, .Things = {one}}; });
+                                    return someOf(taken, 0, many);
+                                });
+            }
+
+            if (of.isName("victorylevel"))
+            {
+                return compared(sign, number, [this](int32_t many) { return objectivesWon(many); });
+            }
+
+            if (of.kind == Kind::Name && _alignments.contains(of.word) && number == NO_SIDE &&
+                (sign == "<>" || sign == "=="))
+            {
+                return {.Ask = MCEventAsk::Switch, .IsDone = sign == "==", .Event = goneName(of.word)};
+            }
+
+            // The player took it, and it stands.
+            if (of.kind == Kind::Name && _alignments.contains(of.word) && number == INNER_SPHERE &&
+                (sign == "<>" || sign == "=="))
+            {
+                const MCEventCondition taken =
+                    allOf({{.Ask = MCEventAsk::Switch, .Event = takenName(of.word)},
+                           {.Ask = MCEventAsk::Switch, .IsDone = false, .Event = goneName(of.word)}});
+                return sign == "==" ? taken : notOf(taken);
+            }
+
+            if ((of.kind == Kind::Name || of.kind == Kind::Place) && !isGames(of.word))
+            {
+                if (!isKept(of.word) && !_world.unitsWords.contains(of.word))
+                {
+                    fail(value);
+                }
+
+                const std::string name = saidOf(of.word) + textOf(of).substr(of.word.size());
+
+                if (std::floor(number) != number)
+                {
+                    fail(value);
+                }
+
+                if (sign == "==" || sign == "<>")
+                {
+                    MCEventCondition same = {.Ask = MCEventAsk::Counter,
+                                             .Number = static_cast<int32_t>(number),
+                                             .Compare = MCEventCompare::Exactly,
+                                             .Event = name};
+                    return sign == "==" ? same : notOf(same);
+                }
+
+                return compared(
+                    sign, number, [&name](int32_t many)
+                    { return MCEventCondition{.Ask = MCEventAsk::Counter, .Number = many, .Event = name}; });
+            }
+
+            if (of.kind == Kind::Call)
+            {
+                return conditionOfCallCompare(value, of, sign, number);
+            }
+
+            fail(value);
+        }
+
+        /// <summary>
+        /// What is asked of a variable that notes the time: whether it does, "started &lt;&gt; -1.0", or for how long,
+        /// "gametime - started &gt; 45.0"; none for another comparison. A timer that starts with it counts down from
+        /// <see cref="CLOCK"/>, which is cut to the longest that anything asks for (<see cref="shortenClocks"/>).
+        /// </summary>
+        std::optional<MCEventCondition> conditionOfClock(const ScriptValue& value) const
+        {
+            const ScriptValue& of = value.of[0];
+            const double number = value.of[1].number;
+            const auto isOn = [this](const ScriptValue& clock, bool is)
+            { return MCEventCondition{.Ask = MCEventAsk::Switch, .IsDone = is, .Event = saidOf(clock.word)}; };
+
+            if (isClock(of))
+            {
+                const bool isUnset = value.word == "==" && number < 0.0;
+                const bool isSet = (value.word == "<>" || value.word == ">") && number < 0.0;
+
+                if (!isUnset && !isSet)
+                {
+                    fail(value);
+                }
+
+                return isOn(of, isSet);
+            }
+
+            if (!of.isTwo("-") || !of.of[0].isName("gametime") || !isClock(of.of[1]))
+            {
+                return std::nullopt;
+            }
+
+            const std::string timer = clockTimer(of.of[1].word);
+            const auto seconds = static_cast<int32_t>(std::lround(number));
+            const MCEventCondition passed{.Ask = MCEventAsk::Timer, .Seconds = CLOCK - seconds, .Event = timer};
+            const bool isMore = value.word == ">" || value.word == ">=";
+
+            if (seconds < 0 || seconds >= CLOCK || (!isMore && value.word != "<" && value.word != "<="))
+            {
+                fail(value);
+            }
+
+            return allOf({isOn(of.of[1], true), isMore ? passed : notOf(passed)});
+        }
+
+        /// <summary>A value without the number that is added to it or taken from it, and that number.</summary>
+        static std::pair<ScriptValue, double> withoutNumber(const ScriptValue& value)
+        {
+            const bool isTaken = value.isTwo("-");
+            return (isTaken || value.isTwo("+")) && isNumber(value.of[1])
+                       ? std::pair(value.of[0], isTaken ? -value.of[1].number : value.of[1].number)
+                       : std::pair(value, 0.0);
+        }
+
+        /// <summary>The most that a counter of units, or a variable that only ever loses, can have; none for others.</summary>
+        std::optional<int32_t> mostOf(const ScriptValue& value) const
+        {
+            constexpr std::array<std::string_view, 5> Counts = {"numalive", "numdead", "numdeadorfled", "numwithdrawn",
+                                                                "iscaptured"};
+            // Three lances.
+            constexpr int32_t PlayersOwn = 12;
+
+            if (value.kind == Kind::Call && std::ranges::contains(Counts, std::string_view(value.word)))
+            {
+                const Who who = whoOf(value.of.front());
+                return !who.force.has_value() ? static_cast<int32_t>(who.units.size())
+                                              : _world.strength[static_cast<size_t>(*who.force)] +
+                                                    (who.force == MCEventForce::First ? PlayersOwn : 0);
+            }
+
+            if (value.kind != Kind::Name || isGames(value.word) || !isKept(value.word) || isTruth(value.word))
+            {
+                return std::nullopt;
+            }
+
+            const auto first = _started.find(value.word);
+            double most = first != _started.end() && isNumber(first->second) ? first->second.number : 0.0;
+            bool isKnown = true;
+            const auto look = [&](const auto& self, const std::vector<ScriptStep>& steps) -> void
+            {
+                for (const ScriptStep& step : steps)
+                {
+                    if (step.kind == ScriptStep::Kind::Set && step.target == value)
+                    {
+                        const auto [of, more] = withoutNumber(step.value);
+                        isKnown = isKnown && (isNumber(step.value) || (of == value && more <= 0.0));
+                        most = isNumber(step.value) ? (std::max)(most, step.value.number) : most;
+                    }
+
+                    self(self, step.then);
+                    self(self, step.otherwise);
+                }
+            };
+
+            look(look, _passSteps);
+            return isKnown ? std::optional(static_cast<int32_t>(most)) : std::nullopt;
+        }
+
+        /// <summary>The units of <paramref name="force"/> that aren't in <paramref name="group"/>.</summary>
+        Who restOf(int32_t force, const Who& group) const
+        {
+            Who rest;
+
+            for (int32_t i = 0; i < MCUnitGroups * MCUnitGroupSize; i++)
+            {
+                if (std::optional<std::string> name =
+                        _world.unit(MCUnitPartId(force, i / MCUnitGroupSize, i % MCUnitGroupSize));
+                    name.has_value() && !std::ranges::contains(group.units, *name))
+                {
+                    rest.units.push_back(std::move(*name));
+                }
+            }
+
+            return rest;
+        }
+
+        /// <summary>
+        /// "strikes &gt; towers + 2", "numAlive(clan_force) - 2 &lt; numAlive(player_force)": one number that the game counts
+        /// against another, for each that the smaller can be; none for another comparison.
+        /// </summary>
+        std::optional<MCEventCondition> conditionOfCounts(const ScriptValue& value) const
+        {
+            const auto [first, less] = withoutNumber(value.of[0]);
+            const auto [second, more] = withoutNumber(value.of[1]);
+            const auto isCount = [this](const ScriptValue& one)
+            {
+                return (one.kind == Kind::Call && one.word.starts_with("num")) ||
+                       (one.kind == Kind::Name && !isGames(one.word) && isKept(one.word) && !isTruth(one.word) &&
+                        !isClock(one));
+            };
+
+            if (!isCount(first) || !isCount(second))
+            {
+                return std::nullopt;
+            }
+
+            const double apart = more - less;
+            const auto by = static_cast<int32_t>(apart);
+
+            if (static_cast<double>(by) != apart)
+            {
+                fail(value);
+            }
+
+            // Of a force without one of its groups, the rest.
+            if (first.isCall("numalive") && second.isCall("numalive"))
+            {
+                const Who all = whoOf(first.of.front());
+                const Who some = whoOf(second.of.front());
+                const std::optional<std::pair<int32_t, int32_t>> group =
+                    groupOf(static_cast<int32_t>(second.of.front().number));
+
+                if (all.force.has_value() && all.force != MCEventForce::First && group.has_value() &&
+                    group->first == all.force)
+                {
+                    const Who rest = restOf(*all.force, some);
+                    return compared(value.word, by, [&](int32_t many) { return alive(rest, many); });
+                }
+            }
+
+            const std::string& sign = value.word;
+
+            if (sign == ">" || sign == ">=")
+            {
+                return fewer(value, second, first, sign == ">" ? -by : 1 - by);
+            }
+
+            if (sign == "<" || sign == "<=")
+            {
+                return fewer(value, first, second, sign == "<" ? by : by + 1);
+            }
+
+            const MCEventCondition same =
+                allOf({notOf(fewer(value, first, second, by)), fewer(value, first, second, by + 1)});
+            return sign == "==" ? same : notOf(same);
+        }
+
+        /// <summary>That <paramref name="less"/> is less than <paramref name="more"/> and <paramref name="by"/>.</summary>
+        MCEventCondition fewer(const ScriptValue& value, const ScriptValue& less, const ScriptValue& more,
+                               int32_t by) const
+        {
+            const std::optional<int32_t> mostLess = mostOf(less);
+            const std::optional<int32_t> mostMore = mostOf(more);
+            const int32_t none = NO_NUMBER;
+            const int32_t last = (std::min)(mostMore.value_or(none), mostLess.has_value() ? *mostLess - by + 1 : none);
+
+            if (last == none)
+            {
+                fail(value);
+            }
+
+            const auto atLeast = [this](const ScriptValue& count, int32_t many)
+            {
+                return many <= 0 ? always()
+                                 : conditionOfCompare(
+                                       {.kind = Kind::Two, .word = ">=", .of = {count, ScriptValue::ofNumber(many)}});
+            };
+
+            Conditions ways;
+
+            for (int32_t many = 0; many <= last; many++)
+            {
+                ways.push_back(allOf({atLeast(more, many), notOf(atLeast(less, many + by))}));
+            }
+
+            return anyOf(ways);
+        }
+
+        /// <summary>
+        /// "numAlive(clan_force) &lt;= numInactive(clan_force)": none of them is awake; none for another comparison.
+        /// </summary>
+        std::optional<MCEventCondition> conditionOfStrength(const ScriptValue& value) const
+        {
+            const ScriptValue& first = value.of[0];
+            const ScriptValue& second = value.of[1];
+
+            if (first.isCall("numalive") && second.isCall("numinactive") && first.of == second.of &&
+                (value.word == "<=" || value.word == "=="))
+            {
+                const Who who = whoOf(first.of.front());
+                return who.isNobody()
+                           ? always()
+                           : MCEventCondition{
+                                 .Ask = MCEventAsk::UnitsLeft, .Force = who.force, .Units = who.units, .IsAwake = true};
+            }
+
+            return std::nullopt;
+        }
+
+        /// <summary>That <paramref name="who"/> has so many units or more that are neither destroyed nor gone.</summary>
+        MCEventCondition alive(const Who& who, int32_t many) const
+        {
+            if (many <= 0)
+            {
+                return always();
+            }
+
+            const int32_t all = who.force.has_value() ? _world.strength[static_cast<size_t>(*who.force)]
+                                                      : static_cast<int32_t>(who.units.size());
+            const bool isPlayers = who.force == MCEventForce::First;
+
+            // Those of the player are what they bring; those yet to come in are alive to the script.
+            if (isPlayers || (who.force.has_value() && !_world.hasArrivals[static_cast<size_t>(*who.force)]))
+            {
+                return notOf(
+                    {.Ask = MCEventAsk::UnitsLeft, .Force = who.force, .Units = who.units, .Number = many - 1});
+            }
+
+            return many > all ? never() : notOf(countLost(who, MCUnitLoss::DestroyedOrWithdrawn, all - many + 1));
+        }
+
+        /// <summary>The units of a type that the mission gives the player, as "NumVehicleType" counts them.</summary>
+        Who joiningOf(const ScriptValue& type) const
+        {
+            Who who;
+
+            if (!isNumber(type))
+            {
+                fail(type);
+            }
+
+            for (const int32_t number : _world.joining(static_cast<int32_t>(type.number)))
+            {
+                if (std::optional<std::string> name = _world.unit(number); name.has_value())
+                {
+                    who.units.push_back(std::move(*name));
+                }
+            }
+
+            return who;
+        }
+
+        /// <summary>The buildings that the script keeps in its "ObjectList".</summary>
+        std::vector<MCEventThing> objectList(const ScriptValue& why) const
+        {
+            const auto size = _started.find("objectlistsize");
+            std::vector<MCEventThing> list;
+
+            if (size == _started.end() || !isNumber(size->second) || size->second.number > MCEventLimit::Things)
+            {
+                fail(why);
+            }
+
+            for (int32_t i = 0; i < static_cast<int32_t>(size->second.number); i++)
+            {
+                const auto one = _started.find(std::format("objectlist[{}]", i));
+
+                if (one == _started.end())
+                {
+                    fail(why);
+                }
+
+                if (std::optional<MCEventThing> thing = whoOf(one->second).thing; thing.has_value())
+                {
+                    list.push_back(std::move(*thing));
+                }
+            }
+
+            return list;
+        }
+
+        /// <summary>That so many of the objectives that count are won.</summary>
+        MCEventCondition objectivesWon(int32_t many) const
+        {
+            Conditions won;
+
+            for (size_t i = 0; i < _world.objectives.size(); i++)
+            {
+                if (_world.objectives[i].counts)
+                {
+                    won.push_back(objectiveIs(static_cast<int32_t>(i), true));
+                }
+            }
+
+            return someOf(won, 0, many);
+        }
+
+        /// <summary>That <paramref name="many"/> of <paramref name="asks"/> from <paramref name="first"/> on are so.</summary>
+        static MCEventCondition someOf(const Conditions& asks, size_t first, int32_t many)
+        {
+            if (many <= 0)
+            {
+                return always();
+            }
+
+            if (static_cast<size_t>(many) > asks.size() - first)
+            {
+                return never();
+            }
+
+            if (static_cast<size_t>(many) == asks.size() - first)
+            {
+                return allOf(Conditions(asks.begin() + static_cast<std::ptrdiff_t>(first), asks.end()));
+            }
+
+            return anyOf({allOf({asks[first], someOf(asks, first + 1, many - 1)}), someOf(asks, first + 1, many)});
+        }
+
+        /// <summary>So many of a force's or some units lost, or a building destroyed.</summary>
+        static MCEventCondition lostOf(const Who& who, MCUnitLoss loss, int32_t number)
+        {
+            if (who.thing.has_value())
+            {
+                return {.Ask = MCEventAsk::Destroyed, .Things = {*who.thing}};
+            }
+
+            return {
+                .Ask = MCEventAsk::UnitsLost, .Force = who.force, .Units = who.units, .Number = number, .Loss = loss};
+        }
+
+        /// <summary>
+        /// Those of <paramref name="who"/> lost, <paramref name="many"/> or more, as the game counts them: of nobody, none.
+        /// </summary>
+        static MCEventCondition countLost(const Who& who, MCUnitLoss loss, int32_t many)
+        {
+            if (many <= 0)
+            {
+                return always();
+            }
+
+            if (who.isNobody() || (!who.force.has_value() && std::ssize(who.units) < many))
+            {
+                return never();
+            }
+
+            return lostOf(who, loss, who.units.size() > 1 || who.force.has_value() ? many : 0);
+        }
+
+        MCEventCondition conditionOfCallCompare(const ScriptValue& value, const ScriptValue& call,
+                                                const std::string& sign, double number) const
+        {
+            const std::string& name = call.word;
+
+            if (name == "checkobjectivestatus")
+            {
+                if (!isNumber(call.of.front()) || (sign != "==" && sign != "<>"))
+                {
+                    fail(value);
+                }
+
+                const MCEventCondition is =
+                    objectiveStatus(static_cast<int32_t>(call.of.front().number), static_cast<int32_t>(number));
+                return sign == "==" ? is : notOf(is);
+            }
+
+            if (name == "checktimer")
+            {
+                const std::string timer = timerName(call.of.front());
+                return comparedLeft(
+                    sign, number, [&timer](int32_t seconds)
+                    { return MCEventCondition{.Ask = MCEventAsk::Timer, .Seconds = seconds, .Event = timer}; });
+            }
+
+            if (name == "random")
+            {
+                const double of = isNumber(call.of.front()) ? call.of.front().number : 0.0;
+
+                if (of <= 0.0)
+                {
+                    fail(value);
+                }
+
+                return compared(sign, number,
+                                [of](int32_t atLeast)
+                                {
+                                    const auto percent =
+                                        static_cast<int32_t>(std::lround((of - atLeast) / of * PERCENT));
+                                    return percent <= 0 ? never()
+                                           : percent >= PERCENT
+                                               ? always()
+                                               : MCEventCondition{.Ask = MCEventAsk::Chance, .Number = percent};
+                                });
+            }
+
+            if (name == "iscaptured")
+            {
+                const Who who = whoOf(call.of.front());
+                return compared(sign, number,
+                                [&who](int32_t many)
+                                {
+                                    if (!who.thing.has_value())
+                                    {
+                                        return countLost(who, MCUnitLoss::Captured, many);
+                                    }
+
+                                    return many <= 0 ? always()
+                                           : many > 1
+                                               ? never()
+                                               : MCEventCondition{.Ask = MCEventAsk::Captured, .Things = {*who.thing}};
+                                });
+            }
+
+            if (name == "getobjectdamage")
+            {
+                const Who who = whoOf(call.of.front());
+
+                if (!who.thing.has_value() && !who.isNobody())
+                {
+                    // Of a unit its game's own damage: all of it is its end.
+                    return compared(sign, number,
+                                    [&](int32_t many)
+                                    {
+                                        return many <= 0        ? always()
+                                               : many < PERCENT ? (fail(value), never())
+                                                                : lostOf(who, MCUnitLoss::Destroyed, 0);
+                                    });
+                }
+
+                return compared(sign, number,
+                                [&who](int32_t many)
+                                {
+                                    if (many <= 0)
+                                    {
+                                        return always();
+                                    }
+
+                                    if (!who.thing.has_value() || many > PERCENT)
+                                    {
+                                        return never();
+                                    }
+
+                                    return many == PERCENT ? lostOf(who, MCUnitLoss::Destroyed, 0)
+                                                           : MCEventCondition{.Ask = MCEventAsk::Damaged,
+                                                                              .Things = {*who.thing},
+                                                                              .Number = many};
+                                });
+            }
+
+            constexpr std::array<std::pair<std::string_view, MCUnitLoss>, 3> Losses = {
+                {{"numdead", MCUnitLoss::Destroyed},
+                 {"numdeadorfled", MCUnitLoss::DestroyedOrWithdrawn},
+                 {"numwithdrawn", MCUnitLoss::Withdrawn}}};
+
+            if (const auto loss = std::ranges::find(Losses, name, &std::pair<std::string_view, MCUnitLoss>::first);
+                loss != Losses.end())
+            {
+                const Who who = whoOf(call.of.front());
+                return compared(sign, number, [&](int32_t many) { return countLost(who, loss->second, many); });
+            }
+
+            if (name == "numalive")
+            {
+                const Who who = whoOf(call.of.front());
+                return compared(sign, number, [&](int32_t many) { return alive(who, many); });
+            }
+
+            // Of those that could be captured at some time, each by its own number.
+            if (name == "numcapturedeadorfled")
+            {
+                Who who = whoOf(call.of.front());
+                const std::optional<int32_t> force = std::exchange(who.force, std::nullopt);
+
+                if (force.has_value())
+                {
+                    who.units.clear();
+                    std::ranges::transform(_prizes, std::back_inserter(who.units),
+                                           &std::pair<const std::string, int32_t>::first);
+                }
+
+                std::erase_if(who.units,
+                              [&](const std::string& unit)
+                              {
+                                  const auto prize = _prizes.find(unit);
+                                  return prize == _prizes.end() || (force.has_value() && prize->second != *force);
+                              });
+
+                return compared(sign, number,
+                                [&](int32_t many) { return countLost(who, MCUnitLoss::Destroyed, many); });
+            }
+
+            // "x = NumVehicleType(APC_TYPE, PLAYER_FORCE, y)"
+            if (name == TYPE_LOST)
+            {
+                const Who who = joiningOf(call.of.front());
+                return compared(sign, number,
+                                [&](int32_t many) { return countLost(who, MCUnitLoss::Destroyed, many); });
+            }
+
+            if (name == DRAW)
+            {
+                return conditionOfDraw(call, sign, number);
+            }
+
+            if (name == POSITION)
+            {
+                return conditionOfTrain(value, call, sign, number);
+            }
+
+            // A player's strikes are given as long as there is room, which the event looks at.
+            constexpr double MostStrikes = 5.0;
+
+            if (name == "getstrikes" && sign == "<" && number == MostStrikes)
+            {
+                return always();
+            }
+
+            if (name == "distancetoposition" || name == "distancetoobject")
+            {
+                const bool isNear = sign == "<" || sign == "<=";
+
+                // From the player's units to one of them, or to one that isn't there.
+                if (name == "distancetoobject" && isPlayers(call.of[0]) && whoOf(call.of[1]).isPlayers)
+                {
+                    return isNear ? always() : never();
+                }
+
+                const Spot spot = name == "distancetoobject" ? placeOfPart(call.of[1]) : placeOfArray(call.of[1]);
+                const MCEventCondition near = nearOrNobody(nearTo(value, call.of[0], spot, number, false));
+                return isNear ? near : notOf(near);
+            }
+
+            // What isn't there is on no side.
+            if (name == "objectside" && whoOf(call.of.front()).isNobody() && (sign == "==" || sign == "<>"))
+            {
+                return (number == 0.0) == (sign == "==") ? always() : never();
+            }
+
+            fail(value);
+        }
+
+        /// <summary>
+        /// <paramref name="near"/>, a distance that a script asked for: it is -1, less than any, from a side or a group of
+        /// which nobody is awake. The player's is somewhere, or the mission is over.
+        /// </summary>
+        static MCEventCondition nearOrNobody(MCEventCondition near)
+        {
+            if (near.Ask != MCEventAsk::Near || near.Train > 0 || near.Force == MCEventForce::First ||
+                (!near.Force.has_value() && near.Units.size() < 2))
+            {
+                return near;
+            }
+
+            const MCEventCondition nobody{
+                .Ask = MCEventAsk::UnitsLeft, .Force = near.Force, .Units = near.Units, .IsAwake = true};
+            return anyOf({near, nobody});
+        }
+
+        /// <summary>What chance gave, against <paramref name="number"/>: the counter that has it.</summary>
+        MCEventCondition conditionOfDraw(const ScriptValue& draw, const std::string& sign, double number) const
+        {
+            const std::string& name = draw.of[0].word;
+            const auto many = static_cast<int32_t>(draw.of[1].number);
+            return compared(sign, number,
+                            [&](int32_t atLeast)
+                            {
+                                return atLeast <= 0      ? always()
+                                       : atLeast >= many ? never()
+                                                         : MCEventCondition{.Ask = MCEventAsk::Counter,
+                                                                            .Number = atLeast,
+                                                                            .Event = name};
+                            });
+        }
+
+        /// <summary>
+        /// Whether a train is past a line across its track: near where the track crosses it, as an event asks it.
+        /// </summary>
+        MCEventCondition conditionOfTrain(const ScriptValue& value, const ScriptValue& of, const std::string& sign,
+                                          double line) const
+        {
+            // A place a little past the line, near which a train is that has just crossed it: nearer to it where the railroad
+            // ends soon.
+            constexpr std::array<double, 3> Past = {150.0, 100.0, 50.0};
+            constexpr double Meters = 0.2;
+            const bool isUp = sign == "<" || sign == "<=";
+            const bool isDown = sign == ">" || sign == ">=";
+
+            // Only a line across the map's height: the y.
+            if (of.of[1].number != 1.0 || (!isUp && !isDown))
+            {
+                fail(value);
+            }
+
+            for (const double past : Past)
+            {
+                const double y = line + (isUp ? -past : past);
+
+                if (const std::optional<double> x = _world.railAcross(y); x.has_value())
+                {
+                    return trainNear(value, trainOf(of.of[0]), {.x = *x, .y = y}, past * Meters);
+                }
+            }
+
+            fail(value);
+        }
+
+        MCEventCondition conditionOfCall(const ScriptValue& call) const
+        {
+            const std::string& name = call.word;
+
+            if (name == "isgateopen")
+            {
+                // A wall never stands open, whatever a script calls it.
+                const Who who = whoOf(call.of.front());
+                return who.thing.has_value() && !who.thing->Cell.has_value()
+                           ? MCEventCondition{.Ask = MCEventAsk::Gate, .Things = {*who.thing}}
+                           : never();
+            }
+
+            if (name == "isdead" || name == "isdeadorfled" || name == "isalive")
+            {
+                if (isCar(call.of.front()))
+                {
+                    const MCEventCondition lost = carsLost({call.of.front()}, 0);
+                    return name == "isalive" ? notOf(lost) : lost;
+                }
+
+                const Who who = whoOf(call.of.front());
+                const bool isAlive = name == "isalive";
+
+                if (who.isPlayers)
+                {
+                    fail(call);
+                }
+
+                // What isn't there is dead.
+                if (who.isNobody())
+                {
+                    return isAlive ? never() : always();
+                }
+
+                const MCEventCondition lost = lostOf(
+                    who, name == "isdead" || who.isOne ? MCUnitLoss::Destroyed : MCUnitLoss::DestroyedOrWithdrawn, 0);
+                return isAlive ? notOf(lost) : lost;
+            }
+
+            if (name == "inhotspot" && call.of.size() == 4 && isNumber(call.of[1]) && isNumber(call.of[2]) &&
+                isNumber(call.of[3]))
+            {
+                return nearTo(call, call.of[0], {.x = call.of[1].number, .y = call.of[2].number}, call.of[3].number,
+                              false);
+            }
+
+            if (name == "iswithinarea" && call.of.size() == 3 && isNumber(call.of[2]))
+            {
+                return nearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number, true);
+            }
+
+            if (name == "inarea" && call.of.size() == 4 && isNumber(call.of[2]) && isNumber(call.of[3]))
+            {
+                const bool isAll = call.of[3].number < 0.0;
+                MCEventCondition near = nearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number, isAll);
+
+                if (near.Ask == MCEventAsk::Near && !isAll)
+                {
+                    near.Number = static_cast<int32_t>(call.of[3].number);
+                }
+
+                return near;
+            }
+
+            fail(call);
+        }
+
+        // Places.
+
+        struct Spot
+        {
+            std::optional<double> x;
+            std::optional<double> y;
+            /// <summary>The part whose place it is, whatever that is by then.</summary>
+            std::optional<int32_t> part;
+        };
+
+        static Spot placeOfPart(const ScriptValue& part)
+        {
+            if (!isNumber(part))
+            {
+                fail(part);
+            }
+
+            return {.part = static_cast<int32_t>(part.number)};
+        }
+
+        /// <summary>What a list of three has, "aPoint": two numbers, or a part's place.</summary>
+        Spot placeOfArray(const ScriptValue& list) const
+        {
+            // "ObjectPosition[ObjPos(HQ)]"
+            if (list.kind == Kind::Place && list.word == "objectposition" && list.of.front().isCall("objpos"))
+            {
+                return placeOfPart(reduced(list.of.front().of.front()));
+            }
+
+            if (list.kind != Kind::Name)
+            {
+                fail(list);
+            }
+
+            const auto at = [&](int32_t way)
+            { return reduced({.kind = Kind::Place, .word = list.word, .of = {ScriptValue::ofNumber(way)}}); };
+            return placeOf(at(0), at(1));
+        }
+
+        static constexpr std::string_view POSITION = "position of";
+
+        static Spot placeOf(const ScriptValue& x, const ScriptValue& y)
+        {
+            if (isNumber(x) && isNumber(y))
+            {
+                return {.x = x.number, .y = y.number};
+            }
+
+            if (x.isCall(POSITION) && y.isCall(POSITION) && x.of[0] == y.of[0] && x.of[1].number == 0.0 &&
+                y.of[1].number == 1.0)
+            {
+                return placeOfPart(x.of[0]);
+            }
+
+            fail(x);
+        }
+
+        /// <summary>A spot as an event has it: a building, a unit, a cell; none where nothing is.</summary>
+        std::optional<MCEventThing> thingAt(const Spot& spot, const ScriptValue& why) const
+        {
+            if (!spot.part.has_value())
+            {
+                const std::optional<MCEventThing> place = _world.place(*spot.x, *spot.y);
+
+                if (!place.has_value())
+                {
+                    fail(why);
+                }
+
+                return place;
+            }
+
+            if (*spot.part >= MCFirstStructurePartId)
+            {
+                const std::optional<MCEventThing> thing = _world.thing(*spot.part);
+                return thing.has_value() ? thing : _world.marker(*spot.part);
+            }
+
+            const std::optional<std::string> unit = _world.unit(*spot.part);
+            return unit.has_value() ? std::optional(MCEventThing{.Name = *unit}) : std::nullopt;
+        }
+
+        MCEventCondition nearTo(const ScriptValue& value, const ScriptValue& who, const Spot& spot, double within,
+                                bool isAll) const
+        {
+            // A train by any of its cars: its engine counts.
+            if (isNumber(who) && who.number >= MCFirstTrainPartId)
+            {
+                return trainNear(value, trainOf(who), spot, within);
+            }
+
+            // Any of the player's units: one that is asleep, as those yet to join them, is near nothing.
+            const Who them = who.isCall(ANY_OF_PLAYER) ? Who{.force = MCEventForce::First} : whoOf(who);
+
+            if (them.isNobody() || !(within > 0.0))
+            {
+                return never();
+            }
+
+            if (them.thing.has_value() || them.isPlayers)
+            {
+                fail(value);
+            }
+
+            if (!spot.part.has_value() && _world.isPastEveryCorner(*spot.x, *spot.y, within))
+            {
+                return always();
+            }
+
+            const std::optional<MCEventThing> place = thingAt(spot, value);
+
+            if (!place.has_value())
+            {
+                return never();
+            }
+
+            // As far as from one end of the map to the other: twice from its middle.
+            if (_world.isPastEveryCorner(0.0, 0.0, within / 2.0))
+            {
+                return always();
+            }
+
+            const auto meters = static_cast<int32_t>(std::lround(within));
+
+            if (meters < 1 || meters > MCEventLimit::Within)
+            {
+                fail(value);
+            }
+
+            return {.Ask = MCEventAsk::Near,
+                    .Things = {*place},
+                    .Force = them.force,
+                    .Units = them.units,
+                    .Within = meters,
+                    .Number = isAll && (them.force.has_value() || them.units.size() > 1) ? 0 : 1};
+        }
+
+        /// <summary>The number of the train that has the car <paramref name="car"/>.</summary>
+        int32_t trainOf(const ScriptValue& car) const
+        {
+            const int32_t train =
+                isNumber(car) ? (static_cast<int32_t>(car.number) - MCFirstTrainPartId) / MCTrainPartIds + 1 : 0;
+
+            if (!isNumber(car) || car.number < MCFirstTrainPartId || !_world.trains.contains(train))
+            {
+                fail(car);
+            }
+
+            return train;
+        }
+
+        MCEventCondition trainNear(const ScriptValue& value, int32_t train, const Spot& spot, double within) const
+        {
+            const std::optional<MCEventThing> place = thingAt(spot, value);
+            const auto meters = static_cast<int32_t>(std::lround(within));
+
+            if (!place.has_value() || meters < 1 || meters > MCEventLimit::Within)
+            {
+                fail(value);
+            }
+
+            return {.Ask = MCEventAsk::Near, .Things = {*place}, .Within = meters, .Number = 1, .Train = train};
+        }
+
+        std::string timerName(const ScriptValue& timer) const
+        {
+            // TIMER1 is 7.
+            constexpr int32_t First = 7;
+
+            if (!isNumber(timer))
+            {
+                fail(timer);
+            }
+
+            const int32_t number = static_cast<int32_t>(timer.number) - First + 1;
+
+            if (number < 1)
+            {
+                fail(timer);
+            }
+
+            std::string name = std::format("Timer {}", number);
+            _timers.insert(name);
+            return name;
+        }
+
+        // What the script does.
+
+        /// <summary>Finds what the units' own scripts have from this one: what the mission's events must have too.</summary>
+        void readShared()
+        {
+            for (const auto& [name, variable] : _variables)
+            {
+                if (!variable.isEveryones || isGames(name) || !_world.unitsWords.contains(name))
+                {
+                    continue;
+                }
+
+                if (variable.isList)
+                {
+                    fail(variable.said);
+                }
+
+                const auto value = _started.find(name);
+                const bool isSet = value != _started.end() && isNumber(value->second);
+                const auto number = isSet ? static_cast<int32_t>(value->second.number) : 0;
+
+                if (number >= MCFirstUnitPartId && !_setInPasses.contains(name))
+                {
+                    const std::optional<MCEventThing> thing =
+                        number >= MCFirstStructurePartId ? _world.thing(number) : std::nullopt;
+
+                    if ((thing.has_value() && !thing->Name.empty()) || _world.unit(number).has_value())
+                    {
+                        _read.names.emplace(number, variable.said);
+                        continue;
+                    }
+                }
+
+                const std::optional<bool> isTrue = value != _started.end() ? truthOf(value->second) : std::nullopt;
+                _read.initial.emplace(variable.said, isSet ? number : isTrue.value_or(false) ? 1 : 0);
+
+                if (variable.type != "boolean")
+                {
+                    _read.counters.insert(variable.said);
+                }
+            }
+        }
+
+        void readStart()
+        {
+            _isStart = true;
+            run(_startSteps, {});
+            _started = std::move(_now);
+            _now.clear();
+            _read.start = ordered(std::move(_rules));
+            _rules.clear();
+            _isStart = false;
+
+            for (const auto& [name, value] : _started)
+            {
+                const std::string key = name.substr(0, name.find('['));
+
+                if (!_setInPasses.contains(key) || _alignments.contains(key))
+                {
+                    continue;
+                }
+
+                const std::optional<bool> isTrue = truthOf(value);
+
+                // One that notes the time has none yet.
+                if (_clocks.contains(key))
+                {
+                    continue;
+                }
+
+                if (isTrue.has_value() && (isNumber(value) ? value.number : *isTrue ? 1.0 : 0.0) != 0.0)
+                {
+                    _read.initial.emplace(saidOf(key) + name.substr(key.size()),
+                                          isNumber(value) ? static_cast<int32_t>(value.number) : 1);
+                }
+            }
+
+            readShared();
+        }
+
+        void readPasses()
+        {
+            for (const ScriptStep& step : _passSteps)
+            {
+                run({step}, {});
+                std::vector<ScriptRule> read = ordered(std::move(_rules));
+                _rules.clear();
+                _read.passes.insert(_read.passes.end(), std::make_move_iterator(read.begin()),
+                                    std::make_move_iterator(read.end()));
+            }
+
+            for (const std::string& timer : _timers)
+            {
+                _read.initial.emplace(timer, 0);
+            }
+
+            shortenClocks();
+        }
+
+        void run(const std::vector<ScriptStep>& steps, const std::vector<Rule::Asked>& when)
+        {
+            for (size_t place = 0; place < steps.size(); place++)
+            {
+                const ScriptStep& step = steps[place];
+                _line = step.line;
+
+                // "dead = 0; for x = 1 to 10 do if (isdead(x)) then dead = dead + 1; ..."
+                if (place + 1 < steps.size() && countsAgain(step, steps[place + 1], when))
+                {
+                    place++;
+                    continue;
+                }
+
+                switch (step.kind)
+                {
+                    case ScriptStep::Kind::Check:
+                        check(step, when);
+                        break;
+                    case ScriptStep::Kind::Set:
+                        set(step, when);
+                        break;
+                    case ScriptStep::Kind::Call:
+                    {
+                        call(step, when);
+                        addMusic({step});
+                        break;
+                    }
+                    case ScriptStep::Kind::Count:
+                        count(step, when);
+                        break;
+                    case ScriptStep::Kind::Repeat:
+                        repeat(step, when);
+                        break;
+                    case ScriptStep::Kind::Return:
+                        fail("return");
+                }
+            }
+        }
+
+        /// <summary>
+        /// The gate of "if (isGateOpen(gate)) then lockGateOpen(gate); else lockGateClosed(gate); endif;": it stays as it is.
+        /// </summary>
+        std::optional<ScriptValue> gateHeld(const ScriptStep& step) const
+        {
+            const auto only = [](const std::vector<ScriptStep>& steps, std::string_view call)
+            {
+                return steps.size() == 1 && steps.front().kind == ScriptStep::Kind::Call &&
+                               steps.front().target.isCall(call)
+                           ? std::optional(steps.front().target.of.front())
+                           : std::nullopt;
+            };
+
+            const bool isNot = step.value.kind == Kind::Not;
+            const ScriptValue& asked = isNot ? step.value.of.front() : step.value;
+            const ScriptValue& call = asked.isTwo("==") ? asked.of.front() : asked;
+            const std::optional<ScriptValue> open = only(isNot ? step.otherwise : step.then, "lockgateopen");
+            const std::optional<ScriptValue> closed = only(isNot ? step.then : step.otherwise, "lockgateclosed");
+            return call.isCall("isgateopen") && open.has_value() && closed.has_value() && *open == call.of.front() &&
+                           *closed == *open
+                       ? open
+                       : std::nullopt;
+        }
+
+        void check(const ScriptStep& step, const std::vector<Rule::Asked>& when)
+        {
+            if (const std::optional<ScriptValue> gate = gateHeld(step); gate.has_value())
+            {
+                if (const Who who = whoOf(reduced(*gate)); who.thing.has_value() && !who.thing->Cell.has_value())
+                {
+                    add({.Act = MCEventAct::Gate, .Things = {*who.thing}, .Gate = MCGateState::AsItIs}, when,
+                        step.line);
+                }
+
+                return;
+            }
+
+            // "if (a) then x; else if (b) then x; endif; endif;" is "if ((a) or (b)) then x; endif;".
+            if (step.otherwise.size() == 1 && step.otherwise.front().kind == ScriptStep::Kind::Check &&
+                isSameSteps(step.then, step.otherwise.front().then))
+            {
+                ScriptStep both = step;
+                both.value = {.kind = Kind::Two, .word = "or", .of = {step.value, step.otherwise.front().value}};
+                both.otherwise = step.otherwise.front().otherwise;
+                check(both, when);
+                return;
+            }
+
+            const ScriptValue asked = drawnIn(reduced(step.value), step, when);
+
+            if (const std::optional<bool> isTrue = truthOf(asked); isTrue.has_value())
+            {
+                run(*isTrue ? step.then : step.otherwise, when);
+                return;
+            }
+
+            // What only plays music, or prints, needs no words.
+            if (isSilent(step.then) && isSilent(step.otherwise))
+            {
+                addMusic(step.then);
+                addMusic(step.otherwise);
+                return;
+            }
+
+            const MCEventCondition ask = conditionOf(asked);
+            const size_t after = _rules.size();
+            const std::map<std::string, ScriptValue> before = _now;
+
+            const auto branch = [&](const std::vector<ScriptStep>& steps, MCEventCondition so)
+            {
+                if (isNever(so) || steps.empty())
+                {
+                    return;
+                }
+
+                std::vector<Rule::Asked> more = when;
+
+                for (MCEventCondition& one : partsOfAll(so))
+                {
+                    more.push_back({.ask = std::move(one), .after = after});
+                }
+
+                run(steps, more);
+            };
+
+            branch(step.then, ask);
+            std::map<std::string, ScriptValue> then = std::exchange(_now, before);
+            branch(step.otherwise, notOf(ask));
+
+            // What the two leave a variable with is known only when it is the same.
+            for (const auto& [name, value] : then)
+            {
+                const auto other = _now.find(name);
+
+                if (other == _now.end() || other->second != value)
+                {
+                    then[name] = nameOf(std::string(UNKNOWN) + name);
+                }
+            }
+
+            for (const auto& [name, value] : _now)
+            {
+                if (!then.contains(name))
+                {
+                    then.emplace(name, nameOf(std::string(UNKNOWN) + name));
+                }
+            }
+
+            _now = std::move(then);
+        }
+
+        static bool isSameSteps(const std::vector<ScriptStep>& some, const std::vector<ScriptStep>& others)
+        {
+            return std::ranges::equal(some, others,
+                                      [](const ScriptStep& a, const ScriptStep& b)
+                                      {
+                                          return a.kind == b.kind && a.target == b.target && a.value == b.value &&
+                                                 a.last == b.last && isSameSteps(a.then, b.then) &&
+                                                 isSameSteps(a.otherwise, b.otherwise);
+                                      });
+        }
+
+        /// <summary>
+        /// Reads "dead = 0; for x = 1 to 10 do if (isDead(x)) then dead = dead + 1; endif; endfor;" of a train's cars: the
+        /// counter gets how many are gone, as each goes.
+        /// </summary>
+        /// <returns>Whether <paramref name="step"/> and <paramref name="next"/> are that.</returns>
+        bool countsAgain(const ScriptStep& step, const ScriptStep& next, const std::vector<Rule::Asked>& when)
+        {
+            if (step.kind != ScriptStep::Kind::Set || !isNumber(step.value) || step.value.number != 0.0 ||
+                !isKept(step.target.word) || next.kind != ScriptStep::Kind::Count || next.then.size() != 1)
+            {
+                return false;
+            }
+
+            const ScriptStep& one = next.then.front();
+            const bool isCounted = one.kind == ScriptStep::Kind::Check && one.otherwise.empty() &&
+                                   one.then.size() == 1 && one.value.isCall("isdead") &&
+                                   one.value.of.front() == next.target;
+            const ScriptValue more{.kind = Kind::Two, .word = "+", .of = {step.target, ScriptValue::ofNumber(1.0)}};
+
+            if (!isCounted || one.then.front().kind != ScriptStep::Kind::Set ||
+                one.then.front().target != step.target || one.then.front().value != more)
+            {
+                return false;
+            }
+
+            const ScriptValue first = reduced(next.value);
+            const ScriptValue last = reduced(next.last);
+
+            if (!isCar(first) || !isCar(last) || last.number < first.number || last.number - first.number > MOST_TURNS)
+            {
+                return false;
+            }
+
+            std::vector<ScriptValue> cars;
+
+            for (double car = first.number; car <= last.number; car += 1.0)
+            {
+                cars.push_back(ScriptValue::ofNumber(car));
+            }
+
+            const auto count = static_cast<int32_t>(cars.size());
+
+            for (int32_t many = 1; many <= count; many++)
+            {
+                std::vector<Rule::Asked> asked = when;
+                asked.push_back({.ask = carsLost(cars, many == count ? 0 : many), .after = _rules.size()});
+                add({.Act = MCEventAct::Counter,
+                     .Named = saidOf(step.target.word),
+                     .Number = many,
+                     .Change = MCCounterChange::Set},
+                    asked, step.line);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/> with a counter for each number that chance gives it, where the script goes one way or
+        /// the other by it: both must go by one number.
+        /// </summary>
+        ScriptValue drawnIn(ScriptValue value, const ScriptStep& step, const std::vector<Rule::Asked>& when)
+        {
+            // "round(gametime)/2 == trunc(round(gametime)/2)": an even second, as good as chance.
+            const bool isEven = value.isTwo("==") && value.of[1].isCall("trunc") &&
+                                value.of[1].of.front() == value.of[0] && value.of[0].isTwo("/") &&
+                                isNumber(value.of[0].of[1]);
+
+            if (isEven)
+            {
+                return two("==", drawn("Chance", value.of[0].of[1].number, when, step.line),
+                           ScriptValue::ofNumber(0.0));
+            }
+
+            if (value.isCall("random") && isNumber(value.of.front()) && !step.otherwise.empty())
+            {
+                return drawn("Chance", value.of.front().number, when, step.line);
+            }
+
+            for (ScriptValue& one : value.of)
+            {
+                one = drawnIn(std::move(one), step, when);
+            }
+
+            return value;
+        }
+
+        /// <summary>A counter that chance gives a number from 0 to one less than <paramref name="many"/>.</summary>
+        ScriptValue drawn(const std::string& said, double many, const std::vector<Rule::Asked>& when, size_t line)
+        {
+            std::string name = said;
+
+            for (int32_t number = 2; !_draws.insert(name).second; number++)
+            {
+                name = std::format("{} {}", said, number);
+            }
+
+            const auto of = static_cast<int32_t>(many);
+
+            if (of < 1)
+            {
+                fail(std::format("random({})", many));
+            }
+
+            // Of its own, before all that goes by it.
+            _rules.push_back({.when = when,
+                              .does = {{.Act = MCEventAct::Counter,
+                                        .Named = name,
+                                        .Number = of - 1,
+                                        .Change = MCCounterChange::ByChance}},
+                              .line = line});
+            return {.kind = Kind::Call,
+                    .word = std::string(DRAW),
+                    .of = {{.kind = Kind::Text, .word = name}, ScriptValue::ofNumber(of)}};
+        }
+
+        /// <summary>
+        /// What a variable is given, where chance has a part in it: "trunc(random(35)) mod 3" is one of three, as good as
+        /// evenly.
+        /// </summary>
+        ScriptValue drawnFor(const ScriptValue& value, const std::string& name, const std::vector<Rule::Asked>& when,
+                             size_t line)
+        {
+            if (value.isCall("random") && value.of.size() == 1 && isNumber(value.of.front()))
+            {
+                return drawn(name, value.of.front().number, when, line);
+            }
+
+            if (value.isTwo("mod") && value.of[0].isCall(DRAW) && isNumber(value.of[1]))
+            {
+                return drawn(name, value.of[1].number, when, line);
+            }
+
+            return value;
+        }
+
+        /// <summary>
+        /// Gives the objective that was last decided the music that <paramref name="steps"/> play, unless it is one that the
+        /// game plays then or at the end.
+        /// </summary>
+        void addMusic(const std::vector<ScriptStep>& steps)
+        {
+            constexpr double FirstUsual = 8.0;
+            constexpr double LastUsual = 11.0;
+
+            for (const ScriptStep& step : steps)
+            {
+                addMusic(step.then);
+                addMusic(step.otherwise);
+
+                if (step.kind != ScriptStep::Kind::Call || !step.target.isCall("playdigitalmusic") ||
+                    step.target.of.empty())
+                {
+                    continue;
+                }
+
+                const ScriptValue music = reduced(step.target.of.front());
+
+                if (isNumber(music) && music.number >= FirstUsual && music.number <= LastUsual)
+                {
+                    continue;
+                }
+
+                const auto rules = std::views::reverse(_rules);
+                const auto isDecision = [](const MCEventAction& act) { return act.Act == MCEventAct::Objective; };
+                const auto last = std::ranges::find_if(rules, [&isDecision](const Rule& rule)
+                                                       { return std::ranges::any_of(rule.does, isDecision); });
+
+                if (!isNumber(music) || music.number < 1.0 || music.number > MCEventLimit::Music || last == rules.end())
+                {
+                    fail(step.target);
+                }
+
+                MCEventAction& decided = *std::ranges::find_if(last->does, isDecision);
+                decided.Music = static_cast<int32_t>(music.number);
+                decided.IsSilent = false;
+            }
+        }
+
+        bool isSilent(const std::vector<ScriptStep>& steps) const
+        {
+            return std::ranges::all_of(steps,
+                                       [this](const ScriptStep& step)
+                                       {
+                                           const bool isQuiet =
+                                               step.kind == ScriptStep::Kind::Call &&
+                                               (step.target.isCall("playdigitalmusic") || step.target.isCall("print") ||
+                                                step.target.isCall("setobjectivetimer"));
+                                           return isQuiet || (step.kind == ScriptStep::Kind::Check &&
+                                                              isSilent(step.then) && isSilent(step.otherwise));
+                                       });
+        }
+
+        bool isExitTimer(const ScriptValue& timer) const
+        {
+            constexpr double Exit = 14.0;
+            const ScriptValue which = reduced(timer);
+            return isNumber(which) && which.number == Exit;
+        }
+
+        /// <summary>Counts one more turn of all the script's loops, those in others too.</summary>
+        void countTurn()
+        {
+            if (++_turns > MOST_TURNS_IN_ALL)
+            {
+                fail("loops without an end");
+            }
+        }
+
+        /// <summary>Whether a call in <paramref name="steps"/> is given all that the game's function takes, or it isn't read.</summary>
+        static void checkCalls(const std::vector<ScriptStep>& steps)
+        {
+            for (const ScriptStep& step : steps)
+            {
+                std::ranges::for_each(std::array{&step.target, &step.value, &step.last},
+                                      [](const ScriptValue* value) { checkCalls(*value); });
+                checkCalls(step.then);
+                checkCalls(step.otherwise);
+            }
+        }
+
+        static void checkCalls(const ScriptValue& value)
+        {
+            const auto call =
+                std::ranges::find(GIVEN, std::string_view(value.word), &std::pair<std::string_view, size_t>::first);
+
+            if (value.kind == Kind::Call && call != GIVEN.end() && value.of.size() < call->second)
+            {
+                fail(value);
+            }
+
+            std::ranges::for_each(value.of, [](const ScriptValue& one) { checkCalls(one); });
+        }
+
+        void count(const ScriptStep& step, const std::vector<Rule::Asked>& when)
+        {
+            const ScriptValue first = reduced(step.value);
+            const ScriptValue last = reduced(step.last);
+
+            // "for z = 0 to (numforce - 2) do", all of the player's units: what is asked of each is so when it is of any.
+            if (anyIn(last, [](const ScriptValue& one) { return one.isCall(PLAYERS_COUNT); }))
+            {
+                _now.insert_or_assign(step.target.word,
+                                      ScriptValue{.kind = Kind::Call, .word = std::string(ANY_OF_PLAYER), .of = {}});
+                run(step.then, when);
+                return;
+            }
+
+            const auto isTurn = [](const ScriptValue& value)
+            {
+                return isNumber(value) && std::abs(value.number) < MOST_NUMBER &&
+                       std::trunc(value.number) == value.number;
+            };
+
+            if (!isTurn(first) || !isTurn(last) || last.number - first.number > MOST_TURNS)
+            {
+                fail("for");
+            }
+
+            const auto end = static_cast<int32_t>(last.number);
+
+            for (auto turn = static_cast<int32_t>(first.number); turn <= end; turn++)
+            {
+                countTurn();
+                _now.insert_or_assign(step.target.word, ScriptValue::ofNumber(turn));
+                run(step.then, when);
+            }
+
+            _now.insert_or_assign(step.target.word, ScriptValue::ofNumber(end + 1));
+        }
+
+        /// <summary>
+        /// "while ((i &lt; numforce) and (raven == 0)) do if (objecttypeID(teamlist[i]) == RAVEN_TYPE) then raven = teamlist[i];":
+        /// the variable that gets the player's unit of a type, which the mission gives them.
+        /// </summary>
+        bool findsUnit(const ScriptStep& step)
+        {
+            for (const ScriptStep& one : step.then)
+            {
+                if (one.kind != ScriptStep::Kind::Check || !one.value.isTwo("==") ||
+                    !one.value.of[0].isCall("objecttypeid") || one.then.size() != 1 ||
+                    one.then.front().kind != ScriptStep::Kind::Set ||
+                    one.then.front().value != one.value.of[0].of.front())
+                {
+                    continue;
+                }
+
+                const ScriptValue type = reduced(one.value.of[1]);
+
+                if (!isNumber(type))
+                {
+                    fail(type);
+                }
+
+                const std::vector<int32_t> units = _world.joining(static_cast<int32_t>(type.number));
+                _now.insert_or_assign(one.then.front().target.word,
+                                      ScriptValue::ofNumber(units.empty() ? 0 : units.front()));
+                return true;
+            }
+
+            return false;
+        }
+
+        void repeat(const ScriptStep& step, const std::vector<Rule::Asked>& when)
+        {
+            if (findsUnit(step))
+            {
+                return;
+            }
+
+            for (int32_t turn = 0; turn < MOST_TURNS; turn++)
+            {
+                countTurn();
+                const std::optional<bool> isTrue = truthOf(reduced(step.value));
+
+                if (!isTrue.has_value())
+                {
+                    fail("while");
+                }
+
+                if (!*isTrue)
+                {
+                    return;
+                }
+
+                run(step.then, when);
+            }
+
+            fail("while");
+        }
+
+        /// <summary>The rule that <paramref name="act"/> is for: the last, when it has the same conditions.</summary>
+        void add(MCEventAction act, const std::vector<Rule::Asked>& when, size_t line)
+        {
+            const auto isSame = [](const Rule::Asked& a, const Rule::Asked& b)
+            { return a.after == b.after && a.ask == b.ask; };
+
+            if (_rules.empty() || !std::ranges::equal(_rules.back().when, when, isSame))
+            {
+                _rules.push_back({.when = when, .line = line});
+            }
+
+            addAct(_rules.back().does, std::move(act));
+        }
+
+        /// <summary>Adds <paramref name="act"/>, or what it is done to, to the one before that does the same.</summary>
+        static void addAct(std::vector<MCEventAction>& does, MCEventAction act)
+        {
+            if (!does.empty())
+            {
+                MCEventAction& last = does.back();
+                MCEventAction same = act;
+                same.Things = last.Things;
+                same.Units = last.Units;
+
+                if (isForMany(act.Act) && same == last && (!act.Things.empty() || !act.Units.empty()) &&
+                    last.Things.size() + act.Things.size() <= MCEventLimit::Things &&
+                    last.Units.size() + act.Units.size() <= MCEventLimit::Things)
+                {
+                    const auto isNew = [](const auto& list)
+                    { return [&list](const auto& one) { return !std::ranges::contains(list, one); }; };
+                    std::vector<MCEventThing> things;
+                    std::ranges::copy_if(act.Things, std::back_inserter(things), isNew(last.Things));
+                    last.Things.insert(last.Things.end(), things.begin(), things.end());
+                    std::vector<std::string> units;
+                    std::ranges::copy_if(act.Units, std::back_inserter(units), isNew(last.Units));
+                    last.Units.insert(last.Units.end(), units.begin(), units.end());
+                    return;
+                }
+            }
+
+            does.push_back(std::move(act));
+        }
+
+        void set(const ScriptStep& step, const std::vector<Rule::Asked>& when)
+        {
+            const std::string& name = step.target.word;
+
+            // "x = NumVehicleType(APC_TYPE, PLAYER_FORCE, y)": x is how many, and y how many of them are lost.
+            if (step.value.isCall("numvehicletype") && step.value.of.size() == 3)
+            {
+                const ScriptValue type = reduced(step.value.of[0]);
+                const ScriptValue force = reduced(step.value.of[1]);
+
+                if (!isNumber(type) || !isNumber(force) || force.number != FIRST_FORCE)
+                {
+                    fail(step.value);
+                }
+
+                _now.insert_or_assign(name, ScriptValue::ofNumber(static_cast<double>(joiningOf(type).units.size())));
+                _now.insert_or_assign(step.value.of[2].word,
+                                      ScriptValue{.kind = Kind::Call, .word = std::string(TYPE_LOST), .of = {type}});
+                return;
+            }
+
+            if (step.value.isCall("getunitmates"))
+            {
+                _now.insert_or_assign(name,
+                                      ScriptValue{.kind = Kind::Call, .word = std::string(PLAYERS_COUNT), .of = {}});
+                return;
+            }
+
+            // "delay = gametime - delay;" goes to and fro: the time of the mission, then next to none.
+            if (step.value.isTwo("-") && step.value.of[0].isName("gametime") && step.value.of[1].isName(name) &&
+                isKept(name))
+            {
+                add({.Act = MCEventAct::Counter,
+                     .Named = saidOf(name),
+                     .Number = NO_NUMBER,
+                     .Change = MCCounterChange::Set},
+                    when, step.line);
+                return;
+            }
+
+            const ScriptValue value = reduced(step.value);
+
+            if (isGames(name))
+            {
+                setGames(step, value, when);
+                return;
+            }
+
+            if (!_isStart && isClock(step.target))
+            {
+                setClock(step, value, when);
+                return;
+            }
+
+            if (_alignments.contains(name))
+            {
+                if (_isStart)
+                {
+                    return;
+                }
+
+                const bool isGone = isNumber(value) && value.number == NO_SIDE;
+                add({.Act = MCEventAct::Switch, .Named = isGone ? goneName(name) : takenName(name)}, when, step.line);
+                return;
+            }
+
+            std::string key = name;
+
+            for (const ScriptValue& at : step.target.of)
+            {
+                const ScriptValue place = reduced(at);
+
+                if (!isNumber(place))
+                {
+                    fail(step.target);
+                }
+
+                key += std::format("[{}]", place.number);
+            }
+
+            const bool hasKept = anyIn(
+                value, [this](const ScriptValue& one)
+                { return (one.kind == Kind::Name || one.kind == Kind::Place) && isKept(one.word) && !isClock(one); });
+
+            if (_isStart || !isKept(name))
+            {
+                if (hasKept && !_isStart && !isKept(name))
+                {
+                    throw NeedsKeeping{name};
+                }
+
+                _now.insert_or_assign(key, drawnFor(value, saidOf(name), when, step.line));
+                return;
+            }
+
+            const std::string said = saidOf(name) + key.substr(name.size());
+
+            if (isTruth(name))
+            {
+                const MCEventCondition so = conditionOf(value);
+                const size_t after = _rules.size();
+
+                for (const bool isOn : {true, false})
+                {
+                    std::vector<Rule::Asked> more = when;
+                    const MCEventCondition is = isOn ? so : notOf(so);
+
+                    if (isNever(is))
+                    {
+                        continue;
+                    }
+
+                    for (MCEventCondition& one : partsOfAll(is))
+                    {
+                        more.push_back({.ask = std::move(one), .after = after});
+                    }
+
+                    add({.Act = MCEventAct::Switch, .Named = said, .IsFirst = isOn}, more, step.line);
+                }
+
+                return;
+            }
+
+            if (isNumber(value))
+            {
+                add({.Act = MCEventAct::Counter,
+                     .Named = said,
+                     .Number = static_cast<int32_t>(value.number),
+                     .Change = MCCounterChange::Set},
+                    when, step.line);
+                return;
+            }
+
+            // "count = count + 1"
+            if (value.kind == Kind::Two && (value.word == "+" || value.word == "-") && textOf(value.of[0]) == key &&
+                isNumber(value.of[1]))
+            {
+                const double more = value.word == "+" ? value.of[1].number : -value.of[1].number;
+                add({.Act = MCEventAct::Counter, .Named = said, .Number = static_cast<int32_t>(more)}, when, step.line);
+                return;
+            }
+
+            fail(std::format("{} = {}", textOf(step.target), textOf(value)));
+        }
+
+        /// <summary>Has a variable note the time, or no longer: a switch says whether it does, and a timer since when.</summary>
+        void setClock(const ScriptStep& step, const ScriptValue& value, const std::vector<Rule::Asked>& when)
+        {
+            const std::string said = saidOf(step.target.word);
+
+            if (value.isName("gametime"))
+            {
+                add({.Act = MCEventAct::Switch, .Named = said}, when, step.line);
+                add({.Act = MCEventAct::Timer, .Seconds = CLOCK, .Named = clockTimer(step.target.word)}, when,
+                    step.line);
+                return;
+            }
+
+            if (!isNumber(value) || value.number >= 0.0)
+            {
+                fail(value);
+            }
+
+            add({.Act = MCEventAct::Switch, .Named = said, .IsFirst = false}, when, step.line);
+        }
+
+        /// <summary>Cuts each such timer to the longest time that anything asks for.</summary>
+        void shortenClocks()
+        {
+            for (const std::string& clock : _clocks)
+            {
+                const std::string timer = clockTimer(clock);
+                int32_t least = CLOCK;
+                const auto each = [&timer](const auto& self, Conditions& asks, const auto& what) -> void
+                {
+                    for (MCEventCondition& ask : asks)
+                    {
+                        if (ask.Ask == MCEventAsk::Timer && ask.Event == timer)
+                        {
+                            what(ask);
+                        }
+
+                        self(self, ask.Among, what);
+                    }
+                };
+
+                for (ScriptRule& rule : _read.passes)
+                {
+                    each(each, rule.when, [&least](MCEventCondition& ask) { least = (std::min)(least, ask.Seconds); });
+                }
+
+                for (ScriptRule& rule : _read.passes)
+                {
+                    each(each, rule.when, [least](MCEventCondition& ask) { ask.Seconds -= least; });
+
+                    for (MCEventAction& act : rule.does)
+                    {
+                        act.Seconds -= act.Act == MCEventAct::Timer && act.Named == timer ? least : 0;
+                    }
+                }
+            }
+        }
+
+        /// <summary>Sets what every mission's script has: the alarm, and what goes with an objective.</summary>
+        void setGames(const ScriptStep& step, const ScriptValue& value, const std::vector<Rule::Asked>& when)
+        {
+            const std::string& name = step.target.word;
+            const std::optional<bool> isTrue = truthOf(value);
+
+            if (name == "generalalarm" && isTrue == true)
+            {
+                add({.Act = MCEventAct::Alarm, .IsSilent = true}, when, step.line);
+                return;
+            }
+
+            if (name == "playgasound" && isTrue.has_value())
+            {
+                add({.Act = MCEventAct::Alarm, .IsFirst = *isTrue}, when, step.line);
+                return;
+            }
+
+            if (name == "playerforcedead" && isTrue == true)
+            {
+                add({.Act = MCEventAct::End, .Ending = MCEventEnding::Lost}, when, step.line);
+                return;
+            }
+
+            if (objectiveDecided(name).has_value() || name == "exittimerset" || name == "victorylevel")
+            {
+                return;
+            }
+
+            fail(std::format("{} = {}", name, textOf(value)));
+        }
+
+        void call(const ScriptStep& step, const std::vector<Rule::Asked>& when)
+        {
+            const ScriptValue& call = step.target;
+
+            // "aPoint" is what it fills.
+            if (call.isCall("getobjectposition") && call.of.size() == 2)
+            {
+                const ScriptValue part = reduced(call.of[0]);
+
+                for (int32_t way = 0; way < 3; way++)
+                {
+                    _now.insert_or_assign(std::format("{}[{}]", call.of[1].word, way),
+                                          ScriptValue{.kind = Kind::Call,
+                                                      .word = std::string(POSITION),
+                                                      .of = {part, ScriptValue::ofNumber(way)}});
+                }
+
+                return;
+            }
+
+            if (call.kind == Kind::Name)
+            {
+                fail(call);
+            }
+
+            ScriptValue with = call;
+            const bool hasPoint = call.isCall("setrevealed");
+            std::ranges::transform(call.of, with.of.begin(), [&](const ScriptValue& one)
+                                   { return hasPoint && &one == &call.of.back() ? one : reduced(one); });
+
+            // A name that the building has from the start.
+            if (with.isCall("setbuildingname") && isFromStart(when) && with.of.size() == 2)
+            {
+                _read.labels.insert_or_assign(static_cast<int32_t>(numberAt(with, 0)),
+                                              static_cast<int32_t>(numberAt(with, 1)));
+                return;
+            }
+
+            std::vector<MCEventAction> acts = actsOf(with);
+
+            // How the mission ends, where the script says it in its own way.
+            if (_wins.has_value() && acts.size() == 1 && acts.front().Act == MCEventAct::End)
+            {
+                const size_t after = _rules.size();
+
+                for (const bool isWon : {true, false})
+                {
+                    std::vector<Rule::Asked> more = when;
+                    more.push_back({.ask = isWon ? *_wins : notOf(*_wins), .after = after});
+                    add({.Act = MCEventAct::End, .Ending = isWon ? MCEventEnding::Won : MCEventEnding::Lost}, more,
+                        step.line);
+                }
+
+                return;
+            }
+
+            // What was captured gives its parts to the player as the event puts them in it.
+            if (with.isCall("setsalvagestatus") && !_rules.empty())
+            {
+                const auto isIn = [&](const MCEventAction& act)
+                { return act.Act == MCEventAct::Salvage && act.Things == std::vector{prizeOf(with)}; };
+                const std::vector<MCEventAction>& last = _rules.back().does;
+
+                if (!truthAt(with, 1) || std::ranges::none_of(last, isIn))
+                {
+                    fail(with);
+                }
+            }
+
+            for (MCEventAction& act : acts)
+            {
+                add(std::move(act), when, step.line);
+            }
+        }
+
+        /// <summary>Whether all of <paramref name="when"/> is so in the first pass, by what the switches have then.</summary>
+        bool isFromStart(const std::vector<Rule::Asked>& when) const
+        {
+            return std::ranges::all_of(when,
+                                       [this](const Rule::Asked& asked)
+                                       {
+                                           const auto first = _read.initial.find(asked.ask.Event);
+                                           const bool isOn = first != _read.initial.end() && first->second != 0;
+                                           return asked.ask.Ask == MCEventAsk::Switch && asked.ask.IsDone == isOn;
+                                       });
+        }
+
+        /// <summary>
+        /// When a mission that ends is won, by what "ScenarioResult" gets in <paramref name="steps"/>; none where it gets
+        /// nothing.
+        /// </summary>
+        std::optional<MCEventCondition> winsIn(const std::vector<ScriptStep>& steps) const
+        {
+            // PLAYER_WIN_SMALL and PLAYER_WIN_BIG are more: the game looks no further.
+            constexpr double Draw = 3.0;
+            std::optional<MCEventCondition> wins;
+
+            for (const ScriptStep& step : steps)
+            {
+                if (step.kind == ScriptStep::Kind::Set && step.target.isName("scenarioresult"))
+                {
+                    const ScriptValue result = reduced(step.value);
+
+                    if (!isNumber(result))
+                    {
+                        fail(result);
+                    }
+
+                    wins = result.number > Draw ? always() : never();
+                }
+
+                if (step.kind != ScriptStep::Kind::Check)
+                {
+                    continue;
+                }
+
+                const std::optional<MCEventCondition> then = winsIn(step.then);
+                const std::optional<MCEventCondition> otherwise = winsIn(step.otherwise);
+
+                if (then.has_value() && otherwise.has_value() && *then == *otherwise)
+                {
+                    wins = then;
+                }
+                else if (then.has_value() && otherwise.has_value())
+                {
+                    const MCEventCondition ask = conditionOf(reduced(step.value));
+                    wins = anyOf({allOf({ask, *then}), allOf({notOf(ask), *otherwise})});
+                }
+                else if (then.has_value() || otherwise.has_value())
+                {
+                    fail("a mission that ends without a result");
+                }
+            }
+
+            return wins;
+        }
+
+        /// <summary>
+        /// Reads the part after all else, "if ((ExitTimerSet) AND (CheckTimer(EXIT_TIMER) == 0.0)) then ...", which says
+        /// whether the mission is won.
+        /// </summary>
+        void readEnding(const std::vector<ScriptStep>& ending)
+        {
+            if (ending.empty())
+            {
+                return;
+            }
+
+            const auto isExit = [](const ScriptValue& one) { return one.isName("exittimerset"); };
+
+            if (ending.size() != 1 || ending.front().kind != ScriptStep::Kind::Check ||
+                !ending.front().value.isTwo("and") || !anyIn(ending.front().value, isExit) ||
+                !ending.front().otherwise.empty())
+            {
+                fail("what it does at the end of a pass");
+            }
+
+            _wins = winsIn(ending.front().then);
+
+            if (!_wins.has_value())
+            {
+                fail("what it does at the end of a pass");
+            }
+        }
+
+        double numberAt(const ScriptValue& call, size_t place) const
+        {
+            if (place >= call.of.size() || !isNumber(call.of[place]))
+            {
+                fail(call);
+            }
+
+            return call.of[place].number;
+        }
+
+        bool truthAt(const ScriptValue& call, size_t place) const
+        {
+            const std::optional<bool> isTrue = place < call.of.size() ? truthOf(call.of[place]) : std::nullopt;
+
+            if (!isTrue.has_value())
+            {
+                fail(call);
+            }
+
+            return *isTrue;
+        }
+
+        /// <summary>What <paramref name="call"/> does; nothing, to what isn't there.</summary>
+        std::vector<MCEventAction> actsOf(const ScriptValue& call)
+        {
+            const std::string& name = call.word;
+
+            // A save's script plays the music and ends the mission itself.
+            if (name == "print" || name == "playdigitalmusic" || name == "setobjectivetimer" ||
+                name == "setsalvagestatus")
+            {
+                return {};
+            }
+
+            if (name == "callstrikeex")
+            {
+                return strike(call);
+            }
+
+            if (name == "setsalvage")
+            {
+                const std::optional<std::string> part = _world.part(static_cast<int32_t>(numberAt(call, 1)));
+                const auto count = static_cast<int32_t>(numberAt(call, 2));
+
+                if (!part.has_value() || count < 1 || count > MCEventLimit::Salvage)
+                {
+                    fail(call);
+                }
+
+                return {{.Act = MCEventAct::Salvage,
+                         .Things = {prizeOf(call)},
+                         .Parts = {{.Name = *part, .Count = count}}}};
+            }
+
+            if (name == "setobjectivestatus")
+            {
+                constexpr double Success = 1.0;
+                const double status = numberAt(call, 1);
+
+                if (status == 0.0)
+                {
+                    fail(call);
+                }
+
+                // Until its voice is found (ScriptTranslator.cpp).
+                return {{.Act = MCEventAct::Objective,
+                         .Number = static_cast<int32_t>(numberAt(call, 0)) + 1,
+                         .IsSilent = true,
+                         .IsFirst = status == Success}};
+            }
+
+            if (name == "playbetty")
+            {
+                const double spoken = numberAt(call, 0);
+
+                if (spoken < 0.0 || spoken > MCEventLimit::Spoken)
+                {
+                    fail(call);
+                }
+
+                const auto voice = std::ranges::find(MCEventWords::VoiceNumbers, static_cast<int32_t>(spoken));
+
+                // Others go with an objective, whose own is spoken then.
+                return {{.Act = MCEventAct::Voice,
+                         .Number = voice != MCEventWords::VoiceNumbers.end()
+                                       ? static_cast<int32_t>(voice - MCEventWords::VoiceNumbers.begin())
+                                       : OTHER_VOICE,
+                         .Spoken = voice != MCEventWords::VoiceNumbers.end() ? 0 : static_cast<int32_t>(spoken)}};
+            }
+
+            if (name == "settimer")
+            {
+                if (isExitTimer(call.of.front()))
+                {
+                    return {{.Act = MCEventAct::End, .Ending = MCEventEnding::ByObjectives}};
+                }
+
+                return {{.Act = MCEventAct::Timer,
+                         .Seconds = static_cast<int32_t>(std::lround(numberAt(call, 1))),
+                         .Named = timerName(call.of.front())}};
+            }
+
+            if (name == "setobjectivepos")
+            {
+                return marker(call);
+            }
+
+            if (name == "setrevealed")
+            {
+                const double side = numberAt(call, 0);
+                const auto within = static_cast<int32_t>(std::lround(numberAt(call, 1)));
+
+                if (within < 1)
+                {
+                    return {};
+                }
+
+                const std::optional<MCEventThing> place = thingAt(placeOfArray(call.of[2]), call);
+
+                if ((side != 1.0 && side != -1.0) || within > MCEventLimit::Within)
+                {
+                    fail(call);
+                }
+
+                return !place.has_value()
+                           ? std::vector<MCEventAction>()
+                           : std::vector<MCEventAction>{
+                                 {.Act = MCEventAct::Reveal,
+                                  .Things = {*place},
+                                  .Team = side < 0.0 ? std::optional(MCEventForce::Second) : std::nullopt,
+                                  .Within = within}};
+            }
+
+            if (name == "playsoundeffect")
+            {
+                return {{.Act = MCEventAct::Sound, .Number = static_cast<int32_t>(numberAt(call, 0))}};
+            }
+
+            // What a captured crate's commander gets is the player's: nobody else takes one.
+            if (name == "addstrikes" && (call.of[0].isCall("objectcommander") || numberAt(call, 0) == 0.0))
+            {
+                constexpr int32_t ByChance = static_cast<int32_t>(MCEventWords::Supports.size()) - 1;
+                const bool isByChance = call.of[1].isCall("random") || call.of[1].isCall(DRAW);
+                const double kind = isByChance ? ByChance : numberAt(call, 1);
+                const double many = numberAt(call, 2);
+
+                if (kind < 0.0 || kind > ByChance || many < 1.0 || many > MCEventLimit::Strikes)
+                {
+                    fail(call);
+                }
+
+                return {{.Act = MCEventAct::Support,
+                         .Number = static_cast<int32_t>(many),
+                         .Support = static_cast<int32_t>(kind)}};
+            }
+
+            return actsOnParts(call);
+        }
+
+        /// <summary>The building or the vehicle that <paramref name="call"/> is about, first.</summary>
+        MCEventThing prizeOf(const ScriptValue& call) const
+        {
+            const Who who = whoOf(call.of.front());
+
+            if (!who.thing.has_value() && who.units.size() != 1)
+            {
+                fail(call);
+            }
+
+            return who.thing.has_value() ? *who.thing : MCEventThing{.Name = who.units.front()};
+        }
+
+        /// <summary>
+        /// "x + (random(1800) - 900)": x, and how far from it; nothing far for a number alone.
+        /// </summary>
+        static std::pair<double, double> scattered(const ScriptValue& at)
+        {
+            if (isNumber(at))
+            {
+                return {at.number, 0.0};
+            }
+
+            const bool isBoth = at.isTwo("+") && isNumber(at.of[0]) && at.of[1].isTwo("-") &&
+                                at.of[1].of[0].isCall("random") && isNumber(at.of[1].of[0].of.front()) &&
+                                isNumber(at.of[1].of[1]) &&
+                                at.of[1].of[0].of.front().number == 2.0 * at.of[1].of[1].number;
+
+            if (!isBoth)
+            {
+                fail(at);
+            }
+
+            return {at.of[0].number, at.of[1].of[1].number};
+        }
+
+        /// <summary>An artillery strike on a place, the enemy's or the map's own.</summary>
+        std::vector<MCEventAction> strike(const ScriptValue& call)
+        {
+            constexpr double Large = 507.0;
+            constexpr double Small = 508.0;
+            constexpr double UsualDelay = 3.0;
+            constexpr double Meters = 0.2;
+            constexpr size_t Given = 7;
+            const double kind = numberAt(call, 0);
+            const double target = numberAt(call, 1);
+
+            if (call.of.size() != Given || (kind != Large && kind != Small) || target != -1.0 || !truthAt(call, 5))
+            {
+                fail(call);
+            }
+
+            const auto [x, far] = scattered(call.of[2]);
+            const auto [y, farAcross] = scattered(call.of[3]);
+            const std::optional<MCEventThing> place = _world.place(x, y);
+            // An event counts whole seconds.
+            const double delay = std::round(numberAt(call, 6));
+
+            if (!place.has_value() || far != farAcross || delay < 1.0 || delay > MCEventLimit::StrikeDelay)
+            {
+                fail(call);
+            }
+
+            return {{.Act = MCEventAct::Strike,
+                     .Seconds = delay == UsualDelay ? 0 : static_cast<int32_t>(delay),
+                     .Things = {*place},
+                     .Team = MCEventForce::Second,
+                     .Number = static_cast<int32_t>(std::lround(far * Meters)),
+                     .IsFirst = kind == Large}};
+        }
+
+        std::vector<MCEventAction> marker(const ScriptValue& call)
+        {
+            const Spot spot = placeOf(call.of[1], call.of[2]);
+            MCEventAction act = {.Act = MCEventAct::Marker, .Number = static_cast<int32_t>(numberAt(call, 0)) + 1};
+
+            if (spot.part.has_value() && isCar(ScriptValue::ofNumber(*spot.part)))
+            {
+                act.Train = trainOf(ScriptValue::ofNumber(*spot.part));
+                act.Team = 0;
+                return {act};
+            }
+
+            if (!spot.part.has_value() || *spot.part >= MCFirstStructurePartId)
+            {
+                const std::optional<MCEventThing> place = thingAt(spot, call);
+
+                if (!place.has_value())
+                {
+                    return {};
+                }
+
+                act.At = place->Cell.has_value() ? place->Cell : _world.cellOf(*spot.part);
+                act.Team = 0;
+                return {act};
+            }
+
+            const std::optional<std::string> unit = _world.unit(*spot.part);
+
+            if (!unit.has_value())
+            {
+                return {};
+            }
+
+            act.Named = *unit;
+            act.Team = 0;
+            return {act};
+        }
+
+        /// <summary>What is done to a building, a unit or a train, the first number.</summary>
+        std::vector<MCEventAction> actsOnParts(const ScriptValue& call)
+        {
+            const std::string& name = call.word;
+            MCEventAction act;
+            bool isOfUnits = false;
+
+            if (name == "settrainspeed")
+            {
+                return {{.Act = MCEventAct::TrainSpeed,
+                         .Number = static_cast<int32_t>(std::lround(numberAt(call, 1))),
+                         .Train = trainOf(call.of.front())}};
+            }
+
+            constexpr std::array<std::string_view, 12> Known = {
+                "setobjectactive", "objectcreate",    "objectchangesides", "setpotentialcontact",
+                "setcaptureable",  "setobjectdamage", "setanimation",      "lockgateopen",
+                "lockgateclosed",  "releasegatelock", "removemechbay",     "removevehiclebay"};
+
+            if (!std::ranges::contains(Known, std::string_view(name)))
+            {
+                fail(call);
+            }
+
+            const Who who = whoOf(call.of.front());
+
+            // The player's own are awake and on the map.
+            if (who.isNobody() || (who.isPlayers && (name == "setobjectactive" || name == "objectcreate")))
+            {
+                return {};
+            }
+
+            if (who.isPlayers)
+            {
+                fail(call);
+            }
+
+            const bool isBuilding = who.thing.has_value();
+
+            if (name == "setobjectactive")
+            {
+                const bool isOn = truthAt(call, 1);
+                isOfUnits = !isBuilding;
+
+                if (isOfUnits && !isOn)
+                {
+                    fail(call);
+                }
+
+                act = {.Act = isBuilding ? MCEventAct::Power : MCEventAct::Wake, .IsFirst = isOn};
+            }
+            else if (name == "objectcreate")
+            {
+                act = {.Act = MCEventAct::BringIn,
+                       .IsSilent = who.isOne && _world.isAsleep(static_cast<int32_t>(call.of.front().number))};
+                isOfUnits = true;
+            }
+            else if (name == "objectchangesides")
+            {
+                const double side = numberAt(call, 1);
+
+                if (side != 0.0 && side != INNER_SPHERE && side != -INNER_SPHERE)
+                {
+                    fail(call);
+                }
+
+                // Unseen, until the script says that it's a contact (Translator::tidy).
+                act = {.Act = MCEventAct::Side,
+                       .IsSilent = side != 0.0,
+                       .Side = side == 0.0            ? MCMapSide::Neutral
+                               : side == INNER_SPHERE ? MCMapSide::Team1
+                                                      : MCMapSide::Team2};
+            }
+            else if (name == "setpotentialcontact")
+            {
+                constexpr double OnSensors = 1.0;
+                act = {.Act = MCEventAct::Contact,
+                       .OnSensors = numberAt(call, 1) == OnSensors,
+                       .IsFirst = numberAt(call, 1) != 0.0};
+            }
+            else if (name == "setcaptureable")
+            {
+                act = {.Act = MCEventAct::Capture, .IsFirst = truthAt(call, 1)};
+
+                if (!isBuilding)
+                {
+                    act.Things = {prizeOf(call)};
+                    return {act};
+                }
+            }
+            else if (name == "setobjectdamage")
+            {
+                const auto percent = static_cast<int32_t>(numberAt(call, 1));
+                act = percent >= PERCENT ? MCEventAction{.Act = MCEventAct::Destroy}
+                                         : MCEventAction{.Act = MCEventAct::Damage, .Number = percent};
+            }
+            else if (name == "setanimation" && numberAt(call, 1) == 0.0)
+            {
+                const ScriptValue& picture = call.of.back();
+                const bool isCounted = picture.kind == Kind::Name && isKept(picture.word) && !isTruth(picture.word);
+                act = {.Act = MCEventAct::Animation,
+                       .Named = isCounted ? saidOf(picture.word) : "",
+                       .Number = isCounted ? 0 : static_cast<int32_t>(numberAt(call, 2))};
+            }
+            else if (name == "lockgateopen" || name == "lockgateclosed" || name == "releasegatelock")
+            {
+                if (isBuilding && who.thing->Cell.has_value())
+                {
+                    return {};
+                }
+
+                act = {.Act = MCEventAct::Gate,
+                       .Gate = name == "lockgateopen"     ? MCGateState::Open
+                               : name == "lockgateclosed" ? MCGateState::Closed
+                                                          : MCGateState::Free};
+            }
+            else if (name == "removemechbay" || name == "removevehiclebay")
+            {
+                act = {.Act = MCEventAct::CloseBay};
+            }
+            else
+            {
+                fail(call);
+            }
+
+            if (isOfUnits == isBuilding || (isOfUnits && who.units.empty()))
+            {
+                fail(call);
+            }
+
+            if (isBuilding)
+            {
+                act.Things = {*who.thing};
+            }
+            else
+            {
+                act.Units = who.units;
+            }
+
+            return {act};
+        }
+
+        // The rules of one statement, in an order in which each asks what is so as the script's does.
+
+        /// <summary>
+        /// What <paramref name="ask"/>, asked after the first <paramref name="after"/> rules, is of the statement's start.
+        /// </summary>
+        static MCEventCondition atStart(const MCEventCondition& ask, size_t after, const std::vector<Rule>& rules,
+                                        const Conditions& known)
+        {
+            if (!ask.Among.empty())
+            {
+                Conditions parts;
+                std::ranges::transform(ask.Among, std::back_inserter(parts),
+                                       [&](const MCEventCondition& one) { return atStart(one, after, rules, known); });
+                return ask.Ask == MCEventAsk::Not     ? notOf(parts.front())
+                       : ask.Ask == MCEventAsk::AllOf ? allOf(parts)
+                                                      : anyOf(parts);
+            }
+
+            const std::set<std::string> names = namesIn(ask);
+
+            for (size_t rule = after; !names.empty() && rule > 0; rule--)
+            {
+                const Rule& before = rules[rule - 1];
+
+                for (auto act = before.does.rbegin(); act != before.does.rend(); ++act)
+                {
+                    if (!names.contains(nameSetBy(*act)))
+                    {
+                        continue;
+                    }
+
+                    // What chance gives is there for whoever asks after it (ordered).
+                    if (isDraw(*act))
+                    {
+                        return ask;
+                    }
+
+                    // The last to set it says what it is; were it not done, those before it do.
+                    const MCEventCondition done = known[rule - 1];
+                    const MCEventCondition is = ScriptConditions::after(*act, ask);
+                    return anyOf({allOf({done, is}), allOf({notOf(done), atStart(ask, rule - 1, rules, known)})});
+                }
+            }
+
+            return ask;
+        }
+
+        static bool isDraw(const MCEventAction& act)
+        {
+            return act.Act == MCEventAct::Counter && act.Change == MCCounterChange::ByChance;
+        }
+
+        static bool isSetIn(const Rule& rule, const std::set<std::string>& names)
+        {
+            return std::ranges::any_of(rule.does, [&names](const MCEventAction& act)
+                                       { return !isDraw(act) && names.contains(nameSetBy(act)); });
+        }
+
+        /// <summary>Whether <paramref name="second"/> goes by a number that chance gives in <paramref name="first"/>.</summary>
+        static bool isDrawnIn(const Rule& first, const Rule& second)
+        {
+            return std::ranges::any_of(
+                first.does,
+                [&second](const MCEventAction& act)
+                {
+                    return isDraw(act) && std::ranges::any_of(second.when, [&act](const Rule::Asked& asked)
+                                                              { return namesIn(asked.ask).contains(act.Named); });
+                });
+        }
+
+        /// <summary>
+        /// Whether all that <paramref name="second"/> does is what <paramref name="first"/> does too, and once is enough: an
+        /// objective that is lost for two reasons at once is lost, and a switch that goes on twice is on.
+        /// </summary>
+        static bool isRepeat(const Rule& first, const Rule& second)
+        {
+            return std::ranges::all_of(
+                second.does,
+                [&first](const MCEventAction& act)
+                {
+                    if (act.Act == MCEventAct::Objective)
+                    {
+                        return std::ranges::any_of(
+                            first.does, [&act](const MCEventAction& one)
+                            { return one.Act == act.Act && one.Number == act.Number && one.IsFirst == act.IsFirst; });
+                    }
+
+                    const bool isSet = act.Act == MCEventAct::Switch ||
+                                       (act.Act == MCEventAct::Counter && act.Change == MCCounterChange::Set);
+                    return act.Act == MCEventAct::Voice || (isSet && std::ranges::contains(first.does, act));
+                });
+        }
+
+        /// <summary>
+        /// Whether <paramref name="first"/> and <paramref name="second"/> never go together: what each asks at one moment
+        /// can't both be so, as in the two parts of an "if".
+        /// </summary>
+        static bool isEitherOr(const Rule& first, const Rule& second)
+        {
+            return std::ranges::any_of(first.when,
+                                       [&](const Rule::Asked& asked)
+                                       {
+                                           const auto askedThen = [&asked](const Rule& rule)
+                                           {
+                                               Conditions asks;
+
+                                               for (const Rule::Asked& one : rule.when)
+                                               {
+                                                   if (one.after == asked.after)
+                                                   {
+                                                       asks.push_back(one.ask);
+                                                   }
+                                               }
+
+                                               return asks;
+                                           };
+
+                                           return isNever(withKnown(allOf(askedThen(second)), askedThen(first)));
+                                       });
+        }
+
+        static Conditions asksOf(const Rule& rule)
+        {
+            Conditions asks;
+            std::ranges::transform(rule.when, std::back_inserter(asks), &Rule::Asked::ask);
+            return asks;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="other"/>, which never goes with <paramref name="done"/>, can't happen after it in the same
+        /// moment either.
+        /// </summary>
+        static bool isOverAfter(const Rule& done, const Rule& other)
+        {
+            const std::set<std::string> names = namesSetBy(done);
+            Conditions known = asksOf(done);
+            std::erase_if(known,
+                          [&names](const MCEventCondition& ask)
+                          {
+                              return std::ranges::any_of(namesIn(ask), [&names](const std::string& name)
+                                                         { return names.contains(name); });
+                          });
+            return isNever(withKnown(afterRule(done, allOf(asksOf(other))), known));
+        }
+
+        /// <summary>
+        /// Whether all that <paramref name="first"/> does is decide objectives that <paramref name="second"/> decides
+        /// otherwise.
+        /// </summary>
+        static bool isOutdone(const Rule& first, const Rule& second)
+        {
+            return std::ranges::all_of(first.does,
+                                       [&second](const MCEventAction& act)
+                                       {
+                                           return act.Act == MCEventAct::Objective &&
+                                                  std::ranges::any_of(second.does,
+                                                                      [&act](const MCEventAction& other)
+                                                                      {
+                                                                          return other.Act == act.Act &&
+                                                                                 other.Number == act.Number &&
+                                                                                 other.IsFirst != act.IsFirst;
+                                                                      });
+                                       });
+        }
+
+        /// <summary>
+        /// The order in which each of <paramref name="rules"/> can ask just what the script asks, when it asks it: after what
+        /// comes before that in the script, and before the rest. None when there isn't one.
+        /// </summary>
+        static std::optional<std::vector<size_t>> asInScript(const std::vector<Rule>& rules)
+        {
+            const size_t count = rules.size();
+            std::vector<std::vector<bool>> isBefore(count, std::vector<bool>(count, false));
+
+            for (size_t second = 1; second < count; second++)
+            {
+                for (size_t first = 0; first < second; first++)
+                {
+                    if (isRepeat(rules[first], rules[second]) && isRepeat(rules[second], rules[first]))
+                    {
+                        continue;
+                    }
+
+                    if (isEitherOr(rules[first], rules[second]))
+                    {
+                        isBefore[first][second] = !isOverAfter(rules[second], rules[first]);
+                        isBefore[second][first] = !isOverAfter(rules[first], rules[second]);
+                        continue;
+                    }
+
+                    const std::set<std::string> firstSets = namesSetBy(rules[first]);
+                    const std::set<std::string> secondSets = namesSetBy(rules[second]);
+                    const auto asks = [](const Rule& rule, const std::set<std::string>& names, const auto& isWhere)
+                    {
+                        return std::ranges::any_of(rule.when,
+                                                   [&](const Rule::Asked& asked)
+                                                   {
+                                                       return isWhere(asked.after) &&
+                                                              std::ranges::any_of(namesIn(asked.ask),
+                                                                                  [&names](const std::string& name)
+                                                                                  { return names.contains(name); });
+                                                   });
+                    };
+
+                    // The script's last word on an objective stands; an event's first does. So the second goes first, where
+                    // it would go in the same pass.
+                    if (isOutdone(rules[first], rules[second]) &&
+                        !asks(rules[second], firstSets, [first](size_t after) { return after > first; }))
+                    {
+                        std::set<std::string> others = secondSets;
+                        std::ranges::for_each(firstSets, [&others](const std::string& name) { others.erase(name); });
+                        isBefore[second][first] = true;
+                        isBefore[first][second] = asks(rules[first], others, [](size_t) { return true; });
+                        continue;
+                    }
+
+                    const auto reads = [](const Rule& rule, const std::set<std::string>& names)
+                    {
+                        return std::ranges::any_of(
+                            rule.does, [&names](const MCEventAction& act)
+                            { return !nameReadBy(act).empty() && names.contains(nameReadBy(act)); });
+                    };
+
+                    isBefore[first][second] =
+                        asks(rules[second], firstSets, [first](size_t after) { return after > first; }) ||
+                        asks(rules[first], secondSets, [](size_t) { return true; }) ||
+                        reads(rules[second], firstSets) || reads(rules[first], secondSets) ||
+                        isOverridden(rules[first], rules[second]);
+                    isBefore[second][first] =
+                        asks(rules[second], firstSets, [first](size_t after) { return after <= first; });
+                }
+            }
+
+            return inOrder(isBefore);
+        }
+
+        /// <summary>The places of some rules in an order that keeps what has to come before what; none for a circle.</summary>
+        static std::optional<std::vector<size_t>> inOrder(const std::vector<std::vector<bool>>& isBefore)
+        {
+            const size_t count = isBefore.size();
+            std::vector<size_t> order;
+            std::vector<bool> isPut(count, false);
+
+            while (order.size() < count)
+            {
+                size_t next = 0;
+
+                while (next < count && (isPut[next] || std::ranges::any_of(
+                                                           std::views::iota(size_t{0}, count), [&](size_t other)
+                                                           { return !isPut[other] && isBefore[other][next]; })))
+                {
+                    next++;
+                }
+
+                if (next == count)
+                {
+                    return std::nullopt;
+                }
+
+                isPut[next] = true;
+                order.push_back(next);
+            }
+
+            return order;
+        }
+
+        /// <summary>
+        /// <paramref name="rules"/>, each of which first does what no other asks for, and apart from that what others do.
+        /// </summary>
+        static std::vector<Rule> apart(const std::vector<Rule>& rules)
+        {
+            std::vector<Rule> parts;
+            std::vector<size_t> places;
+
+            for (const Rule& rule : rules)
+            {
+                places.push_back(parts.size());
+
+                for (const bool isNamed : {false, true})
+                {
+                    Rule part{.when = rule.when, .line = rule.line};
+                    std::ranges::copy_if(rule.does, std::back_inserter(part.does), [isNamed](const MCEventAction& act)
+                                         { return isNamed == !nameSetBy(act).empty(); });
+
+                    if (!part.does.empty())
+                    {
+                        parts.push_back(std::move(part));
+                    }
+                }
+            }
+
+            places.push_back(parts.size());
+
+            for (Rule& part : parts)
+            {
+                std::ranges::for_each(part.when, [&places](Rule::Asked& asked) { asked.after = places[asked.after]; });
+            }
+
+            return parts;
+        }
+
+        /// <summary>The rules of one check, in an order in which events can be them.</summary>
+        static std::vector<ScriptRule> ordered(std::vector<Rule> rules)
+        {
+            std::ranges::for_each(rules, [](Rule& rule) { giveVoices(rule.does); });
+
+            const auto asRead = [](const std::vector<Rule>& some, const std::vector<size_t>& order)
+            {
+                std::vector<ScriptRule> read;
+
+                for (const size_t one : order)
+                {
+                    Conditions when;
+                    std::ranges::transform(some[one].when, std::back_inserter(when), &Rule::Asked::ask);
+
+                    if (const MCEventCondition all = allOf(when); !isNever(all))
+                    {
+                        read.push_back(
+                            {.when = withoutRepeats(partsOfAll(all)), .does = some[one].does, .line = some[one].line});
+                    }
+                }
+
+                return read;
+            };
+
+            if (const std::optional<std::vector<size_t>> order = asInScript(rules); order.has_value())
+            {
+                return asRead(rules, *order);
+            }
+
+            const std::vector<Rule> parts = apart(rules);
+
+            if (const std::optional<std::vector<size_t>> order = asInScript(parts); order.has_value())
+            {
+                return asRead(parts, *order);
+            }
+
+            return workedOut(std::move(rules));
+        }
+
+        /// <summary>What is left of <paramref name="ask"/> after <paramref name="rule"/>, where all of its own was so.</summary>
+        static MCEventCondition afterRule(const Rule& rule, MCEventCondition ask)
+        {
+            for (auto act = rule.does.rbegin(); act != rule.does.rend(); ++act)
+            {
+                ask = ScriptConditions::after(*act, ask);
+            }
+
+            return ask;
+        }
+
+        static bool addsToAny(const Rule& rule, const std::set<std::string>& names)
+        {
+            return std::ranges::any_of(rule.does,
+                                       [&names](const MCEventAction& act)
+                                       {
+                                           return act.Act == MCEventAct::Counter &&
+                                                  act.Change == MCCounterChange::Add && names.contains(act.Named);
+                                       });
+        }
+
+        /// <summary>Whether <paramref name="first"/> before <paramref name="second"/> leaves what that one asks as it was.</summary>
+        static bool isHarmless(const Rule& first, const MCEventCondition& firstAsks, const MCEventCondition& secondAsks)
+        {
+            const std::set<std::string> names = namesIn(secondAsks);
+
+            if (!isSetIn(first, names))
+            {
+                return true;
+            }
+
+            if (addsToAny(first, names))
+            {
+                return isNever(allOf({firstAsks, secondAsks}));
+            }
+
+            const Conditions known = partsOfAll(firstAsks);
+            return isSame(withKnown(secondAsks, known), withKnown(afterRule(first, secondAsks), known));
+        }
+
+        /// <summary>Whether doing <paramref name="second"/> first and <paramref name="first"/> after ends otherwise.</summary>
+        static bool isOverridden(const Rule& first, const Rule& second)
+        {
+            const auto clash = [](const MCEventAction& a, const MCEventAction& b)
+            {
+                if (const std::string name = nameSetBy(a); !name.empty() && name == nameSetBy(b))
+                {
+                    return a != b;
+                }
+
+                const bool isAlarm = a.Act == MCEventAct::Alarm && b.Act == MCEventAct::Alarm;
+                const bool isSameThing =
+                    a.Act == b.Act && (std::ranges::any_of(a.Things, [&b](const MCEventThing& one)
+                                                           { return std::ranges::contains(b.Things, one); }) ||
+                                       (a.Act == MCEventAct::Marker && a.Number == b.Number));
+
+                if (!isAlarm && !isSameThing)
+                {
+                    return false;
+                }
+
+                return a.IsFirst != b.IsFirst || a.Side != b.Side || a.Number != b.Number || a.Gate != b.Gate ||
+                       (a.Act == MCEventAct::Marker && (a.At != b.At || a.Named != b.Named));
+            };
+
+            return std::ranges::any_of(
+                first.does, [&](const MCEventAction& a)
+                { return std::ranges::any_of(second.does, [&](const MCEventAction& b) { return clash(a, b); }); });
+        }
+
+        static std::set<std::string> namesSetBy(const Rule& rule)
+        {
+            std::set<std::string> names;
+            std::ranges::transform(rule.does, std::inserter(names, names.end()), nameSetBy);
+            return names;
+        }
+
+        /// <summary>
+        /// The rules of one check, some of which ask what is so before others change it, and in part after: what they ask is
+        /// worked out for the check's start.
+        /// </summary>
+        static std::vector<ScriptRule> workedOut(std::vector<Rule> rules)
+        {
+            std::vector<MCEventCondition> asks;
+
+            for (const Rule& rule : rules)
+            {
+                Conditions all;
+                std::ranges::transform(rule.when, std::back_inserter(all), [&](const Rule::Asked& asked)
+                                       { return atStart(asked.ask, asked.after, rules, asks); });
+                asks.push_back(allOf(all));
+            }
+
+            const size_t count = rules.size();
+            // Whether one has to come before another, by their places in the script.
+            std::vector<std::vector<bool>> isBefore(count, std::vector<bool>(count, false));
+            const auto both = [&](size_t one, size_t other) { return isNever(allOf({asks[one], asks[other]})); };
+
+            for (size_t first = 0; first < count; first++)
+            {
+                for (size_t second = first + 1; second < count; second++)
+                {
+                    if (isNever(asks[first]) || isNever(asks[second]))
+                    {
+                        continue;
+                    }
+
+                    if (isDrawnIn(rules[first], rules[second]))
+                    {
+                        isBefore[first][second] = true;
+                        continue;
+                    }
+
+                    if (isRepeat(rules[first], rules[second]) && isRepeat(rules[second], rules[first]))
+                    {
+                        continue;
+                    }
+
+                    const bool canStay = isHarmless(rules[first], asks[first], asks[second]);
+                    const bool isOver = isOverridden(rules[first], rules[second]) && !both(first, second);
+                    std::set<std::string> left;
+                    std::ranges::set_difference(namesSetBy(rules[first]), namesSetBy(rules[second]),
+                                                std::inserter(left, left.end()));
+                    const bool canSwap = (isHarmless(rules[second], asks[second], asks[first]) && !isOver) ||
+                                         (left.empty() && isNever(withKnown(afterRule(rules[second], asks[first]),
+                                                                            partsOfAll(asks[second]))));
+
+                    if (!canStay && !canSwap)
+                    {
+                        fail(std::format("two parts of a check that change what the other asks: lines {} and {}",
+                                         rules[first].line, rules[second].line));
+                    }
+
+                    isBefore[first][second] = !canSwap;
+                    isBefore[second][first] = !canStay;
+                }
+            }
+
+            const std::optional<std::vector<size_t>> order = inOrder(isBefore);
+
+            if (!order.has_value())
+            {
+                fail("parts of a check that go round in a circle");
+            }
+
+            std::vector<size_t> place(count, count);
+
+            for (size_t i = 0; i < count; i++)
+            {
+                place[(*order)[i]] = i;
+            }
+
+            std::vector<ScriptRule> read;
+
+            for (const size_t one : *order)
+            {
+                const Rule& rule = rules[one];
+                Conditions when;
+
+                for (const Rule::Asked& asked : rule.when)
+                {
+                    const std::set<std::string> names = namesIn(asked.ask);
+                    const auto isAsAsked = [&](size_t other)
+                    {
+                        return other == one || !isSetIn(rules[other], names) ||
+                               (other < asked.after) == (place[other] < place[one]);
+                    };
+
+                    const bool isRaw = std::ranges::all_of(std::views::iota(size_t{0}, count), isAsAsked);
+                    when.push_back(isRaw ? asked.ask : atStart(asked.ask, asked.after, rules, asks));
+                }
+
+                const MCEventCondition all = allOf(when);
+
+                if (!isNever(all) && !isNever(asks[one]))
+                {
+                    read.push_back({.when = withoutRepeats(partsOfAll(all)), .does = rule.does, .line = rule.line});
+                }
+            }
+
+            return read;
+        }
+
+        /// <summary><paramref name="asks"/> without what the others of them say.</summary>
+        static Conditions withoutRepeats(Conditions asks)
+        {
+            for (size_t i = 0; i < asks.size();)
+            {
+                Conditions others = asks;
+                others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
+                const MCEventCondition left = withKnown(asks[i], others);
+
+                if (left == asks[i])
+                {
+                    i++;
+                    continue;
+                }
+
+                const Conditions parts = partsOfAll(left);
+                asks.erase(asks.begin() + static_cast<std::ptrdiff_t>(i));
+                asks.insert(asks.begin() + static_cast<std::ptrdiff_t>(i), parts.begin(), parts.end());
+            }
+
+            return asks;
+        }
+
+        const ScriptWorld& _world;
+        const std::set<std::string>& _keptOnes;
+        std::map<std::string, ScriptVariable> _variables;
+        std::vector<ScriptStep> _startSteps;
+        std::vector<ScriptStep> _passSteps;
+        int32_t _turns = 0;
+        std::set<std::string> _setInStart;
+        std::set<std::string> _setInPasses;
+        std::set<std::string> _early;
+        std::set<std::string> _alignments;
+        mutable std::set<std::string> _timers;
+        /// <summary>The counters that chance gives a number.</summary>
+        std::set<std::string> _draws;
+        /// <summary>The units that may be captured at some time, and each one's force.</summary>
+        std::map<std::string, int32_t> _prizes;
+        /// <summary>What the script's variables have where it is being read, by name and place: "apoint[0]".</summary>
+        std::map<std::string, ScriptValue> _now;
+        /// <summary>What they have after the start.</summary>
+        std::map<std::string, ScriptValue> _started;
+        /// <summary>The variables that note the time: "started = gametime".</summary>
+        std::set<std::string> _clocks;
+        /// <summary>The line being read, for a reason why it can't be.</summary>
+        size_t _line = 0;
+        std::vector<Rule> _rules;
+        /// <summary>When the mission is won once it ends, where the script says so itself.</summary>
+        std::optional<MCEventCondition> _wins;
+        bool _isStart = false;
+        ScriptRules _read;
+    };
+}
+
+void giveVoices(std::vector<MCEventAction>& does)
+{
+    const auto isDecision = [](const MCEventAction& act) { return act.Act == MCEventAct::Objective; };
+    std::vector<MCEventAction> each;
+
+    for (MCEventAction& act : does)
+    {
+        const auto before = std::ranges::find_if(each, [&](const MCEventAction& one)
+                                                 { return isDecision(one) && one.Number == act.Number; });
+
+        if (!isDecision(act) || before == each.end())
+        {
+            each.push_back(std::move(act));
+        }
+    }
+
+    does = std::move(each);
+    const bool isOne = std::ranges::count_if(does, isDecision) == 1;
+
+    for (auto decided = std::ranges::find_if(does, isDecision); decided != does.end();)
+    {
+        const auto next = std::find_if(decided + 1, does.end(), isDecision);
+        const auto last = isOne ? does.end() : next;
+        const auto voice = std::find_if(isOne ? does.begin() : decided + 1, last, isVoiceForObjective);
+
+        if (voice != last)
+        {
+            decided->Spoken = voice->Number == OTHER_VOICE ? voice->Spoken : decided->Spoken;
+            decided->IsSilent = false;
+        }
+
+        decided = next;
+    }
+
+    if (std::ranges::any_of(does, isDecision))
+    {
+        std::erase_if(does, isVoiceForObjective);
+    }
+}
+
+std::expected<ScriptRules, std::string> scriptRulesOf(const std::vector<ScriptFunction>& functions,
+                                                      const ScriptWorld& world)
+{
+    constexpr std::string_view Pass = "ownpass";
+    constexpr std::string_view Last = "ownlast";
+    const auto pass = std::ranges::find(functions, Pass, &ScriptFunction::name);
+    const auto last = std::ranges::find(functions, Last, &ScriptFunction::name);
+    const size_t known = (pass != functions.end() ? 1 : 0) + (last != functions.end() ? 1 : 0);
+
+    if (functions.size() != known || pass == functions.end())
+    {
+        return std::unexpected(std::format("it has the function {}", functions.empty() ? "" : functions.back().name));
+    }
+
+    const std::vector<ScriptStep> ending = last != functions.end() ? last->steps : std::vector<ScriptStep>();
+
+    std::set<std::string> kept;
+
+    while (true)
+    {
+        RuleReader reader(functions, world, kept);
+
+        try
+        {
+            return reader.read(pass->steps, ending);
+        }
+        catch (const NeedsKeeping& needs)
+        {
+            kept.insert(needs.name);
+        }
+        catch (const NoWords& none)
+        {
+            return std::unexpected(std::format("line {}: {}", reader.line(), none.what));
+        }
+    }
+}

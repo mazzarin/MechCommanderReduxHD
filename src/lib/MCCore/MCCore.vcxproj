@@ -430,6 +430,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="mission\MCEventsScript.cpp" />
+    <ClCompile Include="mission\MCKeptNames.cpp" />
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
     <ClCompile Include="mission\MCMissionEnding.cpp" />
@@ -1229,6 +1230,7 @@
     <ClInclude Include="mission\MCEarthquake.h" />
     <ClInclude Include="mission\MCEventSentence.h" />
     <ClInclude Include="mission\MCEventsScript.h" />
+    <ClInclude Include="mission\MCKeptNames.h" />
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />
     <ClInclude Include="mission\MCMissionEnding.h" />
@@ -1253,6 +1255,7 @@
     <ClInclude Include="mission\MCScenarioReading.h" />
     <ClInclude Include="mission\MCScriptCheck.h" />
     <ClInclude Include="mission\MCScriptPlace.h" />
+    <ClInclude Include="mission\MCScriptWords.h" />
     <ClInclude Include="mission\MCStagedBattle.h" />
     <ClInclude Include="mission\MCTrailerMission.h" />
     <ClInclude Include="mission\MCUnitEquipment.h" />

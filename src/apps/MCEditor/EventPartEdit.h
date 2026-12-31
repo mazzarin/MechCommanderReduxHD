@@ -55,6 +55,32 @@ enum class EventSettingId : int32_t
     MarkerCell,
     /// <summary>What "any of these" has.</summary>
     Among,
+    // A solo mission's alone.
+    /// <summary>The name of a switch, a counter or a timer.</summary>
+    Kept,
+    /// <summary>What a marker goes with, a building's picture comes from, or is destroyed.</summary>
+    Source,
+    /// <summary>The unit that a marker follows.</summary>
+    Follow,
+    Cars,
+    Compare,
+    Loss,
+    Change,
+    /// <summary>Whose strike it is, the seconds until it falls, and how far from its place.</summary>
+    Caller,
+    Fall,
+    Scatter,
+    /// <summary>Which units count.</summary>
+    Awake,
+    /// <summary>Whether a building that changes sides is a contact then.</summary>
+    Contact,
+    /// <summary>Whether units come in asleep.</summary>
+    Asleep,
+    /// <summary>Whether an objective has its own voice and music, and their numbers.</summary>
+    OwnSounds,
+    Spoken,
+    Music,
+    Salvage,
 };
 
 /// <summary>How a setting is changed.</summary>
@@ -73,6 +99,8 @@ enum class EventSettingKind : int32_t
     Cell,
     /// <summary>A list of conditions, changed in a box of their own.</summary>
     Parts,
+    /// <summary>The parts that a building or a vehicle holds, set in a box of their own (<see cref="EventPartEdit::salvage"/>).</summary>
+    Salvage,
 };
 
 /// <summary>What a setting's value may be picked from on the map.</summary>
@@ -84,6 +112,8 @@ enum class EventPick : int32_t
     Building,
     BuildingOrWall,
     Capturable,
+    /// <summary>A building that can be captured, or a vehicle.</summary>
+    Prize,
     Unit,
 };
 
@@ -132,8 +162,8 @@ public:
         EventList list = EventList::When;
         /// <summary>The event it's of, by its place in the mission.</summary>
         size_t event = 0;
-        /// <summary>Whether it's one of "any of these".</summary>
-        bool isAmong = false;
+        /// <summary>How many lists of "any of these" and "all of these" it's in, one in the other.</summary>
+        size_t depth = 0;
     };
 
     /// <summary>
@@ -186,6 +216,11 @@ public:
     void setAmong(std::optional<size_t> line, const EventPart& part);
     void removeAmong(size_t line);
 
+    /// <summary>The parts that a building or a vehicle gets, and which of them does, for the salvage's own box.</summary>
+    const std::vector<MCNamedCount>& salvage() const { return act().Parts; }
+    void setSalvage(std::vector<MCNamedCount> parts) { act().Parts = std::move(parts); }
+    std::string salvageOwner() const;
+
     /// <summary>What's still wrong, a sentence; empty for nothing.</summary>
     std::string mistake() const;
     EventPart part() const;
@@ -206,6 +241,8 @@ private:
     const std::vector<std::string>& units() const { return isAct() ? act().Units : ask().Units; }
     int32_t& number() { return isAct() ? act().Number : ask().Number; }
     int32_t number() const { return isAct() ? act().Number : ask().Number; }
+    int32_t& train() { return isAct() ? act().Train : ask().Train; }
+    int32_t train() const { return isAct() ? act().Train : ask().Train; }
     int32_t& seconds() { return isAct() ? act().Seconds : ask().Seconds; }
     int32_t seconds() const { return isAct() ? act().Seconds : ask().Seconds; }
 
@@ -227,10 +264,18 @@ private:
     /// <summary>To whom a solo mission shows a place.</summary>
     EventSetting shownSetting() const;
     EventSetting trainSetting() const;
+    /// <summary>The name of a switch, counter or timer: an action's is typed, a condition's is one that an action has.</summary>
+    EventSetting keptSetting() const;
+    EventSetting carsSetting() const;
+    EventSetting choiceSetting(EventSettingId id, std::string caption, std::vector<std::string> choices,
+                               int32_t value) const;
     void addPlace(std::vector<EventSetting>& settings, std::string caption) const;
     void addHowMany(std::vector<EventSetting>& settings, size_t named) const;
     std::vector<EventSetting> conditionSettings() const;
     std::vector<EventSetting> actionSettings() const;
+    /// <summary>Sets a setting that only a solo mission's kinds have.</summary>
+    void setSoloValue(EventSettingId id, int32_t chosen);
+    void setSource(int32_t chosen);
 
     /// <summary>What's wrong with <paramref name="setting"/>; empty for nothing.</summary>
     std::string mistakeOf(const EventSetting& setting) const;
@@ -247,11 +292,20 @@ private:
     /// <summary>What its list of buildings, or of units, has: the map's that fit, then those it has named itself.</summary>
     std::vector<MCEventThing> offeredThings() const;
     std::vector<std::string> offeredUnits() const;
+    /// <summary>The vehicles that a side may capture, which hold parts.</summary>
+    std::vector<std::string> offeredVehicles() const;
     /// <summary>Whether it can be about <paramref name="unit"/>: one asleep to wake, or one out of play to bring in.</summary>
     bool isFit(const MCMissionUnitSource& unit) const;
     std::vector<std::string> offeredEvents() const;
-    /// <summary>The numbers of the mission's trains.</summary>
+    /// <summary>The numbers of the mission's trains, and how many cars the one picked has.</summary>
     std::vector<int32_t> offeredTrains() const;
+    int32_t carCount() const;
+    /// <summary>The names of the switches, counters or timers that the mission's events have, and its own.</summary>
+    std::vector<std::string> offeredKept() const;
+    /// <summary>Whether it goes by a switch, a counter or a timer, and which.</summary>
+    std::optional<MCEventAct> keptKind() const;
+    std::string& kept() { return isAct() ? act().Named : ask().Event; }
+    const std::string& kept() const { return isAct() ? act().Named : ask().Event; }
     /// <summary>The numbers and teams of the mission's objectives.</summary>
     std::vector<std::pair<int32_t, int32_t>> offeredObjectives() const;
     EventName nameOf(const MCEventThing& thing, const NamedBuildings& buildings) const;

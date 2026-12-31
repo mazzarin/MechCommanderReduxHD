@@ -104,6 +104,8 @@ private:
     /// shown any more.
     /// </summary>
     void showChange();
+    /// <summary>Opens the box of the salvage that the setting <paramref name="setting"/> is.</summary>
+    void editSalvage(size_t setting);
     /// <summary>The list of the conditions of "any of these"; null while the kind isn't that.</summary>
     SearchList* amongList();
     /// <summary>Enables what can be done with the condition picked in it.</summary>

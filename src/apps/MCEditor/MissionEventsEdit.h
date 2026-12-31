@@ -20,6 +20,16 @@ class EditorMap;
 // its windows (EventsDialog): the list, the event picked with its three lists, and what is wrong with each. All of its texts
 // are in UTF-8.
 
+/// <summary>How often an event may happen.</summary>
+enum class EventTimes : uint8_t
+{
+    Once,
+    /// <summary>Each time that what it waits for comes to be so (MCMissionEvent::Again).</summary>
+    EachTime,
+    /// <summary>Over and over while that is so (MCMissionEvent::Always), a solo mission's alone.</summary>
+    AllTheWhile,
+};
+
 /// <summary>A mission's events as a box changes them.</summary>
 class EventsEdit
 {
@@ -51,7 +61,8 @@ public:
     std::string nameMistake(size_t event, std::string_view name) const;
     /// <summary>Gives <paramref name="event"/> a name that has nothing wrong; the events that come after it say so still.</summary>
     void rename(size_t event, const std::string& name);
-    void setAgain(size_t event, bool isAgain);
+    EventTimes times(size_t event) const;
+    void setTimes(size_t event, EventTimes times);
 
     /// <summary>What <paramref name="event"/> does in short, for the list of them: the first thing, and how many more.</summary>
     std::string summary(size_t event) const;

@@ -13,10 +13,12 @@
 #include "mission/MCOrdersScript.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -57,17 +59,79 @@ namespace
         return scripts;
     }
 
+    /// <summary>
+    /// Goes through the scripts of <paramref name="map"/>'s units and the files those include, each once.
+    /// <paramref name="textOf"/> gets the game's files and one's path, and gives its text; none to look no further in it.
+    /// </summary>
+    void throughUnitScripts(
+        const EditorMap& map,
+        const std::function<std::optional<std::string>(const GameFiles&, const std::string&)>& textOf)
+    {
+        std::vector<std::string> paths;
+        std::ranges::transform(unitScriptsOf(map), std::back_inserter(paths), unitScriptPath);
+
+        if (paths.empty())
+        {
+            return;
+        }
+
+        const GameFiles files(EditorDataPath() + "\\");
+
+        for (size_t i = 0; i < paths.size(); i++)
+        {
+            // Copied: more are added on the way.
+            const std::string path = paths[i];
+            const std::optional<std::string> text = textOf(files, path);
+
+            if (!text.has_value())
+            {
+                continue;
+            }
+
+            for (const std::string& included : MCAblIncludes(*text, UNIT_SCRIPTS_FOLDER))
+            {
+                std::string file = MCMapPackage::Lowered(included);
+                std::ranges::replace(file, '/', '\\');
+
+                if (!std::ranges::contains(paths, file))
+                {
+                    paths.push_back(std::move(file));
+                }
+            }
+        }
+    }
+
+    /// <summary>The names that <paramref name="words"/>, a script's in small letters, declare: "static integer[3] a, b;".</summary>
+    std::set<std::string> declaredIn(const std::vector<std::string>& words)
+    {
+        constexpr std::array<std::string_view, 4> Types = {"boolean", "integer", "real", "char"};
+        std::set<std::string> declared;
+
+        for (size_t i = 0; i < words.size(); i++)
+        {
+            if (!std::ranges::contains(Types, std::string_view(words[i])))
+            {
+                continue;
+            }
+
+            for (i++; i < words.size() && words[i] != ";" && words[i] != ")" && words[i] != "="; i++)
+            {
+                if (isNameLetter(words[i].front()))
+                {
+                    declared.insert(words[i]);
+                }
+            }
+        }
+
+        return declared;
+    }
+
     /// <summary><paramref name="path"/> in the game's folder, as a package lists it.</summary>
     std::string listedPath(const std::string& path)
     {
         std::string listed = MCMapPackage::Lowered(path);
         std::ranges::replace(listed, '\\', '/');
         return listed;
-    }
-
-    bool isNameLetter(char letter)
-    {
-        return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_';
     }
 
     /// <summary>What comes after <paramref name="word"/> at the start of <paramref name="line"/>, past the spaces.</summary>
@@ -136,7 +200,8 @@ OwnScript ownScriptOfText(const std::string& script)
     return {.isThere = true,
             .starts = hasFunction(text, OWN_START_FUNCTION),
             .passes = hasFunction(text, OWN_PASS_FUNCTION),
-            .endsPasses = hasFunction(text, OWN_LAST_FUNCTION)};
+            .endsPasses = hasFunction(text, OWN_LAST_FUNCTION),
+            .words = scriptWords(text)};
 }
 
 OwnScript ownScriptIn(const CString& name)
@@ -211,51 +276,54 @@ std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& n
 
 std::vector<OwnFile> addedScriptsOf(const EditorMap& map)
 {
-    std::vector<std::string> paths;
-    std::ranges::transform(unitScriptsOf(map), std::back_inserter(paths), unitScriptPath);
     std::vector<OwnFile> added;
+    throughUnitScripts(map,
+                       [&added](const GameFiles& files, const std::string& path) -> std::optional<std::string>
+                       {
+                           const bool isLoose = files.isLoose(path);
+                           const std::optional<std::vector<uint8_t>> bytes =
+                               isLoose || !files.isArchived(path) ? files.read(path) : std::nullopt;
 
-    if (paths.empty())
-    {
-        return added;
-    }
+                           // The game's own include only the game's.
+                           if (!bytes.has_value())
+                           {
+                               return std::nullopt;
+                           }
 
-    const GameFiles files(EditorDataPath() + "\\");
+                           std::string text(bytes->begin(), bytes->end());
 
-    for (size_t i = 0; i < paths.size(); i++)
-    {
-        // Copied: more are added on the way.
-        const std::string path = paths[i];
-        const bool isLoose = files.isLoose(path);
-        const std::optional<std::vector<uint8_t>> bytes =
-            isLoose || !files.isArchived(path) ? files.read(path) : std::nullopt;
+                           if (!isLoose)
+                           {
+                               added.push_back({.path = EditorDataPath() + "\\" + path.c_str(), .text = text});
+                           }
 
-        // The game's own include only the game's.
-        if (!bytes.has_value())
-        {
-            continue;
-        }
-
-        std::string text(bytes->begin(), bytes->end());
-
-        for (const std::string& included : MCAblIncludes(text, UNIT_SCRIPTS_FOLDER))
-        {
-            std::string file = MCMapPackage::Lowered(included);
-            std::ranges::replace(file, '/', '\\');
-
-            if (!std::ranges::contains(paths, file))
-            {
-                paths.push_back(std::move(file));
-            }
-        }
-
-        if (!isLoose)
-        {
-            added.push_back({.path = EditorDataPath() + "\\" + path.c_str(), .text = std::move(text)});
-        }
-    }
-
+                           return text;
+                       });
     return added;
+}
+
+std::set<std::string> namesUnitScriptsUse(const EditorMap& map)
+{
+    std::set<std::string> used;
+    throughUnitScripts(map,
+                       [&used](const GameFiles& files, const std::string& path) -> std::optional<std::string>
+                       {
+                           const std::optional<std::vector<uint8_t>> bytes = files.read(path);
+
+                           if (!bytes.has_value())
+                           {
+                               return std::nullopt;
+                           }
+
+                           std::string text(bytes->begin(), bytes->end());
+                           const std::vector<std::string> words = scriptWords(lowerOf(withoutComments(text)));
+                           const std::set<std::string> declared = declaredIn(words);
+                           std::ranges::copy_if(words, std::inserter(used, used.end()),
+                                                [&declared](const std::string& word)
+                                                { return !declared.contains(word); });
+                           return text;
+                       });
+    return used;
 }
 
 bool hasOwnScripts(const EditorMap& map, const CString& name)

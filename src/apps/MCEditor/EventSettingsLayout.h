@@ -32,12 +32,13 @@ namespace EventSettings
     inline constexpr int COLUMN_STEP = COLUMN_WIDTH + DialogLayout::APART_GAP;
     /// <summary>The columns of a list, a text or a long name: its button is in the last.</summary>
     inline constexpr int WIDE_COLUMNS = COLUMNS - 1;
+    inline constexpr int NAME_COLUMNS = 2;
     inline constexpr int LIST_HEIGHT = 60;
     /// <summary>A cell's column or row: half a column of the box.</summary>
     inline constexpr int CELL_WIDTH = (COLUMN_WIDTH - DialogLayout::APART_GAP) / 2;
 
     /// <summary>The most characters of a number, a cell's column and a time ("99:59").</summary>
-    inline constexpr int NUMBER_CHARS = 5;
+    inline constexpr int NUMBER_CHARS = 7;
     inline constexpr int CELL_CHARS = 3;
     inline constexpr int CLOCK_CHARS = 5;
 
@@ -53,8 +54,11 @@ namespace EventSettings
         return setting.kind == EventSettingKind::Names || setting.kind == EventSettingKind::Parts;
     }
 
-    /// <summary>A number as its field shows it: one out of its range too, but nothing for what stands for none.</summary>
-    CString numberText(const std::optional<int32_t>& number);
+    /// <summary>
+    /// A number as its field shows it: one out of its range too, but nothing for what stands for none, which is less than
+    /// <paramref name="least"/> where that is less than 0.
+    /// </summary>
+    CString numberText(const std::optional<int32_t>& number, int32_t least = 0);
 
     /// <summary>What a setting has besides its value: what its controls are made for.</summary>
     std::vector<EventSetting> shapesOf(std::vector<EventSetting> settings);

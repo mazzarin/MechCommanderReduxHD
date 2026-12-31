@@ -17,9 +17,9 @@ namespace
     }
 }
 
-CString EventSettings::numberText(const std::optional<int32_t>& number)
+CString EventSettings::numberText(const std::optional<int32_t>& number, int32_t least)
 {
-    return number.value_or(-1) >= 0 ? std::to_string(*number).c_str() : "";
+    return number.has_value() && *number >= (std::min)(least, 0) ? std::to_string(*number).c_str() : "";
 }
 
 std::vector<EventSetting> EventSettings::shapesOf(std::vector<EventSetting> settings)
@@ -27,7 +27,8 @@ std::vector<EventSetting> EventSettings::shapesOf(std::vector<EventSetting> sett
     for (EventSetting& setting : settings)
     {
         setting.value.reset();
-        setting.least = 0;
+        // A field that takes less than none is another than one of digits alone.
+        setting.least = (std::max)((std::min)(setting.least, 0), -1);
         setting.most = 0;
         setting.text.clear();
         setting.col.reset();
@@ -123,6 +124,14 @@ EventSettings::Layout EventSettings::layoutOf(
                 endRow();
                 break;
             }
+            case EventSettingId::Salvage:
+            {
+                endRow();
+                put(i, WIDE_COLUMNS, widthOf(WIDE_COLUMNS));
+                places[i].button = columnLeft(WIDE_COLUMNS);
+                endRow();
+                break;
+            }
             case EventSettingId::Line:
             {
                 const int columns = isAlone ? COLUMNS : WIDE_COLUMNS;
@@ -132,7 +141,9 @@ EventSettings::Layout EventSettings::layoutOf(
             default:
             {
                 const bool isLong = setting.id == EventSettingId::Objective || setting.id == EventSettingId::Event;
+                // A switch, counter or timer has room for its name beside what it is.
                 const int columns = isLong                                     ? WIDE_COLUMNS
+                                    : setting.id == EventSettingId::Kept       ? NAME_COLUMNS
                                     : setting.kind == EventSettingKind::Choice ? columnsOf(setting.choices)
                                                                                : 1;
                 // How many of them there are stays beside its number.

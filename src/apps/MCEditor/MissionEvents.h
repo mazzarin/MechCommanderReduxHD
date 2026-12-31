@@ -5,6 +5,7 @@
 #include "mission/MCOrdersScript.h"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,8 +32,9 @@ std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionRea
 /// The pieces of <paramref name="map"/>'s script that play its events, and tell a match's games what was captured for its
 /// units' orders that wait for it; none without either.
 /// </summary>
+/// <param name="taken">Names that the script has already: a switch or a counter gets another.</param>
 /// <remarks>Once its units have their force groups: the numbers are those the mission's files give them.</remarks>
-std::optional<MCEventsScript> eventsScriptOf(EditorMap& map);
+std::optional<MCEventsScript> eventsScriptOf(EditorMap& map, const std::vector<std::string>& taken = {});
 
 /// <summary>The orders <paramref name="map"/>'s events give its unit <paramref name="unit"/>.</summary>
 /// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
@@ -44,6 +46,20 @@ std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject
 /// </summary>
 /// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
 std::vector<int32_t> partsToCapture(EditorMap& map);
+
+/// <summary>
+/// The names of buildings and units of <paramref name="map"/> by which its units' own scripts know them, in small letters:
+/// those that a script can have (MCIsNameForScripts), and that one of those scripts uses.
+/// </summary>
+/// <remarks>It reads those scripts in the game's folder: before the editor works in another.</remarks>
+std::set<std::string> namesUnitsKnow(const EditorMap& map);
+
+/// <summary>
+/// The buildings and units of <paramref name="map"/> that have one of <paramref name="known"/> (namesUnitsKnow), and their
+/// part numbers.
+/// </summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<std::pair<std::string, int32_t>> namesForUnits(EditorMap& map, const std::set<std::string>& known);
 
 /// <summary>
 /// The part numbers of what <paramref name="map"/>'s events allow to be captured, each once: none can be till then, not

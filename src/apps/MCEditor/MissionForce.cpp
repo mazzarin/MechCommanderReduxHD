@@ -384,6 +384,14 @@ namespace
                 checkParts(std::format("buildings/{}/salvage", building.Name), building.Name, building.Salvage);
             }
 
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                for (size_t i = 0; i < event.Do.size(); i++)
+                {
+                    checkParts(std::format("events/{}/do/{}/parts", event.Name, i + 1), event.Name, event.Do[i].Parts);
+                }
+            }
+
             checkForce();
             checkShop();
             return std::move(_mistakes);
@@ -1185,8 +1193,12 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
     const bool hasEquipment = std::ranges::any_of(
         mission.Units, [](const MCMissionUnitSource& unit)
         { return unit.Equipment.has_value() || !unit.UnitFile.empty() || !unit.PilotFile.empty() || unit.Body != 0; });
-    const bool hasSalvage = std::ranges::any_of(mission.Buildings, [](const MCMissionBuilding& building)
-                                                { return !building.Salvage.empty(); });
+    const bool hasSalvage =
+        std::ranges::any_of(mission.Buildings,
+                            [](const MCMissionBuilding& building) { return !building.Salvage.empty(); }) ||
+        std::ranges::any_of(
+            mission.Events, [](const MCMissionEvent& event)
+            { return std::ranges::any_of(event.Do, [](const MCEventAction& act) { return !act.Parts.empty(); }); });
     // The game's files are only read for a mission that has any.
     return hasEquipment || hasSalvage || !mission.TrainCars.empty() || mission.Force != MCMissionForce{} ||
                    mission.Shop != MCMissionShop{}

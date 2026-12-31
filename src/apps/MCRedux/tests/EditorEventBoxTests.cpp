@@ -378,9 +378,9 @@ TEST_CASE("Events box: the map has the events of the box in one step to undo")
     CHECK(!box.put());
     CHECK(!undoList->canUndo());
 
-    CHECK(!box.isAgain());
-    box.setAgain(true);
-    CHECK(box.isAgain());
+    CHECK_EQ(box.times(), static_cast<int32_t>(EventTimes::Once));
+    box.setTimes(static_cast<int32_t>(EventTimes::EachTime));
+    CHECK_EQ(box.times(), static_cast<int32_t>(EventTimes::EachTime));
     box.pickEvent(2);
     box.moveEvent(-1);
     CHECK(box.isChanged());
@@ -450,8 +450,11 @@ TEST_CASE("Events box: a setting is picked on the map as its kind needs")
     CHECK_EQ(std::get<MCEventCondition>(left.part()).Units, std::vector<std::string>{"car"});
 }
 
-/// <summary>One of "any of these" with others in it is changed in the text alone: the box says so as it's picked.</summary>
-TEST_CASE("Events box: a list in \"any of these\" is the text's to change")
+/// <summary>
+/// One of "any of these" with others in it is changed in a box of its own, and so on for a few boxes, one over the other. One
+/// deeper in is changed in the text alone: the box says so as it's picked.
+/// </summary>
+TEST_CASE("Events box: a list deep in \"any of these\" is the text's to change")
 {
     if (!MCEditorTestGame::HasEditor())
     {
@@ -461,14 +464,36 @@ TEST_CASE("Events box: a list in \"any of these\" is the text's to change")
     OpenEvents open("event-box-among");
     EditorMap& map = open.Map();
     const MCEventCondition time{.Ask = MCEventAsk::Time, .Seconds = 60};
-    const MCEventCondition inner{.Ask = MCEventAsk::AnyOf, .Among = {time, time}};
+    constexpr size_t Boxes = 4;
+    MCEventCondition inner{.Ask = MCEventAsk::AnyOf, .Among = {time, time}};
     map.events[0].When = {{.Ask = MCEventAsk::AnyOf, .Among = {inner, time}}};
+
+    for (size_t i = 0; i < Boxes; i++)
+    {
+        inner = {.Ask = MCEventAsk::AnyOf, .Among = {inner}};
+    }
+
+    map.events[1].When = {inner};
     const EventsBoxEdit box(map);
     const std::optional<EventPartEdit> any = box.editLine(EventList::When, 0);
     REQUIRE(any.has_value());
-    CHECK_EQ(Said(eventPartRemark(*any, 0)), "Edit it in the mission's text.");
+    CHECK(any->canEditAmong(0));
+    EventsBoxEdit other(map);
+    other.pickEvent(1);
+    std::optional<EventPartEdit> deep = other.editLine(EventList::When, 0);
+    REQUIRE(deep.has_value());
+
+    for (size_t i = 1; i < Boxes; i++)
+    {
+        CHECK(deep->canEditAmong(0));
+        deep.emplace(deep->editAmong(0));
+    }
+
+    CHECK(!deep->canEditAmong(0));
+    CHECK_EQ(Said(eventPartRemark(*deep, 0)), "Edit it in the mission's text.");
     const std::string all = "Any of these: (any of these: the mission has run for 1:00; the mission has run for 1:00); "
                             "the mission has run for 1:00.";
+    CHECK_EQ(Said(eventPartRemark(*any, 0)), all);
     CHECK_EQ(Said(eventPartRemark(*any, 1)), all);
     CHECK_EQ(Said(eventPartRemark(*any, std::nullopt)), all);
     CHECK_EQ(Said(eventPartRemark(NewPart(box, EventList::When, "Any of these"), std::nullopt)), "x Add a condition.");
@@ -648,7 +673,8 @@ TEST_CASE_ISOLATED("Events box: events made in the window are saved as the text'
                  "expect value #name-box event 2\n"
                  "key Cmd+A\n"
                  "type they come\n"
-                 "click #again-box\n"
+                 "key Enter\n"
+                 "choose #times-box Happens each time\n"
                  "expect text #events they come\n"
                  "click #when-add\n"
                  "choose #kind-box Any of these\n"
@@ -860,10 +886,13 @@ TEST_CASE_ISOLATED("Events box: a condition of any of several is changed in a bo
                                 "click #line-edit\n"
                                 "expect text #settings One of these is enough\n"
                                 "click line #setting-0-list Any of these: the\n"
-                                "expect text #finding Edit it in the mission's text.\n"
-                                "expect class #setting-0-among-edit off\n"
-                                "key Enter\n"
+                                "expect text #finding Any of these: (any of these\n"
+                                "click #setting-0-among-edit\n"
+                                "expect text #title Any of These\n"
+                                "expect text #settings One of these is enough\n"
+                                "key Esc\n"
                                 "expect text #title When\n"
+                                "click line #setting-0-list Any of these: the\n"
                                 "key Down\n"
                                 "expect text #finding Any of these: (any of these\n"
                                 "key Enter\n"

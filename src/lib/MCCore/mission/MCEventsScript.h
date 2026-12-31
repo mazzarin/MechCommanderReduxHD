@@ -41,6 +41,13 @@ namespace MCMapStrike
     inline constexpr int32_t Small = 1002;
 }
 
+/// <summary>callStrikeEx's strikes of a side (MCTacticalInterface's).</summary>
+namespace MCSideStrike
+{
+    inline constexpr int32_t Large = 507;
+    inline constexpr int32_t Small = 508;
+}
+
 /// <summary>
 /// The variable a script with an earthquake has: the game reads the rumble's sound as the mission loads, not as it starts.
 /// </summary>
@@ -70,42 +77,82 @@ struct MCScriptAsk
     bool IsGate = false;
     /// <summary>The side it is captured by, or <see cref="MCAlliedCaptors"/>; <see cref="MCAnySide"/> for any.</summary>
     int32_t Side = MCAnySide;
-    /// <summary>The place units are near, and how near, in metres.</summary>
+    /// <summary>The place units are near, and how near, in metres; or the unit whose place it is, by its part number.</summary>
     MCScriptPlace At;
+    int32_t Beside = 0;
     int32_t Within = 0;
     MCScriptUnits Who;
+    /// <summary>Whether who is near is a train's engine, which has no pilot.</summary>
+    bool IsTrain = false;
     /// <summary>
     /// How many are destroyed or near at least (0 for all), or left at most; the damage or the chance in percent; the
     /// place, from 0, of an objective among the mission's or of an event among the events.
     /// </summary>
     int32_t Number = 0;
-    /// <summary>Whether an objective is done, or failed.</summary>
+    MCEventCompare Compare = MCEventCompare::AtLeast;
+    MCUnitLoss Loss = MCUnitLoss::Destroyed;
+    /// <summary>Whether units that are asleep don't count among those left.</summary>
+    bool IsAwake = false;
+    /// <summary>The variable of a switch, counter or timer (MCKeptNames).</summary>
+    std::string Variable;
+    /// <summary>Whether an objective is done, or failed; a switch is on; the alarm was raised; a gate stands open.</summary>
     bool IsDone = true;
     /// <summary>What any of is needed, or the one that must not be.</summary>
     std::vector<MCScriptAsk> Among;
+};
+
+/// <summary>A part that a building or a vehicle holds, by its number in the game, and how many.</summary>
+struct MCScriptSalvage
+{
+    int32_t Part = 0;
+    int32_t Count = 0;
 };
 
 /// <summary>A thing an event does, with the map's facts for its names.</summary>
 struct MCScriptAct
 {
     MCEventAct Act{};
+    /// <summary>How long a wait or a timer is; or until a strike falls, 0 for the usual.</summary>
     int32_t Seconds = 0;
     /// <summary>The things' and units' part numbers; for orders, the units' numbers in the orders' script.</summary>
     std::vector<int32_t> Parts;
     /// <summary>What is said, in the game's letters.</summary>
     std::string Text;
+    /// <summary>
+    /// The variable of a switch, counter or timer (MCKeptNames), or of the counter that has a building's picture.
+    /// </summary>
+    std::string Variable;
     /// <summary>The team it is for, or whose objective it is: 0, 1 or <see cref="MCEveryTeam"/>.</summary>
     int32_t Team = MCEveryTeam;
     /// <summary>
-    /// The spoken line, the damage or an earthquake's strength in percent, a train's speed in meters a second, the
-    /// objective's place among the mission's, or the orders' number (MCScriptGivenOrders).
+    /// The spoken line, the damage or an earthquake's strength in percent, a train's speed in meters a second, what a
+    /// counter gets, a building's picture, a sound, how many strikes, how far from its place a strike may fall, in map
+    /// units, the objective's place among the mission's, or the orders' number (MCScriptGivenOrders).
     /// </summary>
     int32_t Number = 0;
-    /// <summary>Whether the alarm is on, a building may be captured, an objective is done, or a strike is a large one.</summary>
+    /// <summary>What is said and played for an objective, by the game's numbers; 0 for the usual.</summary>
+    int32_t Spoken = 0;
+    int32_t Music = 0;
+    MCCounterChange Change = MCCounterChange::Add;
+    MCEventEnding Ending = MCEventEnding::Won;
+    std::vector<MCScriptSalvage> Salvage;
+    /// <summary>The strikes the player gets (MCEventWords::Supports).</summary>
+    int32_t Support = 0;
+    /// <summary>
+    /// Whether the alarm, a switch or a building's power is on, a building may be captured or is a contact, an objective is
+    /// done, or a strike is a large one.
+    /// </summary>
     bool IsOn = true;
+    /// <summary>
+    /// Whether the alarm makes no sound, what changes sides is no contact then, or the units brought in are asleep.
+    /// </summary>
+    bool IsSilent = false;
+    bool OnSensors = false;
     int32_t Side = 0;
     MCGateState Gate = MCGateState::Free;
+    /// <summary>The place; or the unit or the train's engine whose place it is, by its part number.</summary>
     MCScriptPlace At;
+    int32_t Beside = 0;
     int32_t Within = 0;
 };
 
@@ -118,6 +165,8 @@ struct MCScriptEvent
     std::vector<MCScriptAsk> OnlyIf;
     std::vector<MCScriptAct> Do;
     bool Again = false;
+    /// <summary>Whether it happens all the while: a solo mission's alone.</summary>
+    bool Always = false;
 };
 
 /// <summary>
@@ -184,6 +233,12 @@ public:
     std::string Checks(std::span<const int32_t> messages) const;
 
     /// <summary>
+    /// For after the checks of the perimeter alarms, which stop every alarm's sound once nobody is near: goes on with that
+    /// of an event, until an event stops it. Empty in a match, and without such an event.
+    /// </summary>
+    std::string AfterPerimeter() const;
+
+    /// <summary>
     /// For what decides the objectives, which only the host of a match runs, just before the one at
     /// <paramref name="place"/>: gives it the success an event had for it before the objective above was decided, once
     /// that is. Empty for an objective without one.
@@ -200,6 +255,9 @@ public:
     static std::string RefusedOf(int32_t part);
 
 private:
+    /// <summary>Whether an event of a solo mission sounds the alarm.</summary>
+    bool HasAlarmSound() const;
+
     std::vector<MCScriptEvent> _events;
     std::vector<MCScriptObjective> _objectives;
     bool _isMatch = false;

@@ -1103,7 +1103,7 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         writer.ownPilots = pilotFilesOf(*map);
         writer.ownBodies = bodiesOf(*map);
 
-        tellWriter(writer, *map, ownScriptOf(name));
+        tellWriter(writer, *map, ownScriptOf(name), namesUnitsKnow(*map));
 
         if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
             !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))

@@ -36,8 +36,15 @@ struct OwnScript
     bool starts = false;
     bool passes = false;
     bool endsPasses = false;
+    /// <summary>Its words, in small letters: a switch or a counter of the mission's events gets no name among them.</summary>
+    std::vector<std::string> words;
 
-    bool operator==(const OwnScript&) const = default;
+    /// <summary>Whether a mission's script includes and calls the same of both.</summary>
+    bool operator==(const OwnScript& other) const
+    {
+        return isThere == other.isThere && starts == other.starts && passes == other.passes &&
+               endsPasses == other.endsPasses;
+    }
 };
 
 /// <summary>The path of mission <paramref name="name"/>'s, there or not.</summary>
@@ -95,6 +102,12 @@ std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& n
 /// whoever gets a copy of the map needs them too.
 /// </summary>
 std::vector<OwnFile> addedScriptsOf(const EditorMap& map);
+
+/// <summary>
+/// The words that the scripts of <paramref name="map"/>'s units, and the files those include, use and don't declare, in small
+/// letters: among them the names that they have from the mission's script.
+/// </summary>
+std::set<std::string> namesUnitScriptsUse(const EditorMap& map);
 
 /// <summary>Whether mission <paramref name="name"/>, <paramref name="map"/>'s, runs a script of the map maker's own.</summary>
 bool hasOwnScripts(const EditorMap& map, const CString& name);

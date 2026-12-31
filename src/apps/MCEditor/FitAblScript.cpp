@@ -160,7 +160,7 @@ bool FitAbl::writeScriptFiles(short missionId)
     // Port-only (Redux HD): after what the objectives make capturable.
     for (const int32_t part : allowedLater)
     {
-        addInitialization("setCaptureable(" + CString(std::to_string(part).c_str()) + ", FALSE)", "");
+        addInitialization("setCaptureable(" + CString(MCPartInScript(part).c_str()) + ", FALSE)", "");
     }
 
     closeVariableIncludes();
@@ -759,6 +759,11 @@ bool FitAbl::writeScript(short missionId)
         }
     }
 
+    for (const auto& [name, part] : namesForUnits)
+    {
+        addVariable("eternal integer", name.c_str(), std::to_string(part).c_str());
+    }
+
     // The units' own script reads these too; each is 0 until a message comes.
     if (ordersTold.has_value())
     {
@@ -1027,6 +1032,12 @@ bool FitAbl::writeScript(short missionId)
     line = scriptName + "_STR.ABI";
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
+
+    if (events.has_value())
+    {
+        script.Text(events->AfterPerimeter().c_str());
+    }
+
     script.Line("            //---------------------------------------");
     script.Line("            // Lookout Points");
     script.Line("            //---------------------------------------");
@@ -1077,6 +1088,14 @@ bool FitAbl::writeScript(short missionId)
                 line = Vb::CStr(Vb::Cat(Vb::Cat(literal("                        setObjectiveStatus("), objective),
                                         literal(", FAILED);")));
                 script.Line(line);
+
+                // Port-only (Redux HD): the map maker's own part, which decides it, may leave this to the script, and
+                // the mission ends once all are decided.
+                if (scriptedObjectives.contains(Vb::CInt(objective)))
+                {
+                    script.Line("                        Objective_" + Vb::CStr(objective) + "_Decided = TRUE;");
+                }
+
                 script.Line("                  endif;");
             }
 

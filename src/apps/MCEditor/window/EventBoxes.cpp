@@ -2,7 +2,9 @@
 #include "window/EventBoxes.h"
 #include "EditorText.h"
 #include "EventSettingsLayout.h"
+#include "MissionForceText.h"
 #include "mission/MCMissionSource.h"
+#include "window/ForceBoxes.h"
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/ElementUtilities.h>
@@ -18,7 +20,7 @@ namespace
 
     constexpr char EVENTS[] = "events";
     constexpr char NAME[] = "name";
-    constexpr char AGAIN[] = "again";
+    constexpr char TIMES[] = "times";
     constexpr char ADD[] = "add";
     constexpr char COPY[] = "copy";
     constexpr char DELETE_EVENT[] = "delete";
@@ -153,7 +155,10 @@ namespace
             return rml;
         }
 
-        std::string rml = fieldRml(id, styleOf(place.left, place.top, place.width));
+        // A salvage's field has its own button in it.
+        const int width =
+            setting.kind == EventSettingKind::Salvage ? EventSettings::widthOf(EventSettings::COLUMNS) : place.width;
+        std::string rml = fieldRml(id, styleOf(place.left, place.top, width));
 
         if (setting.kind == EventSettingKind::Cell)
         {
@@ -161,13 +166,13 @@ namespace
             rml += fieldRml(rowIdOf(index), styleOf(row, place.top, place.width, CAPTION_HEIGHT));
         }
 
-        return place.button.has_value()
+        return place.button.has_value() && setting.kind != EventSettingKind::Salvage
                    ? rml + buttonRml(PICK, index, IDS_PICK_ON_MAP, *place.button, place.top, CAPTION_HEIGHT)
                    : rml;
     }
 
     /// <summary>The field of a setting that is no list, and of a cell its column.</summary>
-    BoxField fieldOf(const EventSetting& setting, size_t index)
+    BoxField fieldOf(const EventSetting& setting, size_t index, const EventPartEdit& edit)
     {
         BoxField field{.id = idOf(index), .name = shownText(setting.caption)};
 
@@ -182,9 +187,17 @@ namespace
             }
             case EventSettingKind::Number:
             {
-                field.kind = BoxField::Kind::Number;
-                field.text = EventSettings::numberText(setting.value);
+                // Digits alone, but where less than none can be meant.
+                field.kind = setting.least < 0 ? BoxField::Kind::Text : BoxField::Kind::Number;
+                field.text = EventSettings::numberText(setting.value, setting.least);
                 field.longest = EventSettings::NUMBER_CHARS;
+                break;
+            }
+            case EventSettingKind::Salvage:
+            {
+                field.kind = BoxField::Kind::Pick;
+                field.text = salvageText(edit.salvage());
+                field.button = resourceText(IDS_EVENT_SALVAGE);
                 break;
             }
             case EventSettingKind::Cell:
@@ -293,10 +306,10 @@ void EventsBox::showState()
     enableButton(DELETE_EVENT, hasEvent, _events);
     enableButton(UP, _box.canMoveEvent(-1), _events);
     enableButton(DOWN, _box.canMoveEvent(1), _events);
-    _fields.show({.id = AGAIN,
-                  .kind = BoxField::Kind::Check,
-                  .name = "It can happen again",
-                  .chosen = _box.isAgain() ? 1 : 0,
+    _fields.show({.id = TIMES,
+                  .kind = BoxField::Kind::Choice,
+                  .choices = _box.timesChoices(),
+                  .chosen = hasEvent ? _box.times() : -1,
                   .isEnabled = hasEvent});
 
     for (size_t list = 0; list < std::size(EVENT_LISTS); list++)
@@ -323,7 +336,7 @@ void EventsBox::act(const UiAct& act)
         }
         else
         {
-            _box.setAgain(changed->chosen != 0);
+            _box.setTimes(changed->chosen);
             showLists();
         }
 
@@ -671,7 +684,7 @@ void EventPartBox::place()
             continue;
         }
 
-        _fields.show(fieldOf(setting, i));
+        _fields.show(fieldOf(setting, i, _edit));
 
         if (setting.kind == EventSettingKind::Cell)
         {
@@ -798,12 +811,31 @@ void EventPartBox::change(const BoxFieldChange& change)
         case EventSettingKind::Cell:
             _edit.setCell(setting.id, numberIn(idOf(*index)), numberIn(rowIdOf(*index)));
             break;
+        case EventSettingKind::Salvage:
+        {
+            editSalvage(change, *index);
+            break;
+        }
         default:
             _edit.setText(setting.id, MCWindows1252::Utf8Of(change.text.GetString()));
             break;
     }
 
     showChange();
+}
+
+void EventPartBox::editSalvage(const BoxFieldChange& change, size_t index)
+{
+    if (change.kind == BoxFieldChange::Kind::Clear)
+    {
+        _edit.setSalvage({});
+    }
+    else if (SalvageBox box(_edit.salvageOwner(), _edit.salvage()); _host.runBox(box))
+    {
+        _edit.setSalvage(box.salvage());
+    }
+
+    _fields.show(fieldOf(_settings[index], index, _edit));
 }
 
 void EventPartBox::turnTick(size_t name)
@@ -927,7 +959,7 @@ void EventPartBox::editAmong(std::optional<size_t> line)
         return;
     }
 
-    EventPartBox box(_edit.editAmong(line), resourceText(IDS_EVENT_ANY_OF), _map, _host, _refresh);
+    EventPartBox box(_edit.editAmong(line), resourceText(amongTitleOf(_edit)), _map, _host, _refresh);
 
     if (_host.runBox(box))
     {

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "ScriptOutline.h"
+#include "mission/MCMissionEvents.h"
 
 class EditorMap;
 class EditorObject;
@@ -40,6 +41,18 @@ struct ScriptedThings
     /// <summary>The trains' numbers, from 1: their cars are of the enemy's force, and the map doesn't show them.</summary>
     std::set<int32_t> trains;
 };
+
+/// <summary>
+/// The number of a unit as 1998's scripts have it, "VehicleID(CLAN_STAR7 + 1,4,0)", "getVehicleID(CLAN_FORCE,7,2)" or the
+/// number itself; none for another, as one that the script looks for among those still alive.
+/// </summary>
+std::optional<int32_t> unitNumberOf(std::string_view text);
+
+/// <summary>A place in map units as an event of <paramref name="map"/> has it; none off the map.</summary>
+std::optional<MCEventThing> eventPlaceAt(const EditorMap& map, double x, double y);
+
+/// <summary>Whether all of <paramref name="map"/> is less than <paramref name="radius"/> meters from a place.</summary>
+bool isPastEveryCorner(const EditorMap& map, double radius, double x, double y);
 
 /// <summary>
 /// Gives <paramref name="map"/> an event, or a unit the time it comes in at, for each statement of a pass that does no more

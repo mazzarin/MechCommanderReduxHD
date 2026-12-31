@@ -1,12 +1,15 @@
 #include "stdafx.h"
 #include "mission/MCEventsScript.h"
 
+#include "mission/MCKeptNames.h"
 #include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 #include "network/MCScriptEvents.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -29,6 +32,12 @@ namespace
     /// <summary>The warning of a strike, in seconds (the campaign's scripts').</summary>
     constexpr int32_t StrikeWarning = 3;
     constexpr int32_t Percent = 100;
+    /// <summary>Whether an event's alarm sounds, until an event stops it.</summary>
+    constexpr std::string_view AlarmSoundsName = "AlarmSounds";
+    // What it has: an event that stops the alarm leaves the sound to a perimeter alarm that somebody is near.
+    constexpr int32_t ALARM_QUIET = 0;
+    constexpr int32_t ALARM_SOUNDS = 1;
+    constexpr int32_t ALARM_STOPS = 2;
 
     std::string ScriptFlag(bool value)
     {
@@ -80,14 +89,15 @@ namespace
     /// <summary>What a match's script keeps of a building that was captured and that an event then gave to no side.</summary>
     constexpr int32_t HeldByNone = 99;
 
-    /// <summary>How deep the "any of" in <paramref name="asks"/> go: each keeps an answer of its own.</summary>
+    /// <summary>How deep the "any of" and "all of" in <paramref name="asks"/> go: each keeps an answer of its own.</summary>
     int32_t AnyDepth(const std::vector<MCScriptAsk>& asks)
     {
         int32_t deepest = 0;
 
         for (const MCScriptAsk& ask : asks)
         {
-            deepest = (std::max)(deepest, AnyDepth(ask.Among) + (ask.Ask == MCEventAsk::AnyOf ? 1 : 0));
+            const bool hasAnswer = ask.Ask == MCEventAsk::AnyOf || ask.Ask == MCEventAsk::AllOf;
+            deepest = (std::max)(deepest, AnyDepth(ask.Among) + (hasAnswer ? 1 : 0));
         }
 
         return deepest;
@@ -130,6 +140,8 @@ namespace
         bool IsMatch = false;
         /// <summary>Whether an event may win an objective that waits for the one above it.</summary>
         bool HasWaiting = false;
+        /// <summary>Whether an event sounds the alarm, and the script keeps whether one does (AfterPerimeter).</summary>
+        bool HasAlarmSound = false;
     };
 
     /// <summary>Whether an event can wait for its "when" again: it may happen again, or be stopped by its "only if".</summary>
@@ -178,7 +190,7 @@ namespace
         }
 
     private:
-        /// <summary>The "any of" being asked: 0 out of any, 1 in one, 2 in one in it.</summary>
+        /// <summary>The "any of" or "all of" being asked: 0 out of any, 1 in one, 2 in one in it.</summary>
         int32_t _depth = 0;
 
         void Met(std::string_view expression) { _text.Line(2, std::format("Met = ({});", expression)); }
@@ -247,9 +259,25 @@ namespace
         {
             // Of a force, the game's own word for all of its units is -1.
             constexpr int32_t WholeForce = -1;
-            _text.Line(2, std::format("Place[0] = {}.0;", ask.At.X));
-            _text.Line(2, std::format("Place[1] = {}.0;", ask.At.Y));
+            // Nobody is near a unit that isn't there: its place stays as it was.
+            constexpr MCScriptPlace Nowhere{.X = 1'000'000, .Y = 1'000'000};
+            const MCScriptPlace at = ask.Beside != 0 ? Nowhere : ask.At;
+            _text.Line(2, std::format("Place[0] = {}.0;", at.X));
+            _text.Line(2, std::format("Place[1] = {}.0;", at.Y));
             _text.Line(2, "Place[2] = 0.0;");
+
+            if (ask.Beside != 0)
+            {
+                _text.Line(2, std::format("getObjectPosition({}, Place);", MCPartInScript(ask.Beside)));
+            }
+
+            if (ask.IsTrain)
+            {
+                Met(ask.Who.Parts.empty()
+                        ? "FALSE"
+                        : std::format("inArea({}, Place, {}.0, 1)", ask.Who.Parts.front(), ask.Within));
+                return;
+            }
 
             if (!ask.Who.Force.empty())
             {
@@ -271,11 +299,18 @@ namespace
         {
             if (!ask.Who.Force.empty())
             {
-                Met(std::format("UnitsLeft({}) <= {}", ask.Who.Force, ask.Number));
+                Met(std::format("{}({}) <= {}", ask.IsAwake ? "UnitsAwake" : "UnitsLeft", ask.Who.Force, ask.Number));
                 return;
             }
 
-            Count(ask.Who.Parts, [](const std::string& part) { return std::format("UnitLeft({})", part); });
+            Count(ask.Who.Parts,
+                  [&ask](const std::string& part)
+                  {
+                      return ask.IsAwake ? std::format("(getObjectActive({0}) == 1) AND (NOT isDeadorFled({0})) AND "
+                                                       "(NOT Withdrew({0}))",
+                                                       part)
+                                         : std::format("UnitLeft({})", part);
+                  });
             Met(std::format("Count <= {}", ask.Number));
         }
 
@@ -291,21 +326,61 @@ namespace
             Met(std::format("Count >= {}", (std::max)(Wanted(ask.Number, ask.Who.Parts), 1)));
         }
 
-        void AnyOf(const MCScriptAsk& ask)
+        /// <summary>Any of what is in <paramref name="ask"/>, or all of it.</summary>
+        void Several(const MCScriptAsk& ask)
         {
+            const bool isAll = ask.Ask == MCEventAsk::AllOf;
             const std::string any = AnyName(++_depth);
-            _text.Line(2, std::format("{} = FALSE;", any));
+            _text.Line(2, std::format("{} = {};", any, ScriptFlag(isAll)));
 
             for (const MCScriptAsk& one : ask.Among)
             {
                 Ask(one);
-                _text.Line(2, "if (Met) then");
-                _text.Line(3, std::format("{} = TRUE;", any));
+                _text.Line(2, isAll ? "if (NOT Met) then" : "if (Met) then");
+                _text.Line(3, std::format("{} = {};", any, ScriptFlag(!isAll)));
                 _text.Line(2, "endif;");
             }
 
             _depth--;
             Met(any);
+        }
+
+        void Counter(const MCScriptAsk& ask)
+        {
+            constexpr std::array<std::string_view, 3> Signs = {">=", "<=", "=="};
+            Met(std::format("{} {} {}", ask.Variable, Signs[static_cast<size_t>(ask.Compare)], ask.Number));
+        }
+
+        void Alarm(const MCScriptAsk& ask)
+        {
+            // Its counter has the seconds since the first full one, and -1 before.
+            Met(!ask.IsDone        ? "NOT GeneralAlarm"
+                : ask.Seconds == 0 ? "GeneralAlarm"
+                                   : std::format("(GeneralAlarm) AND (GeneralAlarmCounter >= {})", ask.Seconds));
+        }
+
+        void UnitsLost(const MCScriptAsk& ask)
+        {
+            const auto loss = static_cast<size_t>(ask.Loss);
+
+            if (!ask.Who.Force.empty())
+            {
+                constexpr std::array<std::string_view, 4> Counts = {"NumDead", "NumDeadorFled", "isCaptured",
+                                                                    "NumWithdrawn"};
+                constexpr std::array<std::string_view, 2> All = {"isDead", "isDeadorFled"};
+                // All of a force are gone, but how many "all" are that were captured or withdrew the game can't say: one.
+                Met(ask.Number == 0 && loss < All.size()
+                        ? std::format("{}({})", All[loss], ask.Who.Force)
+                        : std::format("{}({}) >= {}", Counts[loss], ask.Who.Force, (std::max)(ask.Number, 1)));
+                return;
+            }
+
+            // Of one unit "isDeadorFled" is whether it is destroyed: it stays on the map as it was when it withdraws.
+            constexpr std::array<std::string_view, 4> Asked = {"isDead({0})", "(isDeadorFled({0})) OR (Withdrew({0}))",
+                                                               "isCaptured({0}) == 1", "Withdrew({0})"};
+            Count(ask.Who.Parts, [asked = Asked[loss]](const std::string& part)
+                  { return std::vformat(asked, std::make_format_args(part)); });
+            Met(std::format("Count >= {}", (std::max)(Wanted(ask.Number, ask.Who.Parts), 1)));
         }
 
         void Ask(const MCScriptAsk& ask)
@@ -362,8 +437,34 @@ namespace
                     Met(std::format("random({}) < {}", Percent, ask.Number));
                     break;
                 case MCEventAsk::AnyOf:
-                    AnyOf(ask);
+                case MCEventAsk::AllOf:
+                    Several(ask);
                     break;
+                case MCEventAsk::Switch:
+                    Met(ask.IsDone ? ask.Variable : std::format("NOT {}", ask.Variable));
+                    break;
+                case MCEventAsk::Counter:
+                    Counter(ask);
+                    break;
+                case MCEventAsk::Timer:
+                    // The time it ends at, or less than none before it was started.
+                    Met(std::format("({0} >= 0.0) AND ({0} - gametime <= {1}.0)", ask.Variable, ask.Seconds));
+                    break;
+                case MCEventAsk::Alarm:
+                    Alarm(ask);
+                    break;
+                case MCEventAsk::UnitsLost:
+                    UnitsLost(ask);
+                    break;
+                case MCEventAsk::Gate:
+                {
+                    const int32_t part = ask.Parts.empty() ? 0 : ask.Parts.front();
+                    // One in ruins is neither.
+                    Met(part == 0
+                            ? "FALSE"
+                            : std::format("(isAlive({0})) AND ({1}isGateOpen({0}))", part, ask.IsDone ? "" : "NOT "));
+                    break;
+                }
                 case MCEventAsk::Not:
                 {
                     if (ask.Among.empty())
@@ -389,9 +490,18 @@ namespace
     public:
         MCActWriter(MCScriptText& text, const MCEventFacts& facts) : _text(text), _facts(facts) {}
 
-        /// <summary>Wins or loses the objective at <paramref name="place"/>, unless it is decided: that stays so.</summary>
-        void Decide(size_t place, bool isWon, int32_t level)
+        /// <summary>
+        /// Wins or loses the objective at <paramref name="place"/>, unless it is decided: that stays so.
+        /// <paramref name="spoken"/> and <paramref name="music"/> are what is said and played, 0 for the usual.
+        /// </summary>
+        void Decide(size_t place, bool isWon, int32_t level, int32_t spoken = 0, int32_t music = 0,
+                    bool isSilent = false)
         {
+            const auto says = [spoken](std::string_view usual)
+            { return std::format("playBetty({});", spoken > 0 ? std::to_string(spoken) : std::string(usual)); };
+            const auto plays = [music](std::string_view usual)
+            { return std::format("playDigitalMusic({});", music > 0 ? std::to_string(music) : std::string(usual)); };
+
             const MCScriptObjective& objective = _facts.Objectives[place];
             _text.Line(level, std::format("if (checkObjectiveStatus({}) == INCOMPLETE) then", place));
             _text.Line(level + 1, std::format("setObjectiveStatus({}, {});", place, isWon ? "SUCCESS" : "FAILED"));
@@ -400,6 +510,12 @@ namespace
             if (isWon && objective.IsPrimary)
             {
                 _text.Line(level + 1, std::format("{0} = {0} + 1;", VictoryOf(objective.Team)));
+            }
+
+            if (isSilent)
+            {
+                _text.Line(level, "endif;");
+                return;
             }
 
             if (_facts.IsMatch)
@@ -411,20 +527,19 @@ namespace
 
             if (isWon)
             {
-                _text.Line(inTeam, "playBetty(BETTY_OBJECTIVE_COMPLETE);");
+                _text.Line(inTeam, says("BETTY_OBJECTIVE_COMPLETE"));
                 // The last one's music is the victory's.
                 _text.Line(inTeam, std::format("if ({}) then", NotWonYet()));
-                _text.Line(inTeam + 1, "playDigitalMusic(OBJECTIVE_SUCCESS_MUSIC);");
+                _text.Line(inTeam + 1, plays("OBJECTIVE_SUCCESS_MUSIC"));
                 _text.Line(inTeam, "endif;");
             }
             else
             {
-                _text.Line(inTeam, objective.IsPrimary ? "playBetty(BETTY_CANNOT_COMP_OBJ);"
-                                                       : "playBetty(BETTY_SECONDARY_FAILED);");
+                _text.Line(inTeam, says(objective.IsPrimary ? "BETTY_CANNOT_COMP_OBJ" : "BETTY_SECONDARY_FAILED"));
 
-                if (!objective.IsPrimary)
+                if (!objective.IsPrimary || music > 0)
                 {
-                    _text.Line(inTeam, "playDigitalMusic(OBJECTIVE_FAIL_MUSIC);");
+                    _text.Line(inTeam, plays("OBJECTIVE_FAIL_MUSIC"));
                 }
             }
 
@@ -443,6 +558,12 @@ namespace
             _text.Line();
             _text.Line(1, "var");
             _text.Line(2, "real[3] Place;");
+
+            if (std::ranges::contains(event.Do, MCEventAct::Support, &MCScriptAct::Act))
+            {
+                _text.Line(2, "integer Kind;");
+            }
+
             _text.Line();
             _text.Line(1, "code");
             _text.Line(2, std::format("{} = gametime;", MCEventsScript::VariableOf(place, "At")));
@@ -460,8 +581,21 @@ namespace
             const std::string times = MCEventsScript::VariableOf(place, MCEventCount::Times);
             int32_t part = FirstPart;
             _text.Line(3, std::format("case {}:", part));
-            _text.Line(4, std::format("{0} = {0} + 1;", times));
-            _text.Line(4, std::format("{} = gametime;", MCEventsScript::VariableOf(place, "Began")));
+
+            // Of one that goes on, its start counts alone, and goes by whether it was so before.
+            if (event.Always)
+            {
+                _text.Line(4, std::format("if ({} == 0) then", stage));
+            }
+
+            const int32_t inStart = event.Always ? 5 : 4;
+            _text.Line(inStart, std::format("{0} = {0} + 1;", times));
+            _text.Line(inStart, std::format("{} = gametime;", MCEventsScript::VariableOf(place, "Began")));
+
+            if (event.Always)
+            {
+                _text.Line(4, "endif;");
+            }
 
             for (const MCScriptAct& act : event.Do)
             {
@@ -478,7 +612,7 @@ namespace
                 }
             }
 
-            _text.Line(4, std::format("{} = {};", stage, event.Again ? WaitsForUntrue : IsOver));
+            _text.Line(4, std::format("{} = {};", stage, event.Always ? part : event.Again ? WaitsForUntrue : IsOver));
             _text.Line(4, "endcase;");
             _text.Line(2, "endswitch;");
             _text.Line();
@@ -540,6 +674,61 @@ namespace
                                       at.X, at.Y, height, ScriptFlag(false), amount));
         }
 
+        /// <summary>
+        /// An artillery strike: the map's own, or the enemy's, which falls only on a place that one of their units sees.
+        /// </summary>
+        void Strike(const MCScriptAct& act)
+        {
+            constexpr int32_t NoTarget = -1;
+            const bool isEnemys = !_facts.IsMatch && act.Team == MCEventForce::Second;
+            // To one side or the other, as far.
+            const auto scattered = [&act](int32_t from)
+            {
+                return act.Number > 0 ? std::format("{}.0 + random({}) - {}", from, 2 * act.Number, act.Number)
+                                      : std::format("{}.0", from);
+            };
+
+            const int32_t kind = isEnemys ? (act.IsOn ? MCSideStrike::Large : MCSideStrike::Small)
+                                          : (act.IsOn ? MCMapStrike::Large : MCMapStrike::Small);
+            _text.Line(4, std::format("callStrikeEx({}, {}, {}, {}, 0.0, {}, {}.0);", kind,
+                                      isEnemys ? NoTarget : MCMapStrikeTarget, scattered(act.At.X), scattered(act.At.Y),
+                                      ScriptFlag(isEnemys), act.Seconds > 0 ? act.Seconds : StrikeWarning));
+        }
+
+        /// <summary>Has buildings and vehicles hold parts; one that was captured gives them to the player at once.</summary>
+        void Salvage(const MCScriptAct& act)
+        {
+            for (const int32_t number : act.Parts)
+            {
+                if (number == 0)
+                {
+                    continue;
+                }
+
+                const std::string part = MCPartInScript(number);
+
+                for (const MCScriptSalvage& salvage : act.Salvage)
+                {
+                    _text.Line(4, std::format("setSalvage({}, {}, {});", part, salvage.Part, salvage.Count));
+                }
+
+                _text.Line(4, std::format("if (isCaptured({}) == 1) then", part));
+                _text.Line(5, std::format("setSalvageStatus({}, TRUE);", part));
+                _text.Line(4, "endif;");
+            }
+        }
+
+        /// <summary>Whether <paramref name="act"/>'s buildings are contacts from now on, seen but not by sensors alone.</summary>
+        void Contact(const MCScriptAct& act, bool isContact)
+        {
+            Each(act, 4,
+                 [&act, isContact](int32_t part)
+                 {
+                     // How sensors take it: 1 finds it, 2 leaves it to be seen.
+                     return std::format("setPotentialContact({}, {});", part, !isContact ? 0 : act.OnSensors ? 1 : 2);
+                 });
+        }
+
         /// <summary>Whether <paramref name="act"/>'s buildings may be captured from now on.</summary>
         void Capture(const MCScriptAct& act)
         {
@@ -550,7 +739,8 @@ namespace
                     continue;
                 }
 
-                const std::string set = std::format("setCaptureable({}, {});", part, ScriptFlag(act.IsOn));
+                const std::string set =
+                    std::format("setCaptureable({}, {});", MCPartInScript(part), ScriptFlag(act.IsOn));
                 _text.Line(4, std::format("{} = {};", MCEventsScript::RefusedOf(part), act.IsOn ? 0 : 1));
 
                 if (!_facts.IsMatch)
@@ -585,7 +775,7 @@ namespace
             }
             else
             {
-                Decide(place, act.IsOn, 4);
+                Decide(place, act.IsOn, 4, act.Spoken, act.Music, act.IsSilent);
             }
 
             if (_facts.HasWaiting)
@@ -594,17 +784,61 @@ namespace
             }
         }
 
+        /// <summary>How many primary objectives <paramref name="team"/> has.</summary>
+        int64_t Primaries(int32_t team) const
+        {
+            return std::ranges::count_if(_facts.Objectives, [team](const MCScriptObjective& objective)
+                                         { return objective.IsPrimary && objective.Team == team; });
+        }
+
         /// <summary>That no team has all of its primary objectives, as the script asks it.</summary>
         std::string NotWonYet() const
         {
-            const auto primaries = [this](int32_t team)
-            {
-                return std::ranges::count_if(_facts.Objectives, [team](const MCScriptObjective& objective)
-                                             { return objective.IsPrimary && objective.Team == team; });
-            };
+            const std::string first = std::format("{} < {}", VictoryOf(0), Primaries(0));
+            return _facts.IsMatch ? std::format("({}) AND ({} < {})", first, VictoryOf(1), Primaries(1)) : first;
+        }
 
-            const std::string first = std::format("{} < {}", VictoryOf(0), primaries(0));
-            return _facts.IsMatch ? std::format("({}) AND ({} < {})", first, VictoryOf(1), primaries(1)) : first;
+        /// <summary>Gives the player strikes, as many as they can have.</summary>
+        void Support(const MCScriptAct& act)
+        {
+            // By chance, one of the three that 1998's crates have.
+            constexpr int32_t ByChance = static_cast<int32_t>(MCEventWords::Supports.size()) - 1;
+            _text.Line(4, act.Support == ByChance ? "Kind = random(STRIKE_TYPE_LIMIT);"
+                                                  : std::format("Kind = {};", act.Support));
+            _text.Line(4, "if (getStrikes(0, Kind) < MAX_STRIKES) then");
+            _text.Line(5, std::format("addStrikes(0, Kind, {});", act.Number));
+            _text.Line(4, "endif;");
+        }
+
+        /// <summary>Ends the mission, unless it is ending: what the player has won by then says how it ends.</summary>
+        void End(MCEventEnding ending)
+        {
+            _text.Line(4, "if (NOT ExitTimerSet) then");
+
+            if (ending != MCEventEnding::ByObjectives)
+            {
+                _text.Line(5, std::format("{} = {};", VictoryOf(0), ending == MCEventEnding::Won ? Primaries(0) : -1));
+            }
+
+            _text.Line(5, "setTimer(EXIT_TIMER, 2.0);");
+            _text.Line(5, "ExitTimerSet = TRUE;");
+            _text.Line(4, "endif;");
+        }
+
+        /// <summary>Puts the marker of an objective at a place, or where a unit is now.</summary>
+        void Marker(const MCScriptAct& act)
+        {
+            if (act.Beside == 0)
+            {
+                _text.Line(4, std::format("setObjectivePos({}, {}.0, {}.0, 0.0);", act.Number, act.At.X, act.At.Y));
+                return;
+            }
+
+            _text.Line(4, "Place[2] = -1.0;");
+            _text.Line(4, std::format("getObjectPosition({}, Place);", MCPartInScript(act.Beside)));
+            _text.Line(4, "if (Place[2] >= 0.0) then");
+            _text.Line(5, std::format("setObjectivePos({}, Place[0], Place[1], Place[2]);", act.Number));
+            _text.Line(4, "endif;");
         }
 
         void Do(const MCScriptAct& act)
@@ -618,8 +852,17 @@ namespace
                          [](int32_t part) { return std::format("setObjectActive({}, TRUE);", MCPartInScript(part)); });
                     break;
                 case MCEventAct::BringIn:
+                {
                     Each(act, 4, [](int32_t part) { return std::format("objectCreate({});", MCPartInScript(part)); });
+
+                    if (act.IsSilent)
+                    {
+                        Each(act, 4, [](int32_t part)
+                             { return std::format("setObjectActive({}, FALSE);", MCPartInScript(part)); });
+                    }
+
                     break;
+                }
                 case MCEventAct::Say:
                     ForTeam(act.Team,
                             [&](int32_t level)
@@ -641,10 +884,28 @@ namespace
                     if (act.IsOn)
                     {
                         _text.Line(4, "GeneralAlarm = TRUE;");
+                    }
+
+                    if (act.IsOn && act.IsSilent)
+                    {
+                        break;
+                    }
+
+                    if (act.IsOn)
+                    {
                         _text.Line(4, "PlayPASound = FALSE;");
                     }
 
-                    _text.Line(4, std::format("PlayGASound = {};", ScriptFlag(act.IsOn)));
+                    if (act.IsOn || !_facts.HasAlarmSound)
+                    {
+                        _text.Line(4, std::format("PlayGASound = {};", ScriptFlag(act.IsOn)));
+                    }
+
+                    if (_facts.HasAlarmSound)
+                    {
+                        _text.Line(4, std::format("{} = {};", AlarmSoundsName, act.IsOn ? ALARM_SOUNDS : ALARM_STOPS));
+                    }
+
                     break;
                 }
                 case MCEventAct::Destroy:
@@ -666,6 +927,12 @@ namespace
                     Each(act, 4,
                          [&act](int32_t part) { return std::format("objectChangeSides({}, {});", part, act.Side); });
 
+                    // As 1998's missions do: the other side sees it then, and aims at it.
+                    if (!_facts.IsMatch && act.Side != 0 && !act.IsSilent)
+                    {
+                        Contact(act, true);
+                    }
+
                     // One captured before is that side's now, as in a solo mission; a gift alone is no capture.
                     for (size_t i = 0; _facts.IsMatch && i < _facts.Held.size(); i++)
                     {
@@ -684,6 +951,18 @@ namespace
                     break;
                 case MCEventAct::Gate:
                 {
+                    if (act.Gate == MCGateState::AsItIs)
+                    {
+                        Each(act, 4,
+                             [](int32_t part)
+                             {
+                                 return std::format("if (isGateOpen({0})) then lockGateOpen({0}); else "
+                                                    "lockGateClosed({0}); endif;",
+                                                    part);
+                             });
+                        break;
+                    }
+
                     constexpr std::array<std::string_view, 3> Calls = {"lockGateOpen", "lockGateClosed",
                                                                        "releaseGateLock"};
                     Each(act, 4, [&act, &Calls](int32_t part)
@@ -719,10 +998,10 @@ namespace
                     break;
                 }
                 case MCEventAct::Marker:
-                    _text.Line(4, std::format("setObjectivePos({}, {}.0, {}.0, 0.0);", act.Number, act.At.X, act.At.Y));
+                    Marker(act);
                     break;
                 case MCEventAct::Strike:
-                    MapStrike(act.IsOn ? MCMapStrike::Large : MCMapStrike::Small, act.At, 0, StrikeWarning);
+                    Strike(act);
                     break;
                 case MCEventAct::Earthquake:
                     MapStrike(MCMapStrike::Earthquake, act.At, act.Within, act.Number);
@@ -738,6 +1017,52 @@ namespace
                     Each(act, 4, [](int32_t unit) { return std::format("{0} = {0} + 1;", MCTimesToldOf(unit)); });
                     break;
                 }
+                case MCEventAct::Switch:
+                    _text.Line(4, std::format("{} = {};", act.Variable, ScriptFlag(act.IsOn)));
+                    break;
+                case MCEventAct::Counter:
+                    _text.Line(4, act.Change == MCCounterChange::Add
+                                      ? std::format("{0} = {0} + ({1});", act.Variable, act.Number)
+                                  : act.Change == MCCounterChange::Set
+                                      ? std::format("{} = {};", act.Variable, act.Number)
+                                      : std::format("{} = random({});", act.Variable, act.Number + 1));
+                    break;
+                case MCEventAct::Timer:
+                    _text.Line(4, std::format("{} = gametime + {}.0;", act.Variable, act.Seconds));
+                    break;
+                case MCEventAct::Power:
+                    Each(act, 4, [&act](int32_t part)
+                         { return std::format("setObjectActive({}, {});", part, ScriptFlag(act.IsOn)); });
+                    break;
+                case MCEventAct::Contact:
+                    Contact(act, act.IsOn);
+                    break;
+                case MCEventAct::Animation:
+                    // One in ruins has a picture of its own.
+                    Each(act, 4,
+                         [&act](int32_t part)
+                         {
+                             return std::format("if (isAlive({0})) then setAnimation({0}, 0, {1}); endif;", part,
+                                                act.Variable.empty() ? std::to_string(act.Number) : act.Variable);
+                         });
+                    break;
+                case MCEventAct::Sound:
+                    _text.Line(4, std::format("playSoundEffect({});", act.Number));
+                    break;
+                case MCEventAct::Support:
+                    Support(act);
+                    break;
+                case MCEventAct::CloseBay:
+                    // Of the two lists that the enemy's units look for a bay in, it is in one.
+                    Each(act, 4,
+                         [](int32_t part) { return std::format("removeMechBay({0}); removeVehicleBay({0});", part); });
+                    break;
+                case MCEventAct::End:
+                    End(act.Ending);
+                    break;
+                case MCEventAct::Salvage:
+                    Salvage(act);
+                    break;
             }
         }
 
@@ -773,6 +1098,91 @@ namespace
                                    { return wanted(ask) || AnyAsks(ask.Among, wanted); });
     }
 
+    /// <summary>The check of an event that happens all the while its conditions are so, a solo mission's.</summary>
+    void WhileTrue(MCScriptText& text, const MCScriptEvent& event, size_t place)
+    {
+        const std::string stage = MCEventsScript::VariableOf(place, "Stage");
+        const bool isAsked = !event.OnlyIf.empty();
+        const auto over = [&](int32_t level)
+        {
+            text.Line(level, "else");
+            text.Line(level + 1, std::format("{} = 0;", stage));
+            text.Line(level, "endif;");
+        };
+
+        text.Line(3, std::format("if ({}) then", MCEventsScript::VariableOf(place, "Ready")));
+
+        if (isAsked)
+        {
+            text.Line(4, std::format("if ({}) then", MCEventsScript::VariableOf(place, "Allowed")));
+        }
+
+        text.Line(isAsked ? 5 : 4, std::format("Event{}({});", place + 1, FirstPart));
+
+        if (isAsked)
+        {
+            over(4);
+        }
+
+        over(3);
+        text.Line();
+    }
+
+    /// <summary>The variable of a switch, counter or timer that <paramref name="kind"/> is about; none of another kind.</summary>
+    template <typename T> std::optional<MCScriptVariable> KeptBy(T kind, const std::string& name)
+    {
+        // Those of the game's own ten that the units' scripts know too are in every mission's script.
+        if (kind == T::Switch && !MCIsScriptFlag(name))
+        {
+            return MCScriptVariable{.Type = "eternal boolean", .Name = name, .Start = "FALSE"};
+        }
+
+        if (kind == T::Counter)
+        {
+            return MCScriptVariable{.Type = "eternal integer", .Name = name, .Start = "0"};
+        }
+
+        if (kind == T::Timer)
+        {
+            return MCScriptVariable{.Type = "static real", .Name = name, .Start = "-1.0"};
+        }
+
+        return std::nullopt;
+    }
+
+    void AddKept(std::optional<MCScriptVariable> variable, std::vector<MCScriptVariable>& kept)
+    {
+        if (variable.has_value() && !std::ranges::contains(kept, variable->Name, &MCScriptVariable::Name))
+        {
+            kept.push_back(std::move(*variable));
+        }
+    }
+
+    void AddKept(const std::vector<MCScriptAsk>& asks, std::vector<MCScriptVariable>& kept)
+    {
+        for (const MCScriptAsk& ask : asks)
+        {
+            AddKept(KeptBy(ask.Ask, ask.Variable), kept);
+            AddKept(ask.Among, kept);
+        }
+    }
+
+    /// <summary>The variables of the switches, counters and timers of <paramref name="events"/>, each once.</summary>
+    std::vector<MCScriptVariable> KeptIn(const std::vector<MCScriptEvent>& events)
+    {
+        std::vector<MCScriptVariable> kept;
+
+        for (const MCScriptEvent& event : events)
+        {
+            AddKept(event.When, kept);
+            AddKept(event.OnlyIf, kept);
+            std::ranges::for_each(event.Do,
+                                  [&kept](const MCScriptAct& act) { AddKept(KeptBy(act.Act, act.Variable), kept); });
+        }
+
+        return kept;
+    }
+
     /// <summary>Whether a unit withdrew: it stays on the map, awake and unharmed, and its pilot alone is marked.</summary>
     constexpr std::string_view WithdrewFunction = R"(function Withdrew(integer Unit) : boolean;
 
@@ -800,6 +1210,24 @@ endfunction;
         objectStatusCount(Unit, Tally);
         return(Tally[OBJECT_STATUS_NORMAL] + Tally[OBJECT_STATUS_STARTING_UP] + Tally[OBJECT_STATUS_SHUTTING_DOWN] +
                Tally[OBJECT_STATUS_SHUTDOWN] + Tally[OBJECT_STATUS_INACTIVE]);
+
+endfunction;
+
+function UnitsAwake(integer Unit) : integer;
+
+    var
+        integer[9] Tally;
+
+    code
+        // Those yet to come in are no less to fight.
+        Tally[OBJECT_STATUS_NORMAL] = 0;
+        Tally[OBJECT_STATUS_STARTING_UP] = 0;
+        Tally[OBJECT_STATUS_SHUTTING_DOWN] = 0;
+        Tally[OBJECT_STATUS_SHUTDOWN] = 0;
+        Tally[OBJECT_STATUS_NONEXIST] = 0;
+        objectStatusCount(Unit, Tally);
+        return(Tally[OBJECT_STATUS_NORMAL] + Tally[OBJECT_STATUS_STARTING_UP] + Tally[OBJECT_STATUS_SHUTTING_DOWN] +
+               Tally[OBJECT_STATUS_SHUTDOWN] + Tally[OBJECT_STATUS_NONEXIST]);
 
 endfunction;
 
@@ -912,6 +1340,12 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
         variables.push_back({.Type = "static boolean", .Name = WonName(place), .Start = "FALSE"});
     }
 
+    if (HasAlarmSound())
+    {
+        variables.push_back(
+            {.Type = "static integer", .Name = std::string(AlarmSoundsName), .Start = std::to_string(ALARM_QUIET)});
+    }
+
     if (std::ranges::any_of(_events, [](const MCScriptEvent& event)
                             { return std::ranges::contains(event.Do, MCEventAct::Earthquake, &MCScriptAct::Act); }))
     {
@@ -921,6 +1355,11 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
     for (const int32_t part : PartsOf(_events, MCEventAct::Capture))
     {
         variables.push_back({.Type = "static integer", .Name = RefusedOf(part), .Start = "0"});
+    }
+
+    for (const MCScriptVariable& kept : KeptIn(_events))
+    {
+        variables.push_back(kept);
     }
 
     // The units' own script reads these too.
@@ -966,8 +1405,11 @@ std::vector<std::string> MCEventsScript::Messages() const
 std::string MCEventsScript::Functions() const
 {
     MCScriptText text;
-    const MCEventFacts facts{
-        .Objectives = _objectives, .Held = _held, .IsMatch = _isMatch, .HasWaiting = !_waiting.empty()};
+    const MCEventFacts facts{.Objectives = _objectives,
+                             .Held = _held,
+                             .IsMatch = _isMatch,
+                             .HasWaiting = !_waiting.empty(),
+                             .HasAlarmSound = HasAlarmSound()};
 
     const auto anyAsks = [this](const auto& wanted)
     {
@@ -977,8 +1419,14 @@ std::string MCEventsScript::Functions() const
 
     const bool isAskedOfLeft = anyAsks([](const MCScriptAsk& ask) { return ask.Ask == MCEventAsk::UnitsLeft; });
 
-    if (isAskedOfLeft ||
-        anyAsks([](const MCScriptAsk& ask) { return ask.Ask == MCEventAsk::Near || ask.Ask == MCEventAsk::Fighting; }))
+    const auto asksOfPilots = [](const MCScriptAsk& ask)
+    {
+        return ask.Ask == MCEventAsk::Near || ask.Ask == MCEventAsk::Fighting ||
+               (ask.Ask == MCEventAsk::UnitsLost && ask.Who.Force.empty() &&
+                (ask.Loss == MCUnitLoss::Withdrawn || ask.Loss == MCUnitLoss::DestroyedOrWithdrawn));
+    };
+
+    if (isAskedOfLeft || anyAsks(asksOfPilots))
     {
         text.Line(0, WithdrewFunction);
     }
@@ -1068,6 +1516,12 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
         const std::string at = VariableOf(i, "At");
         text.Line(3, std::format("// {}", MCInScriptComment(event.Name)));
 
+        if (event.Always)
+        {
+            WhileTrue(text, event, i);
+            continue;
+        }
+
         if (CanWaitAgain(event))
         {
             text.Line(3, std::format("if ({} == {}) then", stage, WaitsForUntrue));
@@ -1137,6 +1591,34 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
         }
 
         text.Line();
+    }
+
+    return std::move(text).Text();
+}
+
+bool MCEventsScript::HasAlarmSound() const
+{
+    const auto sounds = [](const MCScriptAct& act)
+    { return act.Act == MCEventAct::Alarm && act.IsOn && !act.IsSilent; };
+    return !_isMatch && std::ranges::any_of(_events, [&sounds](const MCScriptEvent& event)
+                                            { return std::ranges::any_of(event.Do, sounds); });
+}
+
+std::string MCEventsScript::AfterPerimeter() const
+{
+    MCScriptText text;
+
+    if (HasAlarmSound())
+    {
+        text.Line(3, std::format("if ({} == {}) then", AlarmSoundsName, ALARM_SOUNDS));
+        text.Line(4, "PlayGASound = TRUE;");
+        text.Line(3, "endif;");
+        text.Line(3, std::format("if ({} == {}) then", AlarmSoundsName, ALARM_STOPS));
+        text.Line(4, std::format("{} = {};", AlarmSoundsName, ALARM_QUIET));
+        text.Line(4, "if (NOT PerimeterBreach) then");
+        text.Line(5, "PlayGASound = FALSE;");
+        text.Line(4, "endif;");
+        text.Line(3, "endif;");
     }
 
     return std::move(text).Text();

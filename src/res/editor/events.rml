@@ -13,6 +13,7 @@
         .under .push { flex: 1 1 0; min-width: 40dp; padding: 4dp 0; margin-left: 6dp; }
         .under .start { margin-left: 0; }
         #events { height: 330dp; }
+        #events .line > div { padding-right: 0; margin-right: 10dp; }
         .part { display: flex; flex-direction: row; margin-top: 12dp; }
         .part > .side { flex: 0 0 82dp; }
         .part > .table { flex: 1 1 0; }
@@ -22,7 +23,7 @@
         .name > .side > div { height: 18dp; }
         #name { flex: 0 1 260dp; min-width: 150dp; }
         #name input.text { width: 100%; }
-        #again { flex: 1 0 auto; margin-left: 14dp; }
+        #times { flex: 1 0 auto; width: 190dp; margin-left: 14dp; }
         #when { height: 82dp; }
         #only-if { height: 58dp; }
         #do { height: 148dp; }
@@ -52,7 +53,7 @@
                         <div class="part name">
                             <div class="side"><div>Name</div></div>
                             <div id="name"></div>
-                            <div id="again"></div>
+                            <div id="times"></div>
                         </div>
                         <div class="part">
                             <div class="side"><div>When</div><button id="when-add" class="push" act="line-add" value="0">Add...</button></div>

@@ -4,22 +4,33 @@
 #include "EditorMap.h"
 #include "EventFindings.h"
 #include "MissionFile.h"
+#include "MissionStock.h"
+#include "MissionScriptText.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "TileLibrary.h"
 #include "UnitBrain.h"
 #include "WaysOut.h"
 
+#include "mission/MCKeptNames.h"
 #include "mission/MCMissionEventFields.h"
+#include "mission/MCUnitEquipment.h"
 #include "platform/MCWindows1252.h"
 
 #include <algorithm>
 #include <format>
 #include <iterator>
 #include <memory>
+#include <set>
+#include <string>
+#include <utility>
 
 namespace
 {
+    /// <summary>How many of the map's units, which a script counts places in, are a meter.</summary>
+    constexpr int32_t UNITS_PER_METER = 5;
+
     // An event's sides as the scripts number them: 1 the Inner Sphere's (team 1, and the player and their allies), -1 the
     // Clans' (team 2, the enemy), 3 a match's third side, 0 no one's.
     constexpr int32_t FIRST_SIDE = 1;
@@ -48,18 +59,25 @@ namespace
         return MCWindows1252::BytesOf(what).value_or(what) + ".";
     }
 
+    /// <summary>The number of a train's engine, by which the game knows the train too.</summary>
+    int32_t engineOf(int32_t train)
+    {
+        return MCTrainPartId(train - 1, 0);
+    }
+
     /// <summary>Makes a mission's events the script's: its names and cells become the numbers they have in the game.</summary>
     class EventNumbers
     {
     public:
-        EventNumbers(EditorMap& map, const MCMissionSource& mission)
-            : _map(map), _mission(mission), _isMatch(mission.Kind == MCMissionKind::Match)
+        /// <summary>The numbers for a script that has <paramref name="taken"/> as names already.</summary>
+        EventNumbers(EditorMap& map, const MCMissionSource& mission, const std::vector<std::string>& taken = {})
+            : _map(map), _mission(mission), _isMatch(mission.Kind == MCMissionKind::Match), _kept(mission.Events, taken)
         {
         }
 
         MCScriptEvent event(const MCMissionEvent& source)
         {
-            MCScriptEvent event{.Name = lettersOf(source.Name), .Again = source.Again};
+            MCScriptEvent event{.Name = lettersOf(source.Name), .Again = source.Again, .Always = source.Always};
             const auto ask = [this](const MCEventCondition& one) { return condition(one); };
             std::ranges::transform(source.When, std::back_inserter(event.When), ask);
             std::ranges::transform(source.OnlyIf, std::back_inserter(event.OnlyIf), ask);
@@ -115,7 +133,7 @@ namespace
                 {
                     if (act.Act == MCEventAct::Capture)
                     {
-                        std::ranges::copy(partsOf(act.Things), std::back_inserter(parts));
+                        std::ranges::copy(prizesOf(act.Things), std::back_inserter(parts));
                     }
                 }
             }
@@ -135,7 +153,7 @@ namespace
                 {
                     if (act.Act == MCEventAct::Capture && act.IsFirst)
                     {
-                        std::ranges::copy(partsOf(act.Things), std::back_inserter(parts));
+                        std::ranges::copy(prizesOf(act.Things), std::back_inserter(parts));
                     }
                 }
             }
@@ -249,6 +267,38 @@ namespace
             return parts;
         }
 
+        /// <summary>The part numbers of what may be captured or holds parts: buildings, and vehicles by their names.</summary>
+        std::vector<int32_t> prizesOf(const std::vector<MCEventThing>& things) const
+        {
+            std::vector<int32_t> parts;
+            std::ranges::transform(things, std::back_inserter(parts),
+                                   [this](const MCEventThing& thing)
+                                   {
+                                       const int32_t unit = unitAt({thing});
+                                       return unit != 0 ? unit : partOf(thing);
+                                   });
+            return parts;
+        }
+
+        /// <summary>The game's numbers of the parts that a building or a vehicle holds.</summary>
+        static std::vector<MCScriptSalvage> salvageOf(const std::vector<MCNamedCount>& parts)
+        {
+            std::vector<MCScriptSalvage> salvage;
+            MissionStock stock;
+
+            for (const MCNamedCount& part : parts)
+            {
+                // (The text's checks take only a part there is.)
+                if (const std::expected<uint8_t, std::string> id = MCPartNamed(stock.parts(), part.Name);
+                    id.has_value())
+                {
+                    salvage.push_back({.Part = *id, .Count = part.Count});
+                }
+            }
+
+            return salvage;
+        }
+
         /// <summary>
         /// Adds what the control buildings among <paramref name="things"/> control to <paramref name="parts"/>, theirs: a
         /// linked building has the side of its control (ControlLink::givesSide).
@@ -302,6 +352,24 @@ namespace
             return place;
         }
 
+        /// <summary>
+        /// The part number of the unit whose place <paramref name="things"/> is, where it stands then; 0 for another place.
+        /// </summary>
+        int32_t unitAt(const std::vector<MCEventThing>& things) const
+        {
+            return things.empty() || things.front().Cell.has_value() ||
+                           _mission.FindBuilding(things.front().Name).has_value()
+                       ? 0
+                       : unitNumbered(things.front().Name);
+        }
+
+        /// <summary>The part number of the unit <paramref name="name"/>; 0 for one that isn't there.</summary>
+        int32_t unitNumbered(const std::string& name) const
+        {
+            const std::vector<int32_t> parts = unitsNamed({name});
+            return parts.empty() ? 0 : parts.front();
+        }
+
         /// <summary>The part numbers of the units <paramref name="wanted"/> says yes to; 0 for one in no force group.</summary>
         template <typename Wanted> std::vector<int32_t> unitParts(Wanted&& wanted) const
         {
@@ -353,6 +421,11 @@ namespace
                     std::ranges::copy(partsOf(ask.Things), std::back_inserter(parts));
                 }
 
+                if (ask.Ask == MCEventAsk::UnitsLost && ask.Loss == MCUnitLoss::Captured)
+                {
+                    std::ranges::copy(unitsNamed(ask.Units), std::back_inserter(parts));
+                }
+
                 addAwaited(ask.Among, parts);
             }
         }
@@ -395,6 +468,9 @@ namespace
                             .Side = capturerOf(source.Force),
                             .Within = source.Within,
                             .Number = source.Number,
+                            .Compare = source.Compare,
+                            .Loss = source.Loss,
+                            .IsAwake = source.IsAwake,
                             .IsDone = source.IsDone};
             std::ranges::transform(source.Among, std::back_inserter(ask.Among),
                                    [this](const MCEventCondition& one) { return condition(one); });
@@ -404,12 +480,34 @@ namespace
                 case MCEventAsk::Near:
                 {
                     ask.At = placeOf(source.Things);
-                    ask.Who = unitsOf(source);
+                    ask.Beside = unitAt(source.Things);
+                    ask.IsTrain = source.Train > 0;
+                    ask.Who = ask.IsTrain ? MCScriptUnits{.Parts = {engineOf(source.Train)}} : unitsOf(source);
+                    break;
+                }
+                case MCEventAsk::Destroyed:
+                {
+                    if (source.Train > 0)
+                    {
+                        std::ranges::transform(source.Cars, std::back_inserter(ask.Parts), [&source](int32_t car)
+                                               { return MCTrainPartId(source.Train - 1, car - 1); });
+                    }
+
                     break;
                 }
                 case MCEventAsk::UnitsLeft:
+                case MCEventAsk::UnitsLost:
                 case MCEventAsk::Fighting:
                     ask.Who = unitsOf(source);
+                    break;
+                case MCEventAsk::Switch:
+                    ask.Variable = _kept.Of(MCEventAct::Switch, source.Event);
+                    break;
+                case MCEventAsk::Counter:
+                    ask.Variable = _kept.Of(MCEventAct::Counter, source.Event);
+                    break;
+                case MCEventAsk::Timer:
+                    ask.Variable = _kept.Of(MCEventAct::Timer, source.Event);
                     break;
                 case MCEventAsk::Objective:
                     ask.Number = objectiveOf(source.Number, source.Team);
@@ -432,7 +530,14 @@ namespace
                             .Text = lettersOf(source.Line),
                             .Team = source.Team.value_or(MCEveryTeam),
                             .Number = source.Number,
+                            .Spoken = source.Spoken,
+                            .Music = source.Music,
+                            .Change = source.Change,
+                            .Ending = source.Ending,
+                            .Support = source.Support,
                             .IsOn = source.IsFirst,
+                            .IsSilent = source.IsSilent,
+                            .OnSensors = source.OnSensors,
                             .Side = scriptSideOf(source.Side),
                             .Gate = source.Gate,
                             .Within = source.Within};
@@ -452,20 +557,45 @@ namespace
                 case MCEventAct::Marker:
                 {
                     act.At = source.At.has_value() ? placeAt(*source.At) : MCScriptPlace{};
+                    act.Beside = source.Train > 0       ? engineOf(source.Train)
+                                 : source.Named.empty() ? 0
+                                                        : unitNumbered(source.Named);
                     act.Number = objectiveOf(source.Number, source.Team.value_or(0));
                     break;
                 }
                 case MCEventAct::Objective:
                     act.Number = objectiveOf(source.Number, source.Team.value_or(0));
                     break;
-                case MCEventAct::Reveal:
                 case MCEventAct::Strike:
+                {
+                    act.At = placeOf(source.Things);
+                    act.Number = source.Number * UNITS_PER_METER;
+                    break;
+                }
+                case MCEventAct::Reveal:
                 case MCEventAct::Earthquake:
                     act.At = placeOf(source.Things);
                     break;
+                case MCEventAct::Capture:
+                    act.Parts = prizesOf(source.Things);
+                    break;
+                case MCEventAct::Salvage:
+                {
+                    act.Parts = prizesOf(source.Things);
+                    act.Salvage = salvageOf(source.Parts);
+                    break;
+                }
                 case MCEventAct::TrainSpeed:
                     // Any car's number is its train's to the game, and the first is one that every train has.
-                    act.Parts = {MCTrainPartId(source.Train - 1, 0)};
+                    act.Parts = {engineOf(source.Train)};
+                    break;
+                case MCEventAct::Switch:
+                case MCEventAct::Counter:
+                case MCEventAct::Timer:
+                    act.Variable = _kept.Of(source.Act, source.Named);
+                    break;
+                case MCEventAct::Animation:
+                    act.Variable = source.Named.empty() ? "" : _kept.Of(MCEventAct::Counter, source.Named);
                     break;
                 case MCEventAct::Orders:
                 {
@@ -499,6 +629,7 @@ namespace
         EditorMap& _map;
         const MCMissionSource& _mission;
         bool _isMatch = false;
+        MCKeptNames _kept;
         /// <summary>How many lists of orders the events so far give.</summary>
         int32_t _given = 0;
     };
@@ -534,6 +665,7 @@ namespace
             Thing,
             Nothing,
             Gate,
+            Bay,
             Capturable,
         };
 
@@ -570,6 +702,10 @@ namespace
                 else if (needs == Needs::Gate)
                 {
                     gate(at, things[i].Name);
+                }
+                else if (needs == Needs::Bay)
+                {
+                    bay(at, things[i].Name);
                 }
                 else if (needs == Needs::Capturable)
                 {
@@ -632,6 +768,16 @@ namespace
                        : nullptr;
         }
 
+        void bay(std::string_view path, const std::string& name)
+        {
+            const EditorObject* object = standingAs(name);
+
+            if (object != nullptr && !objectLibrary->isBay(object->id))
+            {
+                note(path, std::format("{} is a \"{}\", not a repair bay", name, objectTypeName(object->id)));
+            }
+        }
+
         void gate(std::string_view path, const std::string& name)
         {
             const EditorObject* object = standingAs(name);
@@ -661,6 +807,15 @@ namespace
             {
                 note(path, std::format("{}: a \"{}\" can't be captured", name, objectTypeName(object->id)));
             }
+
+            const auto unit = std::ranges::find_if(_map.movers, [&name](const EditorObject* mover)
+                                                   { return static_cast<const MoverObject&>(*mover).name == name; });
+
+            if (object == nullptr && unit != _map.movers.end() &&
+                (objectIdClass((*unit)->id) != OBJECT_CLASS_VEHICLE || objectLibrary->isInfantry((*unit)->id)))
+            {
+                note(path, std::format("{}: only a vehicle can be captured, of the units", name));
+            }
         }
 
         void conditions(std::string_view path, std::string_view key, const std::vector<MCEventCondition>& asks)
@@ -673,6 +828,7 @@ namespace
                 things(at, word, ask.Things,
                        ask.Ask == MCEventAsk::Near       ? Needs::Nothing
                        : ask.Ask == MCEventAsk::Captured ? Needs::Capturable
+                       : ask.Ask == MCEventAsk::Gate     ? Needs::Gate
                                                          : Needs::Thing);
 
                 if (ask.Ask == MCEventAsk::Destroyed)
@@ -688,10 +844,11 @@ namespace
         {
             const bool isPlace = act.Act == MCEventAct::Reveal || MCIsDisaster(act.Act);
             things(path, MCEventWords::Acts[static_cast<size_t>(act.Act)], act.Things,
-                   isPlace                          ? Needs::Nothing
-                   : act.Act == MCEventAct::Gate    ? Needs::Gate
-                   : act.Act == MCEventAct::Capture ? Needs::Capturable
-                                                    : Needs::Thing);
+                   isPlace                                                            ? Needs::Nothing
+                   : act.Act == MCEventAct::Gate                                      ? Needs::Gate
+                   : act.Act == MCEventAct::CloseBay                                  ? Needs::Bay
+                   : act.Act == MCEventAct::Capture || act.Act == MCEventAct::Salvage ? Needs::Capturable
+                                                                                      : Needs::Thing);
 
             if (act.At.has_value())
             {
@@ -777,10 +934,10 @@ std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionRea
     return mistakes;
 }
 
-std::optional<MCEventsScript> eventsScriptOf(EditorMap& map)
+std::optional<MCEventsScript> eventsScriptOf(EditorMap& map, const std::vector<std::string>& taken)
 {
     const MCMissionSource mission = missionOf(map);
-    EventNumbers numbers(map, mission);
+    EventNumbers numbers(map, mission, taken);
     const bool isMatch = mission.Kind == MCMissionKind::Match;
     std::vector<int32_t> awaited = numbers.awaitedByOrders();
 
@@ -828,6 +985,54 @@ std::vector<int32_t> partsToCapture(EditorMap& map)
 {
     const MCMissionSource mission = missionOf(map);
     return EventNumbers(map, mission).toCapture();
+}
+
+std::set<std::string> namesUnitsKnow(const EditorMap& map)
+{
+    std::set<std::string> names;
+
+    for (const auto* const list : {&map.objects, &map.movers})
+    {
+        for (const EditorObject* const object : *list)
+        {
+            if (MCIsNameForScripts(object->name))
+            {
+                names.insert(lowerOf(object->name));
+            }
+        }
+    }
+
+    // The scripts are read only for a map that has any.
+    if (!names.empty())
+    {
+        const std::set<std::string> used = namesUnitScriptsUse(map);
+        std::erase_if(names, [&used](const std::string& name) { return !used.contains(name); });
+    }
+
+    return names;
+}
+
+std::vector<std::pair<std::string, int32_t>> namesForUnits(EditorMap& map, const std::set<std::string>& known)
+{
+    std::vector<std::pair<std::string, int32_t>> named;
+
+    for (const EditorObject* const object : map.objects)
+    {
+        if (known.contains(lowerOf(object->name)))
+        {
+            named.emplace_back(object->name, map.objectPartId(*object));
+        }
+    }
+
+    for (const EditorObject* const mover : map.movers)
+    {
+        if (known.contains(lowerOf(mover->name)))
+        {
+            named.emplace_back(mover->name, map.unitPartId(static_cast<const MoverObject&>(*mover), mover->side));
+        }
+    }
+
+    return named;
 }
 
 std::vector<int32_t> partsAllowedLater(EditorMap& map)

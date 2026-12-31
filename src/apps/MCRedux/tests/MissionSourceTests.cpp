@@ -162,7 +162,20 @@ namespace
                     event.Do.push_back(Action());
                 }
 
+                // Waits and what is heard have no place in one that happens all the while.
+                event.Always = !_match && !event.Again && Pick(4) == 0 &&
+                               std::ranges::none_of(event.Do, [](const MCEventAction& act) { return IsOnce(act.Act); });
                 events.push_back(event);
+            }
+
+            // What the conditions ask for is there.
+            if (!_match)
+            {
+                events.push_back({.Name = "keeps",
+                                  .When = {{.Ask = MCEventAsk::Time, .Seconds = 1}},
+                                  .Do = {{.Act = MCEventAct::Switch, .Named = Lever},
+                                         {.Act = MCEventAct::Counter, .Named = Tally, .Number = 1},
+                                         {.Act = MCEventAct::Timer, .Seconds = 1, .Named = Fuse}}});
             }
 
             return events;
@@ -176,6 +189,17 @@ namespace
         };
 
         static constexpr int32_t Deepest = 3;
+        static constexpr const char* Lever = "lever";
+        static constexpr const char* Tally = "Tally 2";
+        static constexpr const char* Fuse = "fuse";
+
+        static bool IsOnce(MCEventAct act)
+        {
+            constexpr std::array Once = {MCEventAct::Wait,    MCEventAct::Say,    MCEventAct::Voice,
+                                         MCEventAct::Orders,  MCEventAct::Strike, MCEventAct::Earthquake,
+                                         MCEventAct::Support, MCEventAct::Salvage};
+            return std::ranges::contains(Once, act);
+        }
 
         int32_t Pick(size_t most) { return static_cast<int32_t>(_random() % most); }
 
@@ -200,6 +224,12 @@ namespace
         MCEventCondition Condition(int32_t deep, IsWhen isWhen)
         {
             MCEventCondition ask{.Ask = static_cast<MCEventAsk>(Pick(MCEventWords::Asks.size()))};
+
+            if (_match && MCIsForSolo(ask.Ask))
+            {
+                return {.Ask = MCEventAsk::Time, .Seconds = 1};
+            }
+
             const auto force = [&]
             {
                 if (Pick(2) == 0)
@@ -247,6 +277,7 @@ namespace
                 case MCEventAsk::UnitsLeft:
                 {
                     ask.Number = Pick(4);
+                    ask.IsAwake = !_match && Pick(2) == 0;
                     force();
                     break;
                 }
@@ -284,7 +315,46 @@ namespace
                     ask.Number = 1 + Pick(99);
                     break;
                 }
+                case MCEventAsk::Switch:
+                {
+                    ask.Event = Lever;
+                    ask.IsDone = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAsk::Counter:
+                {
+                    ask.Event = Tally;
+                    ask.Number = Pick(9) - 4;
+                    ask.Compare = static_cast<MCEventCompare>(Pick(MCEventWords::Compares.size()));
+                    break;
+                }
+                case MCEventAsk::Timer:
+                {
+                    ask.Event = Fuse;
+                    ask.Seconds = Pick(90);
+                    break;
+                }
+                case MCEventAsk::Alarm:
+                {
+                    ask.IsDone = Pick(2) == 0;
+                    ask.Seconds = ask.IsDone ? Pick(90) : 0;
+                    break;
+                }
+                case MCEventAsk::UnitsLost:
+                {
+                    force();
+                    ask.Loss = static_cast<MCUnitLoss>(Pick(MCEventWords::Losses.size()));
+                    ask.Number = 1 - (ask.Force.has_value() ? 0 : Pick(2));
+                    break;
+                }
+                case MCEventAsk::Gate:
+                {
+                    ask.Things = {House()};
+                    ask.IsDone = Pick(2) == 0;
+                    break;
+                }
                 case MCEventAsk::AnyOf:
+                case MCEventAsk::AllOf:
                 case MCEventAsk::Not:
                 {
                     if (deep == 0)
@@ -307,6 +377,13 @@ namespace
         MCEventAction Action()
         {
             MCEventAction act{.Act = static_cast<MCEventAct>(Pick(MCEventWords::Acts.size()))};
+
+            if (_match && MCIsForSolo(act.Act))
+            {
+                return {.Act = MCEventAct::Alarm};
+            }
+
+            const auto isSolos = [&] { return !_match && Pick(2) == 0; };
             const auto team = [&] { act.Team = _match ? std::optional(Pick(2)) : std::nullopt; };
 
             switch (act.Act)
@@ -318,8 +395,11 @@ namespace
                     act.Units = {"sleeper"};
                     break;
                 case MCEventAct::BringIn:
+                {
                     act.Units = {"reserve"};
+                    act.IsSilent = isSolos();
                     break;
+                }
                 case MCEventAct::Say:
                 {
                     act.Line = std::format("Line {}: \"go\" \\", Pick(9));
@@ -333,8 +413,11 @@ namespace
                     break;
                 }
                 case MCEventAct::Alarm:
+                {
                     act.IsFirst = Pick(2) == 0;
+                    act.IsSilent = act.IsFirst && isSolos();
                     break;
+                }
                 case MCEventAct::Destroy:
                     act.Things = Things();
                     break;
@@ -348,6 +431,7 @@ namespace
                 {
                     act.Things = {House()};
                     act.Side = Pick(_match ? 4 : 3);
+                    act.IsSilent = isSolos();
                     break;
                 }
                 case MCEventAct::Capture:
@@ -367,6 +451,14 @@ namespace
                     act.Number = 1;
                     act.Team = _match ? std::optional(0) : std::nullopt;
                     act.IsFirst = Pick(2) == 0;
+                    act.IsSilent = isSolos();
+
+                    if (!act.IsSilent && isSolos())
+                    {
+                        act.Spoken = Pick(MCEventLimit::Spoken + 1);
+                        act.Music = Pick(MCEventLimit::Music + 1);
+                    }
+
                     break;
                 }
                 case MCEventAct::Reveal:
@@ -374,19 +466,46 @@ namespace
                     act.Things = {HouseOrCell()};
                     act.Within = 1 + Pick(900);
                     team();
+
+                    if (isSolos())
+                    {
+                        act.Team = MCEventForce::Second;
+                    }
+
                     break;
                 }
                 case MCEventAct::Marker:
                 {
                     act.Number = 1;
                     act.Team = _match ? std::optional(0) : std::nullopt;
-                    act.At = Cell();
+
+                    if (const int32_t to = _match ? 0 : Pick(3); to == 0 || (to == 1 && _trains == 0))
+                    {
+                        act.At = Cell();
+                    }
+                    else if (to == 1)
+                    {
+                        act.Train = 1 + Pick(_trains);
+                    }
+                    else
+                    {
+                        act.Named = "unit 0";
+                    }
+
                     break;
                 }
                 case MCEventAct::Strike:
                 {
                     act.Things = {HouseOrCell()};
                     act.IsFirst = Pick(2) == 0;
+
+                    if (isSolos())
+                    {
+                        act.Team = Pick(2) == 0 ? std::optional(MCEventForce::Second) : std::nullopt;
+                        act.Seconds = Pick(MCEventLimit::StrikeDelay + 1);
+                        act.Number = Pick(MCEventLimit::Within + 1);
+                    }
+
                     break;
                 }
                 case MCEventAct::Earthquake:
@@ -405,6 +524,66 @@ namespace
 
                     act.Train = 1 + Pick(_trains);
                     act.Number = Pick(MCEventLimit::TrainSpeed + 1);
+                    break;
+                }
+                case MCEventAct::Switch:
+                {
+                    act.Named = Lever;
+                    act.IsFirst = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::Counter:
+                {
+                    act.Named = Tally;
+                    act.Change = static_cast<MCCounterChange>(Pick(MCEventWords::Changes.size()));
+                    act.Number = act.Change == MCCounterChange::ByChance ? 1 + Pick(9) : 5 - Pick(4);
+                    break;
+                }
+                case MCEventAct::Timer:
+                {
+                    act.Named = Fuse;
+                    act.Seconds = 1 + Pick(600);
+                    break;
+                }
+                case MCEventAct::Power:
+                {
+                    act.Things = Things();
+                    act.IsFirst = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::Animation:
+                {
+                    act.Things = {House()};
+                    act.Named = Pick(2) == 0 ? Tally : "";
+                    act.Number = act.Named.empty() ? Pick(MCEventLimit::Animation + 2) - 1 : 0;
+                    break;
+                }
+                case MCEventAct::Sound:
+                    act.Number = Pick(MCEventLimit::Sound + 1);
+                    break;
+                case MCEventAct::Support:
+                {
+                    act.Support = Pick(MCEventWords::Supports.size());
+                    act.Number = 1 + Pick(MCEventLimit::Strikes);
+                    break;
+                }
+                case MCEventAct::Contact:
+                {
+                    act.Things = Things();
+                    act.IsFirst = Pick(2) == 0;
+                    act.OnSensors = act.IsFirst && Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::CloseBay:
+                    act.Things = {House()};
+                    break;
+                case MCEventAct::End:
+                    act.Ending = static_cast<MCEventEnding>(Pick(MCEventWords::Ends.size()));
+                    break;
+                case MCEventAct::Salvage:
+                {
+                    act.Things = {House()};
+                    act.Parts = {{.Name = "Laser", .Count = 1 + Pick(MCEventLimit::Salvage)}};
                     break;
                 }
                 case MCEventAct::Orders:
@@ -1643,7 +1822,7 @@ TEST_CASE("a mission's event sets the speed of a train")
     REQUIRE(reading.Mistakes.empty());
     REQUIRE_EQ(reading.Mission.Events.size(), 1U);
     CHECK((reading.Mission.Events[0].Do ==
-           std::vector<MCEventAction>{{.Act = MCEventAct::TrainSpeed, .Number = 8},
+           std::vector<MCEventAction>{{.Act = MCEventAct::TrainSpeed, .Number = 8, .Train = 1},
                                       {.Act = MCEventAct::TrainSpeed, .Number = 0, .Train = 2}}));
     CHECK_EQ(MCMissionText(reading.Mission, Text), Text);
     CHECK(MCEventWarnings(reading.Mission).empty());
@@ -1662,6 +1841,54 @@ TEST_CASE("a mission's event sets the speed of a train")
         R"("events": { "leaves": { "when": { "time": "0:10" }, "do": { "train speed": 8 } } },)";
     CHECK(MistakesWith(Title, std::string(Title).append(Leaves))
               .contains("\"train speed\" is for a solo mission: a match has no trains"));
+}
+
+/// <summary>What the events of a solo mission's alone say that can't be, and what a match has none of.</summary>
+TEST_CASE("a solo mission's events with switches, lost units and salvage say what is the matter")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "units": {
+    "scout": { "type": "Bulldog", "at": [40, 40], "side": "enemy" }
+  },
+  "events": {
+    "falls": {
+      "when": [
+        { "switch": "ready", "is": "on" },
+        { "units lost": "enemy", "how": "withdrawn", "at least": 1 }
+      ],
+      "do": { "end mission": "won" }
+    },
+    "starts": { "when": { "time": "0:01" }, "always": true, "do": { "switch": "ready", "is": "on" } }
+  }
+}
+)";
+    const auto mistakesWith = [Text](std::string_view from, std::string_view to)
+    {
+        std::string changed(Text);
+        REQUIRE(changed.contains(from));
+        changed.replace(changed.find(from), from.size(), to);
+        std::string said;
+
+        for (const MCTextMistake& mistake : MCReadMission(changed).Mistakes)
+        {
+            said += (said.empty() ? "" : "\n") + mistake.What;
+        }
+
+        return said;
+    };
+
+    CHECK_EQ(mistakesWith("\"won\"", "\"won\""), "");
+    CHECK_EQ(mistakesWith(", \"at least\": 1", ""), "?");
+    CHECK_EQ(mistakesWith("\"withdrawn\"", "\"asleep\""), "?");
+    CHECK_EQ(mistakesWith("\"do\": { \"switch\"", "\"again\": true, \"do\": { \"switch\""), "?");
+    CHECK_EQ(mistakesWith("{ \"switch\": \"ready\", \"is\": \"on\" } }", "{ \"voice\": \"objective complete\" } }"),
+             "?");
+    CHECK_EQ(mistakesWith("{ \"end mission\": \"won\" }", "{ \"salvage\": \"scout\" }"), "?");
+    CHECK_EQ(mistakesWith("{ \"end mission\": \"won\" }", "{ \"salvage\": \"scout\", \"parts\": { \"Laser\": 1 } }"),
+             "");
+    CHECK_EQ(mistakesWith("\"solo\"", "\"match\""), "?");
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

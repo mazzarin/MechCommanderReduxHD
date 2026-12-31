@@ -43,11 +43,6 @@ namespace
     }
 
     /// <summary>Whether a name of a script has <paramref name="letter"/> in it.</summary>
-    bool isNameLetter(char letter)
-    {
-        return isDigit(letter) || letter == '_' || (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
-    }
-
     constexpr std::string_view LINE_COMMENT = "//";
 
     /// <summary><paramref name="line"/> up to its comment; two strokes in quotes are none.</summary>
@@ -329,6 +324,11 @@ bool FitText::isTrue(std::string_view block, std::string_view key) const
 {
     const std::string value = find(block, key).value_or(std::string());
     return value.starts_with('T') || value.starts_with('t') || whole(block, key) != 0;
+}
+
+bool isNameLetter(char letter)
+{
+    return isDigit(letter) || letter == '_' || (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
 }
 
 std::optional<int32_t> wholeNumberOf(std::string_view text)

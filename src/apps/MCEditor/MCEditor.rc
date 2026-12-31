@@ -1050,7 +1050,7 @@ BEGIN
     CONTROL "Do&wn", IDC_EVENT_DOWN, "Button", BS_PUSHBUTTON | WS_TABSTOP, 180, 184, 38, 14
     CONTROL "Na&me", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 15, 42, 8
     CONTROL "", IDC_EVENT_NAME, "Edit", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 276, 12, 140, 14
-    CONTROL "It can happen a&gain", IDC_EVENT_AGAIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 424, 14, 124, 10
+    CONTROL "", IDC_EVENT_TIMES, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 424, 12, 124, 80
     CONTROL "W&hen", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 38, 42, 8
     CONTROL "List2", IDC_EVENT_WHEN_LIST, "SysListView32", LVS_SHAREIMAGELISTS | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 38, 272, 38
     CONTROL "Add...", IDC_EVENT_WHEN_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 226, 50, 42, 14
@@ -1517,6 +1517,11 @@ BEGIN
     IDS_EVENT_ONLY_IF                        "Only If"
     IDS_EVENT_DO                             "Do"
     IDS_EVENT_ANY_OF                         "Any of These"
+    IDS_EVENT_ALL_OF                         "All of These"
+    IDS_EVENT_ONCE                           "Happens once"
+    IDS_EVENT_EACH_TIME                      "Happens each time"
+    IDS_EVENT_ALL_THE_WHILE                  "Happens all the while"
+    IDS_EVENT_SALVAGE                        "Salvage..."
     IDS_EVENT_WHEN_NONE                      "Nothing yet"
     IDS_EVENT_ONLY_IF_NONE                   "Always"
     IDS_EVENT_DO_NONE                        "Nothing yet"

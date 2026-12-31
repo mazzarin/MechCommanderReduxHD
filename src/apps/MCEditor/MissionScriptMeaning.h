@@ -64,6 +64,16 @@ struct ScriptNumbers
     bool isPlayerAlone = false;
     /// <summary>How many units each of the enemy's groups has, a solo mission's.</summary>
     std::map<int32_t, int32_t> groups = {};
+    /// <summary>
+    /// Whether a building's number is nothing's on the map: a script may be for an earlier one of its map maker's. The game
+    /// does nothing to such, which is dead and never captured. Null for a script that has none.
+    /// </summary>
+    std::function<bool(int32_t)> isGone = {};
+    /// <summary>
+    /// Whether a building is a contact of the sensors as the mission starts, before a script says so: a turret. Null where it
+    /// makes no difference.
+    /// </summary>
+    std::function<bool(int32_t)> isContact = {};
 };
 
 /// <summary>Everything a script does, from its constants to its last line.</summary>
@@ -130,6 +140,13 @@ private:
     /// "numdead(clanstar(2))>=5", and that none of them can't be captured any more is said in one way of two.
     /// </summary>
     std::string groupAsked(std::string condition) const;
+    /// <summary>Whether <paramref name="said"/>, "#44680)" or "#44680.alignment=0", starts with a building that is gone.</summary>
+    bool isOfGone(std::string_view said) const;
+    /// <summary>
+    /// Leaves out of <paramref name="conditions"/> that a building that is gone is dead. False when one asks for what such a
+    /// building never is, so that the check never holds.
+    /// </summary>
+    bool leaveOutGone(std::vector<std::string>& conditions) const;
     std::vector<std::string> conditionsOf(const std::string& text, const Values& values, bool& isPartial);
     std::string meaningOf(const Words& words, const Values& values, bool& isLeftOut);
     size_t addWord(std::string& said, const Words& words, size_t at, const Values& values, bool& isLeftOut);
@@ -189,6 +206,12 @@ struct ScriptDifferences
 
 /// <summary>What <paramref name="first"/> does that <paramref name="second"/> doesn't, and the other way round.</summary>
 ScriptDifferences scriptDifferences(const std::vector<ScriptDeed>& first, const std::vector<ScriptDeed>& second);
+
+/// <summary>
+/// Whether <paramref name="deed"/>, a line of <paramref name="part"/>, the script's start, sets a building's or a unit's
+/// side, contact or such that a later line there sets again: only the last one counts.
+/// </summary>
+bool isSetAgain(const ScriptDeed& deed, const ScriptDeed& part);
 
 /// <summary>
 /// Whether <paramref name="one"/> and <paramref name="other"/> set one thing to two values, so that the one done last

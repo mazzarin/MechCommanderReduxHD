@@ -3,9 +3,11 @@
 #include "mission/MCMissionEventFields.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <format>
 #include <iterator>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -139,6 +141,35 @@ namespace
                 }
                 case MCEventAsk::AnyOf:
                     return std::format("{} of these: {}", isSo ? "any" : NoOne, Among(ask));
+                case MCEventAsk::AllOf:
+                    return std::format("{} of these: {}", isSo ? "all" : "not all", Among(ask));
+                case MCEventAsk::Switch:
+                    return std::format("the switch {} is {}", Quoted(ask.Event), ask.IsDone == isSo ? "on" : "off");
+                case MCEventAsk::Counter:
+                    return Counter(ask, says);
+                case MCEventAsk::Timer:
+                {
+                    return ask.Seconds == 0
+                               ? std::format("the timer {} {} run out", Quoted(ask.Event), isSo ? "has" : "hasn't")
+                               : std::format("the timer {} {} {} or less left", Quoted(ask.Event),
+                                             isSo ? "has" : "hasn't", SecondsText(ask.Seconds));
+                }
+                case MCEventAsk::Alarm:
+                {
+                    const std::string raised =
+                        std::format("the alarm {} raised", ask.IsDone == isSo ? "was" : "wasn't");
+                    return ask.Seconds == 0 || !ask.IsDone
+                               ? raised
+                               : std::format("{} at least {} ago", raised, SecondsText(ask.Seconds));
+                }
+                case MCEventAsk::UnitsLost:
+                {
+                    constexpr std::array<std::string_view, 4> Losses = {"destroyed", "destroyed or gone", "captured",
+                                                                        "gone from the map"};
+                    return UnitsAre(ask, says, Losses[static_cast<size_t>(ask.Loss)]);
+                }
+                case MCEventAsk::Gate:
+                    return std::format("{} {} {}", Things(ask.Things), Is(1, says), ask.IsDone ? "open" : "closed");
                 case MCEventAsk::Not:
                     return ask.Among.empty() ? std::string(Unknown)
                                              : Condition(ask.Among.front(), isSo ? Says::NotSo : Says::So);
@@ -157,14 +188,14 @@ namespace
                 case MCEventAct::Wake:
                     return std::format("wake {}", Units(act.Units));
                 case MCEventAct::BringIn:
-                    return std::format("bring in {}", Units(act.Units));
+                    return std::format("bring in {}{}", Units(act.Units), act.IsSilent ? ", asleep" : "");
                 case MCEventAct::Say:
                     return std::format("say{}: {}", Listener(act), act.Line);
                 case MCEventAct::Voice:
                     return std::format("the computer's voice{}: {}", Listener(act),
                                        MCCapital(WordAt(MCEventWords::Voices, static_cast<size_t>(act.Number))));
                 case MCEventAct::Alarm:
-                    return act.IsFirst ? "sound the alarm" : "stop the alarm";
+                    return !act.IsFirst ? "stop the alarm" : act.IsSilent ? "raise a silent alarm" : "sound the alarm";
                 case MCEventAct::Destroy:
                     return std::format("destroy {}", Things(act.Things));
                 case MCEventAct::Damage:
@@ -177,8 +208,12 @@ namespace
                 case MCEventAct::Gate:
                     return Gate(act);
                 case MCEventAct::Objective:
-                    return std::format("mark {} as {}", MCObjectiveName(_mission, act.Number, act.Team.value_or(0)),
-                                       act.IsFirst ? "done" : "failed");
+                    return std::format("mark {} as {}{}{}", MCObjectiveName(_mission, act.Number, act.Team.value_or(0)),
+                                       act.IsFirst ? "done" : "failed",
+                                       act.IsSilent     ? std::string(", without a voice or music")
+                                       : act.Spoken > 0 ? std::format(", with voice {}", act.Spoken)
+                                                        : std::string(),
+                                       act.Music > 0 ? std::format(", with music {}", act.Music) : std::string());
                 case MCEventAct::Reveal:
                     return std::format("show {} the map within {} m of {}",
                                        _isMatch ? Told(act.Team) : Force(act.Team.value_or(MCEventForce::First)),
@@ -186,10 +221,12 @@ namespace
                 case MCEventAct::Marker:
                     return std::format("move the marker of {} to {}",
                                        MCObjectiveName(_mission, act.Number, act.Team.value_or(0)),
-                                       act.At.has_value() ? CellText(*act.At) : std::string(NoOne));
+                                       act.Train > 0        ? std::format("train {}", act.Train)
+                                       : !act.Named.empty() ? Called(act.Named)
+                                       : act.At.has_value() ? CellText(*act.At)
+                                                            : std::string(NoOne));
                 case MCEventAct::Strike:
-                    return std::format("call {} artillery strike on {}", act.IsFirst ? "a large" : "a small",
-                                       PlaceOf(act.Things));
+                    return Strike(act);
                 case MCEventAct::Earthquake:
                     return std::format("make an earthquake of {} % within {} m of {}", act.Number, act.Within,
                                        PlaceOf(act.Things));
@@ -198,12 +235,121 @@ namespace
                                            : std::format("run train {} at {} m/s", act.Train, act.Number);
                 case MCEventAct::Orders:
                     return std::format("give {} new orders: {}", Units(act.Units), OrdersText(act.Orders));
+                case MCEventAct::Switch:
+                    return std::format("turn the switch {} {}", Quoted(act.Named), act.IsFirst ? "on" : "off");
+                case MCEventAct::Counter:
+                    return CounterChange(act);
+                case MCEventAct::Timer:
+                    return std::format("start the timer {} at {}", Quoted(act.Named), SecondsText(act.Seconds));
+                case MCEventAct::Power:
+                    return std::format("turn {} {}", act.IsFirst ? "on" : "off", Things(act.Things));
+                case MCEventAct::Contact:
+                    return std::format("{} {} as {}{}", act.IsFirst ? "show" : "stop showing", Things(act.Things),
+                                       act.Things.size() > 1 ? "contacts" : "a contact",
+                                       act.OnSensors ? ", on sensors too" : "");
+                case MCEventAct::Animation:
+                    return !act.Named.empty() ? std::format("give {} the moving picture that the counter {} has",
+                                                            Things(act.Things), Quoted(act.Named))
+                           : act.Number < 0 ? std::format("give {} the plain picture", Things(act.Things))
+                                            : std::format("give {} moving picture {}", Things(act.Things), act.Number);
+                case MCEventAct::Sound:
+                {
+                    const auto known = std::ranges::find(MCEventWords::SoundNumbers, act.Number);
+                    return known != MCEventWords::SoundNumbers.end()
+                               ? std::format("play the sound of the {}",
+                                             MCEventWords::Sounds[static_cast<size_t>(
+                                                 known - MCEventWords::SoundNumbers.begin())])
+                               : std::format("play sound {}", act.Number);
+                }
+                case MCEventAct::Support:
+                    return Support(act);
+                case MCEventAct::CloseBay:
+                    return act.Things.empty() ? "close no repair bay"
+                                              : std::format("close the repair {} {}",
+                                                            act.Things.size() > 1 ? "bays" : "bay", Things(act.Things));
+                case MCEventAct::End:
+                    return act.Ending == MCEventEnding::ByObjectives
+                               ? "end the mission: its objectives say if it is won"
+                               : std::format("end the mission: it is {}",
+                                             act.Ending == MCEventEnding::Won ? "won" : "lost");
+                case MCEventAct::Salvage:
+                    return std::format("put salvage in {}: {}", Things(act.Things), Parts(act.Parts));
             }
 
             return std::string(Unknown);
         }
 
     private:
+        /// <summary>What a counter must have, or must not.</summary>
+        static std::string Counter(const MCEventCondition& ask, Says says)
+        {
+            const bool isSo = says == Says::So;
+            const std::string name = std::format("the counter {}", Quoted(ask.Event));
+
+            switch (ask.Compare)
+            {
+                case MCEventCompare::AtLeast:
+                    return std::format("{} is {} {}", name, isSo ? "at least" : "less than", ask.Number);
+                case MCEventCompare::AtMost:
+                    return std::format("{} is {} {}", name, isSo ? "at most" : "more than", ask.Number);
+                case MCEventCompare::Exactly:
+                    return std::format("{} {} {}", name, isSo ? "is" : "isn't", ask.Number);
+            }
+
+            return std::string(Unknown);
+        }
+
+        static std::string CounterChange(const MCEventAction& act)
+        {
+            const std::string name = Quoted(act.Named);
+
+            switch (act.Change)
+            {
+                case MCCounterChange::Add:
+                    return act.Number < 0 ? std::format("take {} from the counter {}", -act.Number, name)
+                                          : std::format("add {} to the counter {}", act.Number, name);
+                case MCCounterChange::Set:
+                    return std::format("set the counter {} to {}", name, act.Number);
+                case MCCounterChange::ByChance:
+                    return std::format("set the counter {} to a number from 0 to {}, by chance", name, act.Number);
+            }
+
+            return std::string(Unknown);
+        }
+
+        /// <summary>"call a large artillery strike on the depot", and whose, how far from it and when, if that is said.</summary>
+        std::string Strike(const MCEventAction& act) const
+        {
+            const bool isEnemys = !_isMatch && act.Team == MCEventForce::Second;
+            std::string text =
+                std::format("{} {} artillery strike {} {}", isEnemys ? "have the enemy call" : "call",
+                            act.IsFirst ? "a large" : "a small",
+                            act.Number > 0 ? std::format("within {} m of", act.Number) : "on", PlaceOf(act.Things));
+            text += act.Seconds > 0 ? std::format(", in {}", SecondsText(act.Seconds)) : "";
+            return text;
+        }
+
+        /// <summary>The parts of a salvage: "2 Medium Laser and 1 PPC".</summary>
+        static std::string Parts(const std::vector<MCNamedCount>& parts)
+        {
+            std::vector<std::string> names;
+            std::ranges::transform(parts, std::back_inserter(names), [](const MCNamedCount& part)
+                                   { return std::format("{} {}", part.Count, part.Name); });
+            return names.empty() ? std::string(NoOne) : Together(names);
+        }
+
+        /// <summary>The strikes the player gets: "2 sensor probes".</summary>
+        static std::string Support(const MCEventAction& act)
+        {
+            constexpr std::array<std::string_view, 5> Ones = {"small artillery strike", "large artillery strike",
+                                                              "sensor probe", "camera drone", "strike of any kind"};
+            constexpr std::array<std::string_view, 5> Several = {"small artillery strikes", "large artillery strikes",
+                                                                 "sensor probes", "camera drones",
+                                                                 "strikes of one kind, by chance"};
+            const auto kind = static_cast<size_t>(act.Support);
+            return std::format("give the player {} {}", act.Number, act.Number == 1 ? Ones[kind] : Several[kind]);
+        }
+
         /// <summary>What <paramref name="orders"/> are to do, one after another.</summary>
         static std::string OrdersText(const std::vector<MCMissionOrders>& orders)
         {
@@ -275,19 +421,33 @@ namespace
 
         std::string Destroyed(const MCEventCondition& ask, Says says) const
         {
-            const size_t count = ask.Things.size();
+            const size_t count = ask.Train > 0 ? ask.Cars.size() : ask.Things.size();
+            const std::string what = ask.Train > 0 ? Cars(ask) : Things(ask.Things);
             const bool isAll = ask.Number == 0 || static_cast<size_t>(ask.Number) == count;
 
             if (count < 2 || (isAll && says == Says::So))
             {
-                return std::format("{} {} destroyed", Things(ask.Things), Is(count, says));
+                return std::format("{} {} destroyed", what, Is(count, says));
             }
 
             const std::string which = isAll              ? "not all of these are"
                                       : says == Says::So ? std::format("at least {} of these {}", ask.Number,
                                                                        Is(static_cast<size_t>(ask.Number), says))
                                                          : std::format("fewer than {} of these are", ask.Number);
-            return std::format("{} destroyed: {}", which, Things(ask.Things));
+            return std::format("{} destroyed: {}", which, what);
+        }
+
+        /// <summary>"cars 1, 2 and 3 of train 1".</summary>
+        static std::string Cars(const MCEventCondition& ask)
+        {
+            std::string cars;
+
+            for (size_t i = 0; i < ask.Cars.size(); i++)
+            {
+                cars += std::format("{}{}", i == 0 ? "" : i + 1 == ask.Cars.size() ? " and " : ", ", ask.Cars[i]);
+            }
+
+            return std::format("{} {} of train {}", ask.Cars.size() == 1 ? "car" : "cars", cars, ask.Train);
         }
 
         std::string Near(const MCEventCondition& ask, Says says) const
@@ -299,6 +459,11 @@ namespace
         std::string UnitsAre(const MCEventCondition& ask, Says says, std::string_view where) const
         {
             const bool isSo = says == Says::So;
+
+            if (ask.Train > 0)
+            {
+                return std::format("train {} {} {}", ask.Train, Is(1, says), where);
+            }
 
             if (!ask.Force.has_value() && ask.Units.size() < 2)
             {
@@ -336,13 +501,14 @@ namespace
         {
             const bool isSo = says == Says::So;
 
-            if (!ask.Force.has_value() && ask.Units.size() == 1 && ask.Number == 0)
+            if (!ask.Force.has_value() && ask.Units.size() == 1 && ask.Number == 0 && !ask.IsAwake)
             {
                 return std::format("{} is {} in play", Units(ask.Units), isSo ? "no longer" : "still");
             }
 
-            const std::string whose = ask.Force.has_value() ? std::format("units of {} left", Force(*ask.Force))
-                                                            : std::format("left of {}", Units(ask.Units));
+            const std::string_view left = ask.IsAwake ? "left and awake" : "left";
+            const std::string whose = ask.Force.has_value() ? std::format("units of {} {}", Force(*ask.Force), left)
+                                                            : std::format("{} of {}", left, Units(ask.Units));
             const std::string many = !isSo             ? std::format("more than {}", ask.Number)
                                      : ask.Number == 0 ? std::string(NoOne)
                                                        : std::format("{} or fewer", ask.Number);
@@ -381,11 +547,14 @@ namespace
             constexpr std::array<std::string_view, 4> MatchSides = {"", "team 2", "team 1", "the third side"};
             constexpr std::array<std::string_view, 3> SoloSides = {"", "the enemy", "the player and the allies"};
 
-            return act.Side == MCMapSide::Neutral
-                       ? std::format("make {} neutral", Things(act.Things))
-                       : std::format("give {} to {}", Things(act.Things),
-                                     WordAt(_isMatch ? MCWords(MatchSides) : MCWords(SoloSides),
-                                            static_cast<size_t>(act.Side)));
+            return (act.Side == MCMapSide::Neutral
+                        ? std::format("make {} neutral", Things(act.Things))
+                        : std::format("give {} to {}", Things(act.Things),
+                                      WordAt(_isMatch ? MCWords(MatchSides) : MCWords(SoloSides),
+                                             static_cast<size_t>(act.Side)))) +
+                   (!act.IsSilent           ? ""
+                    : act.Things.size() > 1 ? ", not as contacts"
+                                            : ", not as a contact");
         }
 
         static std::string Gate(const MCEventAction& act)
@@ -398,6 +567,8 @@ namespace
                     return std::format("keep {} open", gates);
                 case MCGateState::Closed:
                     return std::format("keep {} closed", gates);
+                case MCGateState::AsItIs:
+                    return std::format("keep {} as {}", gates, act.Things.size() > 1 ? "they are" : "it is");
                 case MCGateState::Free:
                     return std::format("let {} open and close by {}", gates,
                                        act.Things.size() > 1 ? "themselves" : "itself");

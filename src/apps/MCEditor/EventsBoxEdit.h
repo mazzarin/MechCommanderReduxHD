@@ -92,8 +92,10 @@ public:
     /// <returns>Whether it has another name now.</returns>
     bool takeName();
 
-    bool isAgain() const;
-    void setAgain(bool isAgain);
+    /// <summary>How often the event may happen (EventTimes' places), those there are for the mission, and which it is.</summary>
+    std::vector<CString> timesChoices() const;
+    int32_t times() const;
+    void setTimes(int32_t times);
 
     // What can be done with what's picked, and doing it. After each the event and the line it leaves in its place are picked.
 
@@ -162,6 +164,9 @@ private:
 EventRemark eventPartRemark(const EventPartEdit& edit, const std::optional<size_t>& among);
 
 /// <summary>The pick tool's mode (WM_EDITOR_PICK) for setting <paramref name="id"/> of <paramref name="edit"/>.</summary>
+/// <summary>The title of the box of a condition in "any of these" or "all of these".</summary>
+UINT amongTitleOf(const EventPartEdit& edit);
+
 int32_t eventPickMode(const EventPartEdit& edit, EventSettingId id);
 /// <summary>Takes what was picked at <paramref name="point"/> (MapPick::point) of <paramref name="map"/> for it.</summary>
 void setEventPick(EventPartEdit& edit, EventSettingId id, const EditorMap& map, const POINT& point);

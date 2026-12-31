@@ -15,6 +15,7 @@
 #include <array>
 #include <format>
 #include <iterator>
+#include <numeric>
 #include <span>
 #include <utility>
 
@@ -30,7 +31,7 @@ namespace
     };
 
     // Most used first: 1998's campaign by what its missions' scripts do (HISTORY.md, 25 Dec).
-    constexpr std::array<Kind<MCEventAsk>, 12> ASKS = {{
+    constexpr std::array<Kind<MCEventAsk>, 19> ASKS = {{
         {MCEventAsk::Near, "Units are near a place"},
         {MCEventAsk::Damaged, "A building is damaged"},
         {MCEventAsk::Destroyed, "Buildings are destroyed"},
@@ -43,9 +44,17 @@ namespace
         {MCEventAsk::Fighting, "Units are fighting"},
         {MCEventAsk::AnyOf, "Any of these"},
         {MCEventAsk::Chance, "By chance"},
+        // A solo mission's alone.
+        {MCEventAsk::AllOf, "All of these"},
+        {MCEventAsk::UnitsLost, "Units are lost"},
+        {MCEventAsk::Switch, "A switch is on or off"},
+        {MCEventAsk::Counter, "A counter has a number"},
+        {MCEventAsk::Timer, "A timer runs out"},
+        {MCEventAsk::Alarm, "The alarm was raised"},
+        {MCEventAsk::Gate, "A gate is open or closed"},
     }};
     // Not an event's orders to units: the box shows them, and the mission's text changes them.
-    constexpr std::array<Kind<MCEventAct>, 17> ACTS = {{
+    constexpr std::array<Kind<MCEventAct>, 28> ACTS = {{
         {MCEventAct::Voice, "Play the computer's voice"},
         {MCEventAct::Wake, "Wake units"},
         {MCEventAct::Reveal, "Show a place on the map"},
@@ -62,8 +71,19 @@ namespace
         {MCEventAct::Capture, "Allow or refuse a capture"},
         {MCEventAct::Alarm, "Sound or stop the alarm"},
         {MCEventAct::Earthquake, "Make an earthquake"},
-        // The last, so the others keep their places where it isn't offered.
+        // A solo mission's alone, and the first where it has a train.
         {MCEventAct::TrainSpeed, "Set a train's speed"},
+        {MCEventAct::Switch, "Turn a switch on or off"},
+        {MCEventAct::Counter, "Change a counter"},
+        {MCEventAct::Timer, "Start a timer"},
+        {MCEventAct::Power, "Turn buildings on or off"},
+        {MCEventAct::Contact, "Show or hide contacts"},
+        {MCEventAct::Animation, "Change a building's picture"},
+        {MCEventAct::Salvage, "Put salvage in a building"},
+        {MCEventAct::Support, "Give the player a strike"},
+        {MCEventAct::Sound, "Play a sound"},
+        {MCEventAct::CloseBay, "Close repair bays"},
+        {MCEventAct::End, "End the mission"},
     }};
 
     // What a new condition or action starts with.
@@ -73,6 +93,7 @@ namespace
     constexpr int32_t START_PERCENT = 50;
     /// <summary>What 1998's campaign gives the supply train that it has the player destroy, in meters a second.</summary>
     constexpr int32_t START_TRAIN_SPEED = 8;
+    constexpr int32_t START_TIMER = SecondsAMinute;
 
     /// <summary>The sides a building can go to, as the box lists them.</summary>
     constexpr std::array<int32_t, 4> MATCH_SIDES = {MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third,
@@ -82,27 +103,62 @@ namespace
     constexpr int32_t ALL_OF_THEM = 0;
     constexpr int32_t AT_LEAST = 1;
 
-    constexpr std::string_view NOT_ON_THE_MAP = "not on the map";
+    // What a marker goes with, by its choices' places.
+    constexpr int32_t WITH_CELL = 0;
+    constexpr int32_t WITH_UNIT = 1;
+    constexpr int32_t WITH_TRAIN = 2;
+    // What is destroyed.
+    constexpr int32_t OF_BUILDINGS = 0;
+    constexpr int32_t OF_TRAIN = 1;
+    // Where a building's picture comes from.
+    constexpr int32_t PLAIN_PICTURE = 0;
+    constexpr int32_t MOVING_PICTURE = 1;
+    constexpr int32_t COUNTER_PICTURE = 2;
+    constexpr int32_t PLAIN_NUMBER = -1;
+    // How a counter changes: a number is taken away by adding less than none.
+    constexpr int32_t ADD = 0;
+    constexpr int32_t TAKE_AWAY = 1;
+    constexpr int32_t SET_TO = 2;
+    constexpr int32_t SET_BY_CHANCE = 3;
+    // The alarm in a solo mission.
+    constexpr int32_t ALARM_SOUNDS = 0;
+    constexpr int32_t ALARM_STOPS = 1;
+    constexpr int32_t ALARM_SILENT = 2;
+    // What is said and played as an objective is decided.
+    constexpr int32_t USUAL_SOUNDS = 0;
+    constexpr int32_t NO_SOUNDS = 1;
+    constexpr int32_t SOUNDS_BY_NUMBER = 2;
+    // How a building is a contact.
+    constexpr int32_t CONTACT_IN_SIGHT = 0;
+    constexpr int32_t CONTACT_ON_SENSORS = 1;
+    constexpr int32_t NO_CONTACT = 2;
 
-    std::vector<Kind<MCEventAsk>> asksOffered(const EventPartEdit::Where& where)
+    /// <summary>The lists in lists that a box opens: more than a map maker reads, and each opens a box over the last.</summary>
+    constexpr size_t MOST_DEPTH = 4;
+
+    constexpr std::string_view NOT_ON_THE_MAP = "not on the map";
+    constexpr std::string_view NO_GATES = "No gate has a name yet. Pick one on the map.";
+
+    std::vector<Kind<MCEventAsk>> asksOffered(const EventPartEdit::Where& where, bool isMatch)
     {
         std::vector<Kind<MCEventAsk>> offered;
         std::ranges::copy_if(ASKS, std::back_inserter(offered),
-                             [&where](const Kind<MCEventAsk>& ask)
+                             [&where, isMatch](const Kind<MCEventAsk>& ask)
                              {
+                                 const bool isList = ask.kind == MCEventAsk::AnyOf || ask.kind == MCEventAsk::AllOf;
                                  // Asked over and over, a chance would come true in a moment.
-                                 return ask.kind == MCEventAsk::Chance  ? where.list == EventList::OnlyIf
-                                        : ask.kind == MCEventAsk::AnyOf ? !where.isAmong
-                                                                        : true;
+                                 return (!isMatch || !MCIsForSolo(ask.kind)) && (!isList || where.depth < MOST_DEPTH) &&
+                                        (ask.kind != MCEventAsk::Chance || where.list == EventList::OnlyIf);
                              });
         return offered;
     }
 
-    std::vector<Kind<MCEventAct>> actsOffered(bool offersTrains)
+    std::vector<Kind<MCEventAct>> actsOffered(bool isMatch, bool offersTrains)
     {
         std::vector<Kind<MCEventAct>> offered;
-        std::ranges::copy_if(ACTS, std::back_inserter(offered), [offersTrains](const Kind<MCEventAct>& act)
-                             { return offersTrains || act.kind != MCEventAct::TrainSpeed; });
+        std::ranges::copy_if(
+            ACTS, std::back_inserter(offered), [=](const Kind<MCEventAct>& act)
+            { return act.kind == MCEventAct::TrainSpeed ? offersTrains : !isMatch || !MCIsForSolo(act.kind); });
         return offered;
     }
 
@@ -236,7 +292,7 @@ bool EventPartEdit::canEdit(const EventPart& part, const Where& where)
         return std::ranges::contains(ACTS, act->Act, &Kind<MCEventAct>::kind);
     }
 
-    return std::ranges::contains(asksOffered(where), inside(std::get<MCEventCondition>(part)).Ask,
+    return std::ranges::contains(asksOffered(where, false), inside(std::get<MCEventCondition>(part)).Ask,
                                  &Kind<MCEventAsk>::kind);
 }
 
@@ -246,11 +302,12 @@ std::vector<std::string_view> EventPartEdit::kinds() const
 
     if (isAct())
     {
-        std::ranges::transform(actsOffered(_offersTrains), std::back_inserter(names), &Kind<MCEventAct>::name);
+        std::ranges::transform(actsOffered(isMatch(), _offersTrains), std::back_inserter(names),
+                               &Kind<MCEventAct>::name);
     }
     else
     {
-        std::ranges::transform(asksOffered(_where), std::back_inserter(names), &Kind<MCEventAsk>::name);
+        std::ranges::transform(asksOffered(_where, isMatch()), std::back_inserter(names), &Kind<MCEventAsk>::name);
     }
 
     return names;
@@ -258,7 +315,8 @@ std::vector<std::string_view> EventPartEdit::kinds() const
 
 size_t EventPartEdit::kind() const
 {
-    return isAct() ? placeOf(ACTS, act().Act) : placeOf(asksOffered(_where), ask().Ask);
+    return isAct() ? placeOf(actsOffered(isMatch(), _offersTrains), act().Act)
+                   : placeOf(asksOffered(_where, isMatch()), ask().Ask);
 }
 
 void EventPartEdit::setKind(size_t place)
@@ -324,7 +382,7 @@ EventPart EventPartEdit::started(size_t place) const
 
     if (isAct())
     {
-        MCEventAction act{.Act = ACTS[place].kind};
+        MCEventAction act{.Act = actsOffered(isMatch(), _offersTrains)[place].kind};
         first._part = act;
 
         switch (act.Act)
@@ -364,9 +422,36 @@ EventPart EventPartEdit::started(size_t place) const
                 firstThing(act.Things);
                 break;
             }
-            case MCEventAct::TrainSpeed:
-                act.Number = START_TRAIN_SPEED;
+            case MCEventAct::Timer:
+                act.Seconds = START_TIMER;
                 break;
+            case MCEventAct::Counter:
+            case MCEventAct::Support:
+                act.Number = 1;
+                break;
+            case MCEventAct::Animation:
+            {
+                act.Number = PLAIN_NUMBER;
+                onlyThing(act.Things);
+                break;
+            }
+            case MCEventAct::Sound:
+                act.Number = MCEventWords::SoundNumbers.front();
+                break;
+            case MCEventAct::Power:
+            case MCEventAct::Contact:
+            case MCEventAct::CloseBay:
+                onlyThing(act.Things);
+                break;
+            case MCEventAct::Salvage:
+                firstThing(act.Things);
+                break;
+            case MCEventAct::TrainSpeed:
+            {
+                act.Number = START_TRAIN_SPEED;
+                act.Train = 1;
+                break;
+            }
             case MCEventAct::Objective:
             case MCEventAct::Marker:
             {
@@ -398,7 +483,7 @@ EventPart EventPartEdit::started(size_t place) const
         return act;
     }
 
-    MCEventCondition ask{.Ask = asksOffered(_where)[place].kind};
+    MCEventCondition ask{.Ask = asksOffered(_where, isMatch())[place].kind};
     first._part = ask;
 
     switch (ask.Ask)
@@ -429,8 +514,25 @@ EventPart EventPartEdit::started(size_t place) const
             break;
         }
         case MCEventAsk::UnitsLeft:
+        case MCEventAsk::UnitsLost:
             ask.Force = MCEventForce::Second;
             break;
+        case MCEventAsk::Gate:
+            firstThing(ask.Things);
+            break;
+        case MCEventAsk::Counter:
+        {
+            ask.Number = 1;
+            [[fallthrough]];
+        }
+        case MCEventAsk::Switch:
+        case MCEventAsk::Timer:
+        {
+            // The last that an event has: a new event mostly goes by what the one before it set.
+            const std::vector<std::string> offered = first.offeredKept();
+            ask.Event = offered.empty() ? std::string() : offered.back();
+            break;
+        }
         case MCEventAsk::Fighting:
         {
             ask.Number = 1;
@@ -502,7 +604,7 @@ EventSetting EventPartEdit::thingsSetting(std::string caption) const
                          .caption = std::move(caption),
                          .pick = wanted(),
                          .nothing = isAct() && act().Act == MCEventAct::Gate
-                                        ? "No gate has a name yet. Pick one on the map."
+                                        ? std::string(NO_GATES)
                                         : "No building has a name yet. Pick one on the map."};
     std::ranges::transform(offeredThings(), std::back_inserter(setting.names),
                            [this, buildings = namedBuildings()](const MCEventThing& thing)
@@ -544,6 +646,14 @@ EventSetting EventPartEdit::forceSetting(std::string caption) const
     }
 
     setting.value = ask().Force.value_or(static_cast<int32_t>(setting.choices.size()) - 1);
+
+    // The last, after the units.
+    if (ask().Ask == MCEventAsk::Near && !offeredTrains().empty())
+    {
+        setting.choices.emplace_back("A train");
+        setting.value = ask().Train > 0 ? static_cast<int32_t>(setting.choices.size()) - 1 : setting.value;
+    }
+
     return setting;
 }
 
@@ -627,7 +737,54 @@ EventSetting EventPartEdit::trainSetting() const
     const std::vector<int32_t> offered = offeredTrains();
     std::ranges::transform(offered, std::back_inserter(setting.choices),
                            [](int32_t train) { return std::format("Train {}", train); });
-    setting.value = placeIn(offered, act().Train);
+    setting.value = placeIn(offered, train());
+    return setting;
+}
+
+EventSetting EventPartEdit::choiceSetting(EventSettingId id, std::string caption, std::vector<std::string> choices,
+                                          int32_t value) const
+{
+    return {.id = id, .caption = std::move(caption), .choices = std::move(choices), .value = value};
+}
+
+EventSetting EventPartEdit::keptSetting() const
+{
+    const MCEventAct kind = keptKind().value_or(MCEventAct::Switch);
+    EventSetting setting{.id = EventSettingId::Kept,
+                         .caption = kind == MCEventAct::Switch    ? "Switch"
+                                    : kind == MCEventAct::Counter ? "Counter"
+                                                                  : "Timer"};
+
+    // An action makes it; what asks for it, or shows it, has it from there.
+    if (isAct() && act().Act == kind)
+    {
+        setting.kind = EventSettingKind::Text;
+        setting.most = static_cast<int32_t>(MCMissionLimit::Name);
+        setting.text = kept();
+        return setting;
+    }
+
+    setting.choices = offeredKept();
+    setting.value = placeIn(setting.choices, kept());
+    return setting;
+}
+
+EventSetting EventPartEdit::carsSetting() const
+{
+    EventSetting setting{.id = EventSettingId::Cars, .kind = EventSettingKind::Names, .caption = "Cars"};
+    int32_t car = 0;
+
+    for (const MCMissionTrainCar& one : _mission.TrainCars)
+    {
+        if (one.Train == ask().Train)
+        {
+            car++;
+            setting.names.push_back({.name = std::format("Car {}", car),
+                                     .type = one.File,
+                                     .isTicked = std::ranges::contains(ask().Cars, car)});
+        }
+    }
+
     return setting;
 }
 
@@ -680,6 +837,23 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
         }
         case MCEventAsk::Destroyed:
         {
+            const bool isTrain = ask().Train > 0;
+
+            if (isTrain || !offeredTrains().empty())
+            {
+                settings.push_back(choiceSetting(EventSettingId::Source, "What",
+                                                 {"Buildings, walls and bridges", "Cars of a train"},
+                                                 isTrain ? OF_TRAIN : OF_BUILDINGS));
+            }
+
+            if (isTrain)
+            {
+                settings.push_back(trainSetting());
+                settings.push_back(carsSetting());
+                addHowMany(settings, (std::max)(ask().Cars.size(), size_t{1}));
+                break;
+            }
+
             settings.push_back(thingsSetting("Buildings, walls and bridges"));
             addHowMany(settings, (std::max)(things().size(), size_t{1}));
             break;
@@ -702,6 +876,13 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
             }
 
             settings.push_back(forceSetting("Whose units"));
+
+            if (isNear && ask().Train > 0)
+            {
+                settings.push_back(trainSetting());
+                break;
+            }
+
             const bool isNamed = !ask().Force.has_value();
 
             if (isNamed)
@@ -716,6 +897,12 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
             else
             {
                 settings.push_back(numberSetting("Left at most", 0, MCEventLimit::Units));
+
+                if (!isMatch())
+                {
+                    settings.push_back(choiceSetting(EventSettingId::Awake, "Count",
+                                                     {"All units", "Units that are awake"}, ask().IsAwake ? 1 : 0));
+                }
             }
 
             break;
@@ -755,6 +942,69 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
                                 .kind = EventSettingKind::Parts,
                                 .caption = _isNot ? "None of these may be so" : "One of these is enough"});
             break;
+        case MCEventAsk::AllOf:
+            settings.push_back({.id = EventSettingId::Among,
+                                .kind = EventSettingKind::Parts,
+                                .caption = _isNot ? "One of these must not be so" : "All of these must be so"});
+            break;
+        case MCEventAsk::UnitsLost:
+        {
+            settings.push_back(forceSetting("Whose units"));
+            const bool isNamed = !ask().Force.has_value();
+
+            if (isNamed)
+            {
+                settings.push_back(unitsSetting());
+            }
+
+            settings.push_back(choiceSetting(EventSettingId::Loss, "They are",
+                                             {"Destroyed", "Destroyed or withdrawn", "Captured", "Withdrawn"},
+                                             static_cast<int32_t>(ask().Loss)));
+            addHowMany(settings, isNamed ? (std::max)(units().size(), size_t{1}) : 0);
+            break;
+        }
+        case MCEventAsk::Switch:
+        {
+            settings.push_back(keptSetting());
+            settings.push_back(stateSetting("It is", capitals(MCEventWords::OnOff)));
+            break;
+        }
+        case MCEventAsk::Counter:
+        {
+            settings.push_back(keptSetting());
+            settings.push_back(choiceSetting(EventSettingId::Compare, "It has", capitals(MCEventWords::Compares),
+                                             static_cast<int32_t>(ask().Compare)));
+            settings.push_back(numberSetting("Number", -MCEventLimit::Count, MCEventLimit::Count));
+            break;
+        }
+        case MCEventAsk::Timer:
+        {
+            settings.push_back(keptSetting());
+            settings.push_back(clockSetting("Minutes and seconds left, or less", 0));
+            break;
+        }
+        case MCEventAsk::Alarm:
+        {
+            settings.push_back(stateSetting("The alarm", {"Was raised", "Wasn't raised"}));
+
+            if (ask().IsDone)
+            {
+                settings.push_back({.id = EventSettingId::Seconds,
+                                    .kind = EventSettingKind::Number,
+                                    .caption = "Seconds since then",
+                                    .value = seconds(),
+                                    .least = 0,
+                                    .most = MCMissionLimit::DelaySeconds});
+            }
+
+            break;
+        }
+        case MCEventAsk::Gate:
+        {
+            addPlace(settings, "Gate");
+            settings.push_back(stateSetting("It is", capitals(MCEventWords::OpenOrClosed)));
+            break;
+        }
         case MCEventAsk::Not:
             break;
     }
@@ -780,9 +1030,20 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
             settings.push_back(clockSetting("Minutes and seconds", 1));
             break;
         case MCEventAct::Wake:
-        case MCEventAct::BringIn:
             settings.push_back(unitsSetting());
             break;
+        case MCEventAct::BringIn:
+        {
+            settings.push_back(unitsSetting());
+
+            if (!isMatch())
+            {
+                settings.push_back(
+                    choiceSetting(EventSettingId::Asleep, "They are", {"Awake", "Asleep"}, act().IsSilent ? 1 : 0));
+            }
+
+            break;
+        }
         case MCEventAct::Say:
         {
             settings.push_back({.id = EventSettingId::Line,
@@ -800,7 +1061,9 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
             break;
         }
         case MCEventAct::Alarm:
-            settings.push_back(stateSetting("The alarm", {"Sounds", "Stops"}));
+            settings.push_back(stateSetting(
+                "The alarm", isMatch() ? std::vector<std::string>{"Sounds", "Stops"}
+                                       : std::vector<std::string>{"Sounds", "Stops", "Is raised without a sound"}));
             break;
         case MCEventAct::Destroy:
             settings.push_back(thingsSetting("Buildings, walls and bridges"));
@@ -818,24 +1081,67 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
             std::ranges::transform(sidesOffered(), std::back_inserter(sides),
                                    [this](int32_t side) { return sideText(_mission.Kind, side); });
             settings.push_back(stateSetting("Side", std::move(sides)));
+
+            if (!isMatch())
+            {
+                settings.push_back(choiceSetting(EventSettingId::Contact, "Then they are", {"Contacts", "Not contacts"},
+                                                 act().IsSilent ? 1 : 0));
+            }
+
             break;
         }
         case MCEventAct::Capture:
         {
-            settings.push_back(thingsSetting("Buildings"));
+            settings.push_back(thingsSetting(isMatch() ? "Buildings" : "Buildings and vehicles"));
             settings.push_back(stateSetting("Capture is", capitals(MCEventWords::Allowed)));
             break;
         }
         case MCEventAct::Gate:
         {
             settings.push_back(thingsSetting("Gates"));
-            settings.push_back(stateSetting("The gates", {"Stay open", "Stay closed", "Open and close by themselves"}));
+            std::vector<std::string> gates = {"Stay open", "Stay closed", "Open and close by themselves"};
+
+            if (!isMatch())
+            {
+                gates.emplace_back("Stay as they are then");
+            }
+
+            settings.push_back(stateSetting("The gates", std::move(gates)));
             break;
         }
         case MCEventAct::Objective:
         {
             settings.push_back(objectiveSetting());
             settings.push_back(stateSetting("It is", capitals(MCEventWords::Done)));
+
+            if (isMatch())
+            {
+                break;
+            }
+
+            const bool isOwn = !act().IsSilent && (act().Spoken > 0 || act().Music > 0);
+            settings.push_back(choiceSetting(EventSettingId::OwnSounds, "Voice and music",
+                                             {"The usual", "None", "By their numbers"},
+                                             act().IsSilent ? NO_SOUNDS
+                                             : isOwn        ? SOUNDS_BY_NUMBER
+                                                            : USUAL_SOUNDS));
+
+            if (isOwn)
+            {
+                settings.push_back({.id = EventSettingId::Spoken,
+                                    .kind = EventSettingKind::Number,
+                                    .caption = "Voice (0: usual)",
+                                    .value = act().Spoken,
+                                    .least = 0,
+                                    .most = MCEventLimit::Spoken});
+                settings.push_back({.id = EventSettingId::Music,
+                                    .kind = EventSettingKind::Number,
+                                    .caption = "Music (0: usual)",
+                                    .value = act().Music,
+                                    .least = 0,
+                                    .most = MCEventLimit::Music});
+            }
+
             break;
         }
         case MCEventAct::Reveal:
@@ -848,13 +1154,63 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
         case MCEventAct::Marker:
         {
             settings.push_back(objectiveSetting());
-            settings.push_back(cellSetting(EventSettingId::MarkerCell, "The marker's new column and row", act().At));
+            const int32_t with = act().Train > 0 ? WITH_TRAIN : !act().Named.empty() ? WITH_UNIT : WITH_CELL;
+
+            if (!isMatch())
+            {
+                std::vector<std::string> goes = {"To a place", "With a unit"};
+
+                if (with == WITH_TRAIN || !offeredTrains().empty())
+                {
+                    goes.emplace_back("With a train");
+                }
+
+                settings.push_back(choiceSetting(EventSettingId::Source, "The marker goes", std::move(goes), with));
+            }
+
+            if (with == WITH_TRAIN)
+            {
+                settings.push_back(trainSetting());
+            }
+            else if (with == WITH_UNIT)
+            {
+                const std::vector<std::string> offered = offeredUnits();
+                settings.push_back({.id = EventSettingId::Follow,
+                                    .caption = "Unit",
+                                    .choices = offered,
+                                    .value = placeIn(offered, act().Named)});
+            }
+            else
+            {
+                settings.push_back(
+                    cellSetting(EventSettingId::MarkerCell, "The marker's new column and row", act().At));
+            }
+
             break;
         }
         case MCEventAct::Strike:
         {
             addPlace(settings, "Place");
             settings.push_back(stateSetting("Artillery", {"Large", "Small"}));
+
+            if (!isMatch())
+            {
+                settings.push_back(choiceSetting(EventSettingId::Caller, "Called by", {"The map", "The enemy"},
+                                                 act().Team == std::optional(MCEventForce::Second) ? 1 : 0));
+                settings.push_back({.id = EventSettingId::Fall,
+                                    .kind = EventSettingKind::Number,
+                                    .caption = "Falls after (seconds)",
+                                    .value = seconds(),
+                                    .least = 0,
+                                    .most = MCEventLimit::StrikeDelay});
+                settings.push_back({.id = EventSettingId::Scatter,
+                                    .kind = EventSettingKind::Number,
+                                    .caption = "Falls within (meters)",
+                                    .value = number(),
+                                    .least = 0,
+                                    .most = MCEventLimit::Within});
+            }
+
             break;
         }
         case MCEventAct::Earthquake:
@@ -870,6 +1226,109 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
             settings.push_back(numberSetting("Speed (meters a second)", 0, MCEventLimit::TrainSpeed));
             break;
         }
+        case MCEventAct::Switch:
+        {
+            settings.push_back(keptSetting());
+            settings.push_back(stateSetting("Turn it", capitals(MCEventWords::OnOff)));
+            break;
+        }
+        case MCEventAct::Counter:
+        {
+            settings.push_back(keptSetting());
+            const bool isTaken = act().Change == MCCounterChange::Add && number() < 0;
+            settings.push_back(choiceSetting(EventSettingId::Change, "Change",
+                                             {"Add", "Take away", "Set to", "Set by chance, 0 to"},
+                                             isTaken                                ? TAKE_AWAY
+                                             : act().Change == MCCounterChange::Add ? ADD
+                                             : act().Change == MCCounterChange::Set ? SET_TO
+                                                                                    : SET_BY_CHANCE));
+            EventSetting count = numberSetting(
+                "Number", act().Change == MCCounterChange::Set ? -MCEventLimit::Count : 0, MCEventLimit::Count);
+            count.value = isTaken ? -number() : number();
+            settings.push_back(std::move(count));
+            break;
+        }
+        case MCEventAct::Timer:
+        {
+            settings.push_back(keptSetting());
+            settings.push_back(clockSetting("Minutes and seconds", 0));
+            break;
+        }
+        case MCEventAct::Power:
+        {
+            settings.push_back(thingsSetting("Buildings, walls and bridges"));
+            settings.push_back(stateSetting("Turn them", capitals(MCEventWords::OnOff)));
+            break;
+        }
+        case MCEventAct::Contact:
+        {
+            settings.push_back(thingsSetting("Buildings, walls and bridges"));
+            settings.push_back(choiceSetting(EventSettingId::Contact, "They are",
+                                             {"Contacts when seen", "Contacts on sensors too", "Not contacts"},
+                                             !act().IsFirst    ? NO_CONTACT
+                                             : act().OnSensors ? CONTACT_ON_SENSORS
+                                                               : CONTACT_IN_SIGHT));
+            break;
+        }
+        case MCEventAct::Animation:
+        {
+            settings.push_back(thingsSetting("Buildings"));
+            const int32_t from = !act().Named.empty() ? COUNTER_PICTURE : number() < 0 ? PLAIN_PICTURE : MOVING_PICTURE;
+            std::vector<std::string> pictures = {"The plain one", "A moving one"};
+
+            if (from == COUNTER_PICTURE || !offeredKept().empty())
+            {
+                pictures.emplace_back("The one a counter has");
+            }
+
+            settings.push_back(choiceSetting(EventSettingId::Source, "Picture", std::move(pictures), from));
+
+            if (from == COUNTER_PICTURE)
+            {
+                settings.push_back(keptSetting());
+            }
+            else if (from == MOVING_PICTURE)
+            {
+                settings.push_back(numberSetting("Its number", 0, MCEventLimit::Animation));
+            }
+
+            break;
+        }
+        case MCEventAct::Salvage:
+        {
+            addPlace(settings, "Building or vehicle");
+            settings.push_back({.id = EventSettingId::Salvage,
+                                .kind = EventSettingKind::Salvage,
+                                .caption = "The player gets these for its capture"});
+            break;
+        }
+        case MCEventAct::Support:
+        {
+            std::vector<std::string> strikes = capitals(MCEventWords::Supports);
+            strikes.back() = "One of the first three, by chance";
+            settings.push_back(stateSetting("Strike", std::move(strikes)));
+            settings.push_back(numberSetting("How many", 1, MCEventLimit::Strikes));
+            break;
+        }
+        case MCEventAct::Sound:
+        {
+            std::vector<std::string> sounds = capitals(MCEventWords::Sounds);
+            sounds.emplace_back("Another, by its number");
+            settings.push_back(stateSetting("Sound", std::move(sounds)));
+
+            if (state() == static_cast<int32_t>(MCEventWords::SoundNumbers.size()))
+            {
+                settings.push_back(numberSetting("Its number", 0, MCEventLimit::Sound));
+            }
+
+            break;
+        }
+        case MCEventAct::CloseBay:
+            settings.push_back(thingsSetting("Repair bays"));
+            break;
+        case MCEventAct::End:
+            settings.push_back(stateSetting("The player", {"Wins", "Loses", "Wins if the objectives are done"}));
+            break;
         case MCEventAct::Orders:
             break;
     }
@@ -906,6 +1365,12 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
             if (const auto forces = static_cast<int32_t>(ForcesOf(_mission.Kind).size()); chosen >= 0)
             {
                 ask().Force = chosen < forces ? std::optional(chosen) : std::nullopt;
+
+                if (ask().Ask == MCEventAsk::Near)
+                {
+                    const std::vector<int32_t> trains = offeredTrains();
+                    ask().Train = chosen > forces && !trains.empty() ? trains.front() : 0;
+                }
             }
 
             break;
@@ -916,8 +1381,14 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
         case EventSettingId::Number:
         {
             // 0 is all of them where the text has so many: a field without a number isn't that.
-            const bool isCount = std::ranges::contains(settings(), EventSettingId::HowMany, &EventSetting::id);
-            number() = isCount && chosen == 0 ? -1 : chosen;
+            const std::vector<EventSetting> all = settings();
+            const bool isCount = std::ranges::contains(all, EventSettingId::HowMany, &EventSetting::id);
+            const auto field = std::ranges::find(all, EventSettingId::Number, &EventSetting::id);
+            const bool isTaken =
+                isAct() && act().Act == MCEventAct::Counter && act().Change == MCCounterChange::Add && number() < 0;
+            // Less than none can be meant where a number may be that.
+            const int32_t none = field != all.end() && field->least < 0 ? field->least - 1 : -1;
+            number() = isCount && chosen == 0 ? -1 : !value.has_value() ? none : isTaken ? -chosen : chosen;
             break;
         }
         case EventSettingId::Within:
@@ -970,14 +1441,151 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
         {
             if (const std::vector<int32_t> offered = offeredTrains(); place < offered.size())
             {
-                act().Train = offered[place];
+                train() = offered[place];
+            }
+
+            if (!isAct())
+            {
+                std::erase_if(ask().Cars, [this](int32_t car) { return car > carCount(); });
             }
 
             break;
         }
         default:
+            setSoloValue(id, chosen);
             break;
     }
+}
+
+void EventPartEdit::setSoloValue(EventSettingId id, int32_t chosen)
+{
+    const auto place = static_cast<size_t>(chosen);
+
+    switch (id)
+    {
+        case EventSettingId::Fall:
+        {
+            seconds() = chosen;
+            return;
+        }
+        case EventSettingId::Scatter:
+        {
+            number() = chosen;
+            return;
+        }
+        case EventSettingId::Spoken:
+        {
+            act().Spoken = chosen;
+            return;
+        }
+        case EventSettingId::Music:
+        {
+            act().Music = chosen;
+            return;
+        }
+        default:
+            break;
+    }
+
+    if (chosen < 0)
+    {
+        return;
+    }
+
+    switch (id)
+    {
+        case EventSettingId::Kept:
+        {
+            if (const std::vector<std::string> offered = offeredKept(); place < offered.size())
+            {
+                kept() = offered[place];
+            }
+
+            break;
+        }
+        case EventSettingId::Follow:
+        {
+            if (const std::vector<std::string> offered = offeredUnits(); place < offered.size())
+            {
+                act().Named = offered[place];
+            }
+
+            break;
+        }
+        case EventSettingId::Source:
+            setSource(chosen);
+            break;
+        case EventSettingId::Compare:
+            ask().Compare = static_cast<MCEventCompare>(chosen);
+            break;
+        case EventSettingId::Loss:
+            ask().Loss = static_cast<MCUnitLoss>(chosen);
+            break;
+        case EventSettingId::Change:
+        {
+            const int32_t many = (std::max)(std::abs(number()), 1);
+            act().Change = chosen == SET_TO          ? MCCounterChange::Set
+                           : chosen == SET_BY_CHANCE ? MCCounterChange::ByChance
+                                                     : MCCounterChange::Add;
+            number() = chosen == TAKE_AWAY ? -many : many;
+            break;
+        }
+        case EventSettingId::Caller:
+            act().Team = chosen == 1 ? std::optional(MCEventForce::Second) : std::nullopt;
+            break;
+        case EventSettingId::Awake:
+            ask().IsAwake = chosen == 1;
+            break;
+        case EventSettingId::Contact:
+        {
+            if (act().Act == MCEventAct::Contact)
+            {
+                act().IsFirst = chosen != NO_CONTACT;
+                act().OnSensors = chosen == CONTACT_ON_SENSORS;
+                break;
+            }
+
+            act().IsSilent = chosen == 1;
+            break;
+        }
+        case EventSettingId::Asleep:
+            act().IsSilent = chosen == 1;
+            break;
+        case EventSettingId::OwnSounds:
+        {
+            // The game's own for it, to start with.
+            act().Spoken = chosen == SOUNDS_BY_NUMBER ? MCEventWords::VoiceNumbers[act().IsFirst ? 0 : 1] : 0;
+            act().Music = 0;
+            act().IsSilent = chosen == NO_SOUNDS;
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void EventPartEdit::setSource(int32_t chosen)
+{
+    const std::vector<int32_t> trains = offeredTrains();
+
+    if (!isAct())
+    {
+        ask().Train = chosen == OF_TRAIN && !trains.empty() ? trains.front() : 0;
+        ask().Number = 0;
+        return;
+    }
+
+    if (act().Act == MCEventAct::Marker)
+    {
+        const std::vector<std::string> offered = offeredUnits();
+        act().Train = chosen == WITH_TRAIN && !trains.empty() ? trains.front() : 0;
+        act().Named = chosen == WITH_UNIT && !offered.empty() ? offered.front() : std::string();
+        return;
+    }
+
+    const std::vector<std::string> offered = offeredKept();
+    act().Named = chosen == COUNTER_PICTURE && !offered.empty() ? offered.front() : std::string();
+    act().Number = chosen == PLAIN_PICTURE ? PLAIN_NUMBER : 0;
 }
 
 void EventPartEdit::setText(EventSettingId id, const std::string& text)
@@ -987,6 +1595,10 @@ void EventPartEdit::setText(EventSettingId id, const std::string& text)
     if (id == EventSettingId::Line)
     {
         act().Line = text;
+    }
+    else if (id == EventSettingId::Kept)
+    {
+        kept() = text;
     }
     else if (id == EventSettingId::Clock)
     {
@@ -1016,6 +1628,13 @@ void EventPartEdit::setTicked(EventSettingId id, size_t name, bool isTicked)
     if (id == EventSettingId::Units)
     {
         set(units(), offeredUnits());
+    }
+    else if (id == EventSettingId::Cars)
+    {
+        std::vector<int32_t> cars(static_cast<size_t>(carCount()));
+        std::iota(cars.begin(), cars.end(), 1);
+        set(ask().Cars, cars);
+        std::ranges::sort(ask().Cars);
     }
     else
     {
@@ -1086,6 +1705,18 @@ void EventPartEdit::setPicked(EventSettingId id, const MCMapCell& cell)
         return;
     }
 
+    if (wanted() == EventPick::Prize)
+    {
+        // A vehicle stands before what is behind it.
+        const EditorObject* const there = _map.moverAt(cell.Col, cell.Row);
+
+        if (there != nullptr && std::ranges::contains(offeredVehicles(), there->name))
+        {
+            tick({.Name = there->name, .Cell = std::nullopt});
+            return;
+        }
+    }
+
     if (EditorObject* building = buildingOn(_map, cell); building != nullptr)
     {
         if (const std::string why = unfit(*building); !why.empty())
@@ -1146,12 +1777,12 @@ bool EventPartEdit::canAddAmong() const
 
 bool EventPartEdit::canEditAmong(size_t line) const
 {
-    return line < ask().Among.size() && canEdit(ask().Among[line], {_where.list, _where.event, true});
+    return line < ask().Among.size() && canEdit(ask().Among[line], {_where.list, _where.event, _where.depth + 1});
 }
 
 EventPartEdit EventPartEdit::editAmong(std::optional<size_t> line) const
 {
-    return EventPartEdit(_map, _mission, {_where.list, _where.event, true},
+    return EventPartEdit(_map, _mission, {_where.list, _where.event, _where.depth + 1},
                          line.has_value() ? std::optional<EventPart>(ask().Among[*line]) : std::nullopt);
 }
 
@@ -1214,8 +1845,25 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
                     return setting.choices.empty() ? "The mission has no objectives yet." : "Choose an objective.";
                 case EventSettingId::Train:
                     return setting.choices.empty() ? "The mission has no trains." : "Choose a train.";
+                case EventSettingId::Kept:
+                    return setting.choices.empty()
+                               ? std::format("No event has a {0} yet. First add an action that {1} one.", Lower(name),
+                                             keptKind() == MCEventAct::Timer     ? "starts"
+                                             : keptKind() == MCEventAct::Counter ? "changes"
+                                                                                 : "turns on")
+                               : std::format("Choose a {}.", Lower(name));
+                case EventSettingId::Follow:
+                    return setting.choices.empty() ? "The map has no units yet." : "Choose a unit.";
                 default:
+                {
+                    if (!isAct() && ask().Ask == MCEventAsk::Gate)
+                    {
+                        return setting.choices.empty() ? std::string(NO_GATES)
+                                                       : "Choose a gate, or pick one on the map.";
+                    }
+
                     return "Choose a building, or pick one on the map.";
+                }
             }
         }
         case EventSettingKind::Number:
@@ -1230,7 +1878,11 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
             return _badClock.has_value() || seconds() < setting.least ? "Type minutes and seconds, as 2:30."
                                                                       : std::string();
         case EventSettingKind::Text:
-            return setting.text.empty() ? "Type the message." : std::string();
+            return !setting.text.empty()                ? std::string()
+                   : setting.id == EventSettingId::Kept ? std::format("Type a name for the {}.", Lower(name))
+                                                        : "Type the message.";
+        case EventSettingKind::Salvage:
+            return salvage().empty() ? "Choose the parts." : std::string();
         case EventSettingKind::Names:
         {
             const auto ticked = static_cast<size_t>(std::ranges::count(setting.names, true, &EventName::isTicked));
@@ -1240,7 +1892,12 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
                 return setting.nothing;
             }
 
-            return ticked == 0 ? (setting.id == EventSettingId::Units ? "Tick a unit." : "Tick a building.")
+            const auto* const does = std::get_if<MCEventAction>(&_part);
+            const bool hasVehicles = !isMatch() && does != nullptr && does->Act == MCEventAct::Capture;
+            return ticked == 0                     ? (setting.id == EventSettingId::Units  ? "Tick a unit."
+                                                      : setting.id == EventSettingId::Cars ? "Tick a car."
+                                                      : hasVehicles                        ? "Tick a building or a vehicle."
+                                                                                           : "Tick a building.")
                    : ticked > MCEventLimit::Things ? std::format("Tick {} at most.", MCEventLimit::Things)
                                                    : std::string();
         }
@@ -1280,9 +1937,20 @@ EventPart EventPartEdit::part() const
     MCEventCondition asked = ask();
 
     // Units ticked before a side was chosen stay ticked here, but the condition isn't about them.
-    if (asked.Force.has_value())
+    if (asked.Force.has_value() || asked.Train > 0)
     {
         asked.Units.clear();
+    }
+
+    // Nor about what else it could be about.
+    if (asked.Train > 0)
+    {
+        asked.Force.reset();
+        asked.Things = asked.Ask == MCEventAsk::Destroyed ? std::vector<MCEventThing>() : std::move(asked.Things);
+    }
+    else
+    {
+        asked.Cars.clear();
     }
 
     if (_isNot)
@@ -1305,9 +1973,13 @@ EventPick EventPartEdit::wanted() const
                 return EventPick::Place;
             case MCEventAct::Destroy:
             case MCEventAct::Damage:
+            case MCEventAct::Power:
+            case MCEventAct::Contact:
                 return EventPick::BuildingOrWall;
             case MCEventAct::Capture:
-                return EventPick::Capturable;
+                return isMatch() ? EventPick::Capturable : EventPick::Prize;
+            case MCEventAct::Salvage:
+                return EventPick::Prize;
             default:
                 return EventPick::Building;
         }
@@ -1319,6 +1991,8 @@ EventPick EventPartEdit::wanted() const
             return EventPick::Place;
         case MCEventAsk::Captured:
             return EventPick::Capturable;
+        case MCEventAsk::Gate:
+            return EventPick::Building;
         default:
             return EventPick::BuildingOrWall;
     }
@@ -1326,16 +2000,20 @@ EventPick EventPartEdit::wanted() const
 
 std::string EventPartEdit::unfit(const EditorObject& object) const
 {
+    const bool isAboutGates = isAct() ? act().Act == MCEventAct::Gate : ask().Ask == MCEventAsk::Gate;
+    const bool isAboutBays = isAct() && act().Act == MCEventAct::CloseBay;
+
     switch (wanted())
     {
         case EventPick::Capturable:
+        case EventPick::Prize:
             return objectLibrary->isCapturable(object.id) ? "" : "can't be captured";
         case EventPick::BuildingOrWall:
             return objectLibrary->isDestroyable(object.id) ? "" : "can't be destroyed";
         default:
-            return isAct() && act().Act == MCEventAct::Gate && objectIdClass(object.id) != OBJECT_CLASS_GATE
-                       ? "isn't a gate"
-                       : "";
+            return isAboutGates && objectIdClass(object.id) != OBJECT_CLASS_GATE ? "isn't a gate"
+                   : isAboutBays && !objectLibrary->isBay(object.id)             ? "isn't a repair bay"
+                                                                                 : "";
     }
 }
 
@@ -1353,10 +2031,10 @@ EventPartEdit::NamedBuildings EventPartEdit::namedBuildings() const
 
 bool EventPartEdit::isAtOnePlace() const
 {
-    return isAct()
-               ? act().Act == MCEventAct::Reveal || act().Act == MCEventAct::Strike ||
-                     act().Act == MCEventAct::Earthquake
-               : ask().Ask == MCEventAsk::Captured || ask().Ask == MCEventAsk::Damaged || ask().Ask == MCEventAsk::Near;
+    return isAct() ? act().Act == MCEventAct::Reveal || act().Act == MCEventAct::Strike ||
+                         act().Act == MCEventAct::Earthquake || act().Act == MCEventAct::Salvage
+                   : ask().Ask == MCEventAsk::Captured || ask().Ask == MCEventAsk::Damaged ||
+                         ask().Ask == MCEventAsk::Near || ask().Ask == MCEventAsk::Gate;
 }
 
 std::vector<MCEventThing> EventPartEdit::offeredThings() const
@@ -1370,6 +2048,12 @@ std::vector<MCEventThing> EventPartEdit::offeredThings() const
         {
             offered.push_back({.Name = object->name, .Cell = std::nullopt});
         }
+    }
+
+    if (wanted() == EventPick::Prize)
+    {
+        std::ranges::transform(offeredVehicles(), std::back_inserter(offered),
+                               [](const std::string& name) { return MCEventThing{.Name = name}; });
     }
 
     std::ranges::sort(offered, comesBefore, &MCEventThing::Name);
@@ -1386,9 +2070,67 @@ std::vector<MCEventThing> EventPartEdit::offeredThings() const
     return offered;
 }
 
+std::vector<std::string> EventPartEdit::offeredVehicles() const
+{
+    std::vector<std::string> offered;
+
+    for (const EditorObject* mover : _map.movers)
+    {
+        if (objectIdClass(mover->id) == OBJECT_CLASS_VEHICLE && !objectLibrary->isInfantry(mover->id))
+        {
+            offered.push_back(mover->name);
+        }
+    }
+
+    return offered;
+}
+
+std::string EventPartEdit::salvageOwner() const
+{
+    return things().empty() ? std::string() : things().front().Name;
+}
+
+std::optional<MCEventAct> EventPartEdit::keptKind() const
+{
+    if (isAct())
+    {
+        // A building's picture may be a counter's number.
+        return act().Act == MCEventAct::Animation ? MCEventAct::Counter
+               : act().Act == MCEventAct::Switch || act().Act == MCEventAct::Counter || act().Act == MCEventAct::Timer
+                   ? std::optional(act().Act)
+                   : std::nullopt;
+    }
+
+    return ask().Ask == MCEventAsk::Switch    ? std::optional(MCEventAct::Switch)
+           : ask().Ask == MCEventAsk::Counter ? std::optional(MCEventAct::Counter)
+           : ask().Ask == MCEventAsk::Timer   ? std::optional(MCEventAct::Timer)
+                                              : std::nullopt;
+}
+
+std::vector<std::string> EventPartEdit::offeredKept() const
+{
+    const std::optional<MCEventAct> kind = keptKind();
+    std::vector<std::string> offered =
+        kind.has_value() ? MCKeptInEvents(_mission.Events, *kind) : std::vector<std::string>();
+
+    // One that the mission's text has here alone.
+    if (kind.has_value() && !kept().empty())
+    {
+        addOnce(offered, kept());
+    }
+
+    return offered;
+}
+
+int32_t EventPartEdit::carCount() const
+{
+    return static_cast<int32_t>(std::ranges::count(_mission.TrainCars, train(), &MCMissionTrainCar::Train));
+}
+
 bool EventPartEdit::isFit(const MCMissionUnitSource& unit) const
 {
-    return !isAct() || unit.Entry == (act().Act == MCEventAct::Wake ? MCUnitEntry::Asleep : MCUnitEntry::OutOfPlay);
+    return !isAct() || act().Act == MCEventAct::Marker ||
+           unit.Entry == (act().Act == MCEventAct::Wake ? MCUnitEntry::Asleep : MCUnitEntry::OutOfPlay);
 }
 
 std::vector<std::string> EventPartEdit::offeredUnits() const
@@ -1458,7 +2200,9 @@ EventName EventPartEdit::nameOf(const MCEventThing& thing, const NamedBuildings&
     }
     else if (const auto found = buildings.find(thing.Name); found == buildings.end())
     {
-        named.type = NOT_ON_THE_MAP;
+        const auto unit = wanted() == EventPick::Prize ? _mission.FindUnit(thing.Name) : std::nullopt;
+        named.type = unit.has_value() ? unit->get().Type : std::string(NOT_ON_THE_MAP);
+        named.side = unit.has_value() ? sideText(_mission.Kind, unit->get().Side) : std::string();
     }
     else
     {
@@ -1512,6 +2256,15 @@ int32_t EventPartEdit::state() const
             const std::span<const int32_t> sides = sidesOffered();
             return static_cast<int32_t>(std::ranges::find(sides, act().Side) - sides.begin());
         }
+        case MCEventAct::Alarm:
+            return !act().IsFirst ? ALARM_STOPS : act().IsSilent ? ALARM_SILENT : ALARM_SOUNDS;
+        case MCEventAct::Support:
+            return act().Support;
+        case MCEventAct::End:
+            return static_cast<int32_t>(act().Ending);
+        case MCEventAct::Sound:
+            return static_cast<int32_t>(std::ranges::find(MCEventWords::SoundNumbers, act().Number) -
+                                        MCEventWords::SoundNumbers.begin());
         default:
             return act().IsFirst ? 0 : 1;
     }
@@ -1536,6 +2289,24 @@ void EventPartEdit::setState(int32_t choice)
         case MCEventAct::Side:
             act().Side = sidesOffered()[static_cast<size_t>(choice)];
             break;
+        case MCEventAct::Alarm:
+        {
+            act().IsFirst = choice != ALARM_STOPS;
+            act().IsSilent = choice == ALARM_SILENT;
+            break;
+        }
+        case MCEventAct::Support:
+            act().Support = choice;
+            break;
+        case MCEventAct::End:
+            act().Ending = static_cast<MCEventEnding>(choice);
+            break;
+        case MCEventAct::Sound:
+        {
+            const auto place = static_cast<size_t>(choice);
+            act().Number = place < MCEventWords::SoundNumbers.size() ? MCEventWords::SoundNumbers[place] : 0;
+            break;
+        }
         default:
             act().IsFirst = choice == 0;
             break;

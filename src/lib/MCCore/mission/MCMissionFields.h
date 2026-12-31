@@ -663,6 +663,32 @@ namespace MCMissionFields
             isFirst = word == 0;
         }
 
+        /// <summary>A number, or a list of them.</summary>
+        void Numbers(std::string_view key, std::vector<int32_t>& numbers, int32_t least, int32_t most)
+        {
+            const MCNodeRef node = Member(key, MCNeed::Must);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            const bool isOne = !node->get().Value.is_array();
+
+            for (const MCJsonNode& item : isOne ? std::vector{node->get()} : node->get().Items)
+            {
+                if (const std::optional<int32_t> number = NumberOf(item, key, least, most); number.has_value())
+                {
+                    numbers.push_back(*number);
+                }
+            }
+
+            if (!isOne && node->get().Items.empty())
+            {
+                Empty(key);
+            }
+        }
+
         /// <summary>A name, or a list of them.</summary>
         void NameOrNames(std::string_view key, std::vector<std::string>& names, size_t most)
         {
@@ -1213,6 +1239,11 @@ namespace MCMissionFields
             Put(key, WordAt(words, isFirst ? 0 : 1), need == MCNeed::Must || isFirst != start);
         }
 
+        void Numbers(std::string_view key, const std::vector<int32_t>& numbers, int32_t, int32_t)
+        {
+            Put(key, numbers.size() == 1 ? MCOrderedJson(numbers.front()) : MCOrderedJson(numbers), true);
+        }
+
         void NameOrNames(std::string_view key, const std::vector<std::string>& names, size_t)
         {
             Put(key, names.size() == 1 ? MCOrderedJson(names.front()) : MCOrderedJson(names), true);
@@ -1315,7 +1346,8 @@ namespace MCMissionFields
 
         static std::string WordAt(MCWords words, int32_t place)
         {
-            return std::string(words[static_cast<size_t>(place)]);
+            const auto at = static_cast<size_t>(place);
+            return at < words.size() ? std::string(words[at]) : std::string();
         }
 
         void Put(std::string_view key, MCOrderedJson value, bool isSaid)

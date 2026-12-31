@@ -679,7 +679,7 @@
 #define IDC_EVENT_UP                  2405
 #define IDC_EVENT_DOWN                2406
 #define IDC_EVENT_NAME                2407
-#define IDC_EVENT_AGAIN               2408
+#define IDC_EVENT_TIMES               2408
 #define IDC_EVENT_WHEN_LIST           2409
 #define IDC_EVENT_ONLY_IF_LIST        2410
 #define IDC_EVENT_DO_LIST             2411
@@ -747,6 +747,11 @@
 #define IDC_BUILDING_SALVAGE          2481
 #define IDC_BUILDING_SALVAGE_EDIT     2482
 #define IDS_SALVAGE_OF_S              2483
+#define IDS_EVENT_ALL_OF              2484
+#define IDS_EVENT_ONCE                2485
+#define IDS_EVENT_EACH_TIME           2486
+#define IDS_EVENT_ALL_THE_WHILE       2487
+#define IDS_EVENT_SALVAGE             2488
 #define IDC_EVENT_SETTING_FIRST       2500
 #define IDC_EVENT_SETTING_LAST        2579
 
