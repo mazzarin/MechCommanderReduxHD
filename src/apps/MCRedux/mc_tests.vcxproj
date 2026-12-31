@@ -1226,6 +1226,9 @@
     <ClCompile Include="tests\MissionSaveTests.cpp" />
     <ClCompile Include="tests\MissionSourceTests.cpp" />
     <ClCompile Include="tests\MissionTests.cpp" />
+    <ClCompile Include="tests\ModCommandTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\ModPackageTests.cpp" />
     <ClCompile Include="tests\ModsMenuTests.cpp" />
     <ClCompile Include="tests\ModsTests.cpp" />

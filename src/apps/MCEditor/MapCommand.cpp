@@ -61,40 +61,31 @@ namespace
     constexpr std::array<std::string_view, 2> FOLDER_OPTIONS = {"--data", "-d"};
     constexpr std::string_view OPTION_START = "--";
 
-    /// <summary>What a verb takes besides a map's name and --json: its options, and a list of changes.</summary>
-    struct Verb
+    const CommandSet& mapCommands()
     {
-        std::string_view name;
-        CommandReport (*run)(const CommandOptions&);
-        std::vector<std::string_view> options;
-        bool takesList = false;
-        /// <summary>What its first word is; empty for a verb that takes none.</summary>
-        std::string_view takes = "a map's name";
-
-        size_t words() const { return (takes.empty() ? 0 : 1) + (takesList ? 1 : 0); }
-    };
-
-    const std::vector<Verb>& verbs()
-    {
-        static const std::vector<Verb> ALL = {
-            {.name = "check", .run = checkCommand, .options = {}},
-            {.name = "build", .run = buildCommand, .options = {}},
-            {.name = "show", .run = showCommand, .options = {"--at", "--size", "--types"}},
-            {.name = "picture", .run = pictureCommand, .options = {"--at", "--size", "--out"}},
-            {.name = "new",
-             .run = newCommand,
-             .options = {"--size", "--ground", "--water", "--forest", "--hills", "--seed", "--solo", "--from"}},
-            {.name = "read", .run = readCommand, .options = {}},
-            {.name = "play", .run = playCommand, .options = {"--minutes", "--attack", "--solo"}},
-            {.name = "edit", .run = editCommand, .options = {}, .takesList = true},
-            {.name = "campaign",
-             .run = campaignCommand,
-             .options = {"--check", "--build"},
-             .takes = "the name of a campaign's text, without .campaign.json"},
-            {.name = "pack", .run = packCommand, .options = {"--author", "--version", "--out"}},
-            {.name = "add", .run = addCommand, .options = {}, .takes = "a map's package: a .mcgmap or .dpk file"},
-            {.name = "remove", .run = removeCommand, .options = {}},
-            {.name = "list", .run = listCommand, .options = {}, .takes = ""}};
+        static const CommandSet ALL = {
+            .option = MAP_COMMAND_OPTION,
+            .thing = "map",
+            .usage = USAGE,
+            .verbs = {
+                {.name = "check", .run = checkCommand, .options = {}},
+                {.name = "build", .run = buildCommand, .options = {}},
+                {.name = "show", .run = showCommand, .options = {"--at", "--size", "--types"}},
+                {.name = "picture", .run = pictureCommand, .options = {"--at", "--size", "--out"}},
+                {.name = "new",
+                 .run = newCommand,
+                 .options = {"--size", "--ground", "--water", "--forest", "--hills", "--seed", "--solo", "--from"}},
+                {.name = "read", .run = readCommand, .options = {}},
+                {.name = "play", .run = playCommand, .options = {"--minutes", "--attack", "--solo"}},
+                {.name = "edit", .run = editCommand, .options = {}, .takesList = true},
+                {.name = "campaign",
+                 .run = campaignCommand,
+                 .options = {"--check", "--build"},
+                 .takes = "the name of a campaign's text, without .campaign.json"},
+                {.name = "pack", .run = packCommand, .options = {"--author", "--version", "--out"}},
+                {.name = "add", .run = addCommand, .options = {}, .takes = "a map's package: a .mcgmap or .dpk file"},
+                {.name = "remove", .run = removeCommand, .options = {}},
+                {.name = "list", .run = listCommand, .options = {}, .takes = ""}}};
         return ALL;
     }
 
@@ -135,6 +126,12 @@ namespace
         return true;
     }
 #endif
+
+    std::filesystem::path& playerFolder()
+    {
+        static std::filesystem::path folder;
+        return folder;
+    }
 
     /// <summary>Whether the option at <paramref name="place"/> has a value after it, which another option isn't.</summary>
     template <typename Word> bool hasValue(std::span<const Word> words, size_t place)
@@ -242,7 +239,7 @@ namespace
     }
 
     /// <summary>The command line's words read, or what's wrong with them.</summary>
-    CommandResult<CommandOptions> readArguments(std::span<const std::string> arguments, const Verb& verb)
+    CommandResult<CommandOptions> readArguments(std::span<const std::string> arguments, const CommandVerb& verb)
     {
         CommandOptions options{.verb = std::string(verb.name)};
         std::vector<std::string> words;
@@ -312,67 +309,68 @@ namespace
                                                                verb.name));
         }
 
-        if (words.size() > wanted)
+        if (words.size() - wanted > verb.mayTake)
         {
-            return std::unexpected(std::format("{} doesn't take \"{}\"{}", verb.name, words[wanted],
+            return std::unexpected(std::format("{} doesn't take \"{}\"{}", verb.name, words[wanted + verb.mayTake],
                                                wanted == 0 ? "." : " as well. A name with a space goes in quotes."));
         }
 
         options.name = verb.takes.empty() ? "" : words[0];
         options.list = verb.takesList ? words[1] : "";
+        options.more.assign(words.begin() + static_cast<std::ptrdiff_t>(wanted), words.end());
         return options;
     }
+}
 
-    CommandReport run(std::span<const std::string> arguments)
+CommandReport runCommandSet(const CommandSet& commands, std::span<const std::string> arguments)
+{
+    const std::string first = arguments.empty() ? "" : arguments[0];
+    const auto verb = std::ranges::find(commands.verbs, first, &CommandVerb::name);
+
+    if (verb == commands.verbs.end())
     {
-        const std::string first = arguments.empty() ? "" : arguments[0];
-        const auto verb = std::ranges::find(verbs(), first, &Verb::name);
+        std::vector<std::string> names;
+        std::ranges::transform(commands.verbs, std::back_inserter(names),
+                               [](const CommandVerb& known) { return std::string(known.name); });
+        CommandReport report = CommandReport::notRun(
+            first.empty() || first.starts_with(OPTION_START)
+                ? std::format("Say what to do with the {}.", commands.thing)
+                : std::format("\"{}\" isn't something {} does{}", first, commands.option, didYouMean(first, names)));
+        report.text += "\n";
+        report.text += commands.usage;
+        return report;
+    }
 
-        if (verb == verbs().end())
-        {
-            std::vector<std::string> names;
-            std::ranges::transform(verbs(), std::back_inserter(names),
-                                   [](const Verb& known) { return std::string(known.name); });
-            CommandReport report = CommandReport::notRun(
-                first.empty() || first.starts_with("--")
-                    ? std::string("Say what to do with the map.")
-                    : std::format("\"{}\" isn't something --map does{}", first, didYouMean(first, names)));
-            report.text += "\n";
-            report.text += USAGE;
-            return report;
-        }
+    std::error_code error;
+    const std::filesystem::path startFolder = std::filesystem::current_path(error);
+    CommandResult<CommandOptions> options = readArguments(arguments, *verb);
 
-        std::error_code error;
-        const std::filesystem::path startFolder = std::filesystem::current_path(error);
-        CommandResult<CommandOptions> options = readArguments(arguments, *verb);
+    if (!options)
+    {
+        return CommandReport::notRun(options.error());
+    }
 
-        if (!options)
-        {
-            return CommandReport::notRun(options.error());
-        }
+    options->startFolder = startFolder;
+    static_cast<void>(takeSaid());
 
-        options->startFolder = startFolder;
-        static_cast<void>(takeSaid());
-
-        try
-        {
-            CommandReport report = verb->run(*options);
-            // What the verb hasn't passed on itself.
-            addSaid(report, takeSaid());
-            return report;
-        }
-        catch (CException* exception)
-        {
-            constexpr UINT MESSAGE_SIZE = 0x200;
-            char message[MESSAGE_SIZE] = {};
-            exception->GetErrorMessage(message, MESSAGE_SIZE);
-            exception->Delete();
-            return CommandReport::notRun(std::format("The editor stopped: {}", utf8(message)));
-        }
-        catch (const std::exception& exception)
-        {
-            return CommandReport::notRun(std::format("The editor stopped: {}", exception.what()));
-        }
+    try
+    {
+        CommandReport report = verb->run(*options);
+        // What the verb hasn't passed on itself.
+        addSaid(report, takeSaid());
+        return report;
+    }
+    catch (CException* exception)
+    {
+        constexpr UINT MESSAGE_SIZE = 0x200;
+        char message[MESSAGE_SIZE] = {};
+        exception->GetErrorMessage(message, MESSAGE_SIZE);
+        exception->Delete();
+        return CommandReport::notRun(std::format("The editor stopped: {}", utf8(message)));
+    }
+    catch (const std::exception& exception)
+    {
+        return CommandReport::notRun(std::format("The editor stopped: {}", exception.what()));
     }
 }
 
@@ -406,6 +404,7 @@ MapCommandLine mapCommandLineOf(std::span<const std::string_view> words)
         }
         else if (words[i] != MAP_COMMAND_OPTION)
         {
+            // --mod stays: it tells the commands apart.
             line.arguments.emplace_back(words[i]);
         }
     }
@@ -421,11 +420,22 @@ void setMapCommandFolder(const std::filesystem::path& folder)
     SetEditorDataPath((error ? folder : whole).string().c_str());
 }
 
+void setMapCommandPlayer(const std::filesystem::path& folder)
+{
+    playerFolder() = folder;
+}
+
+const std::filesystem::path& commandPlayerFolder()
+{
+    return playerFolder();
+}
+
 int runMapCommand(std::span<const std::string> arguments, std::ostream& out)
 {
     const bool json = std::ranges::contains(arguments, "--json");
-    const CommandReport report =
-        std::ranges::contains(arguments, MOD_COMMAND_OPTION) ? modCommand(arguments) : run(arguments);
+    std::vector<std::string> words(arguments.begin(), arguments.end());
+    const bool isMod = std::erase(words, MOD_COMMAND_OPTION) != 0;
+    const CommandReport report = runCommandSet(isMod ? modCommands() : mapCommands(), words);
 
     if (json)
     {
@@ -520,6 +530,23 @@ std::string utf8(const char* text)
     }
 #endif
     return MCWindows1252::Utf8Of(text);
+}
+
+std::filesystem::path pathFrom(const CommandOptions& options, const std::string& file)
+{
+    return (options.startFolder / std::filesystem::path(std::u8string(file.begin(), file.end()))).lexically_normal();
+}
+
+std::string pathText(const std::filesystem::path& path)
+{
+    const std::u8string text = path.generic_u8string();
+    return {text.begin(), text.end()};
+}
+
+std::string sizeText(uintmax_t bytes)
+{
+    constexpr uintmax_t KILOBYTE = 1024;
+    return std::format("{} KB", (bytes + KILOBYTE - 1) / KILOBYTE);
 }
 
 std::string cellText(int32_t col, int32_t row)

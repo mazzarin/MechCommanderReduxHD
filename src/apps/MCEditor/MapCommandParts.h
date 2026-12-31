@@ -16,6 +16,7 @@
 #include "MapDocument.h"
 #include "MissionForce.h"
 #include "TileLibrary.h"
+#include "logistics/MCModPackage.h"
 #include "mission/MCCampaignSource.h"
 #include "mission/MCMissionSource.h"
 
@@ -95,9 +96,38 @@ struct CommandOptions
     int32_t forest = 0;
     int32_t hills = 0;
     int32_t seed = 1;
+    /// <summary>The words after those its verb needs (CommandVerb::mayTake).</summary>
+    std::vector<std::string> more;
     /// <summary>The folder the command was started in: a file named without its folder is there.</summary>
     std::filesystem::path startFolder;
 };
+
+/// <summary>What a verb takes besides --json: its words, its options, and a list of changes.</summary>
+struct CommandVerb
+{
+    std::string_view name;
+    CommandReport (*run)(const CommandOptions&);
+    std::vector<std::string_view> options;
+    bool takesList = false;
+    /// <summary>What its first word is; empty for a verb that takes none.</summary>
+    std::string_view takes = "a map's name";
+    /// <summary>How many more words it may have, which it doesn't need.</summary>
+    size_t mayTake = 0;
+
+    size_t words() const { return (takes.empty() ? 0 : 1) + (takesList ? 1 : 0); }
+};
+
+/// <summary>A command: what starts it, what it works on, its own help and its verbs.</summary>
+struct CommandSet
+{
+    std::string_view option;
+    std::string_view thing;
+    std::string_view usage;
+    std::vector<CommandVerb> verbs;
+};
+
+/// <summary>Runs the verb of <paramref name="commands"/> that <paramref name="arguments"/> start with.</summary>
+CommandReport runCommandSet(const CommandSet& commands, std::span<const std::string> arguments);
 
 /// <summary>A message the editor showed, in UTF-8, and what a question of its was answered.</summary>
 struct SaidMessage
@@ -262,6 +292,14 @@ CommandResult<CellArea> areaOf(const EditorMap& map, const CommandOptions& optio
 std::string utf8(const char* text);
 std::string cellText(int32_t col, int32_t row);
 MCOrderedJson cellJson(int32_t col, int32_t row);
+/// <summary>The file or folder <paramref name="file"/> names from where the command was started.</summary>
+std::filesystem::path pathFrom(const CommandOptions& options, const std::string& file);
+/// <summary>A path as the reports have it: UTF-8, with / between folders.</summary>
+std::string pathText(const std::filesystem::path& path);
+/// <summary>The player's folder (setMapCommandPlayer); empty when it isn't known.</summary>
+const std::filesystem::path& commandPlayerFolder();
+/// <summary>A file's size in a sentence: "12 KB".</summary>
+std::string sizeText(uintmax_t bytes);
 /// <summary>"1 tree", "2 trees".</summary>
 std::string counted(size_t count, std::string_view one, std::string_view many);
 /// <summary>The map's sides' names, as the mission's text has them.</summary>
@@ -330,5 +368,22 @@ CommandReport addCommand(const CommandOptions& options);
 CommandReport removeCommand(const CommandOptions& options);
 CommandReport listCommand(const CommandOptions& options);
 
-/// <summary>The mod command, all of whose words are <paramref name="arguments"/>.</summary>
-CommandReport modCommand(std::span<const std::string> arguments);
+// The mod command's (MOD_COMMAND_OPTION).
+const CommandSet& modCommands();
+CommandReport modCheckCommand(const CommandOptions& options);
+CommandReport modListCommand(const CommandOptions& options);
+CommandReport modAddCommand(const CommandOptions& options);
+CommandReport modRemoveCommand(const CommandOptions& options);
+CommandReport modPackCommand(const CommandOptions& options);
+
+/// <summary>The game's own files, which a mod is read against; or why they can't be read.</summary>
+CommandResult<MCModBase> openModBase();
+/// <summary>"Faster Maxim 1.2, by Wren".</summary>
+std::string modText(const MCModPackage::MCFacts& facts);
+MCOrderedJson modJson(const MCModPackage::MCFacts& facts);
+/// <summary>
+/// Adds what the game leaves out of a mod to a report, each line after <paramref name="indent"/>, and to the mod's
+/// <paramref name="json"/>.
+/// </summary>
+void addLeftOut(CommandReport& report, MCOrderedJson& json, const std::vector<MCModPackage::MCLeftOut>& leftOut,
+                std::string_view indent);

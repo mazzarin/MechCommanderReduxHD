@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "logistics/MCAddedMaps.h"
@@ -22,6 +23,9 @@ struct MapPackAsked
     std::string author;
     std::string version;
 };
+
+/// <summary>The names in <paramref name="author"/>, with commas between.</summary>
+std::vector<std::string> authorsIn(std::string_view author);
 
 /// <summary>The file what's kept with map <paramref name="name"/> for its packages is in.</summary>
 CString mapPackPath(const CString& name);

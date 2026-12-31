@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "MapCommandParts.h"
-#include "EditorFiles.h"
+#include "MapPack.h"
 #include "lib/MCFitText.h"
 #include "logistics/MCMapPackage.h"
 #include "logistics/MCModChanges.h"
@@ -8,23 +8,31 @@
 #include <format>
 #include <map>
 
-// The mod command (MapCommand.h's MOD_COMMAND_OPTION): mods read against the game and joined, with nothing written.
+// The mod command (MapCommand.h's MOD_COMMAND_OPTION): its verbs, and check: mods read against the game and joined, with
+// nothing written. The verbs that write are ModCommandFolder.cpp's.
 
 namespace
 {
     constexpr std::string_view USAGE =
-        "--mod check <folder or zip> [more mods] [--data <game folder>] [--json]\n"
+        "--mod <what> <folder, zip or name> [options] [--data <game folder>] [--json]\n"
         "\n"
-        "Tells what each mod changes in the game, and what the game can't use in it. With more\n"
-        "than one, it also tells where two mods change the same thing: the first one is used.\n"
-        "Put each mod in its own folder or zip. Nothing is changed or added.\n"
+        "  check <folder or zip> [more mods]\n"
+        "                   what each mod changes in the game, and what the game can't use in\n"
+        "                   it; with more than one, also where two mods change the same thing:\n"
+        "                   the first one is used\n"
+        "  pack <folder> [file.zip]\n"
+        "                   the mod as one file to send, or FOLDER.zip in this folder; the first\n"
+        "                   time it also writes the mod's mod.json, with --author \"a name\" and\n"
+        "                   --version 1.2, or 1 without it\n"
+        "  add <folder or zip>\n"
+        "                   puts a copy in the game's Mods folder, off; turn it on in MODS\n"
+        "  remove <mod>     puts an added mod in the system's Trash or Recycle Bin\n"
+        "  list             the added mods, which are on, and why the game can't use one\n"
         "\n"
-        "The exit code is 0 when the game can use all of it, 1 when something is left out, and\n"
-        "2 when it couldn't run.\n";
+        "Put each mod in its own folder or zip. A name with a space goes in quotes.\n"
+        "The exit code is 0 when it's done, 1 when check or pack finds something in the mod that\n"
+        "the game leaves out, and 2 when it couldn't run.\n";
 
-    constexpr std::string_view CHECK = "check";
-    constexpr std::string_view JSON_OPTION = "--json";
-    constexpr std::string_view OPTION_START = "--";
     constexpr std::string_view INDENT = "  ";
     /// <summary>How long a value may be to be shown as it was and is.</summary>
     constexpr size_t LONGEST_SHOWN = 40;
@@ -239,30 +247,14 @@ namespace
 
     void addMod(CommandReport& report, const MCModRead& mod, const ThingNames& names)
     {
-        const MCModPackage::MCFacts& facts = mod.Facts;
-        MCOrderedJson json = {{"name", facts.Name},
-                              {"id", facts.Id},
-                              {"version", facts.Version},
-                              {"authors", facts.Authors},
-                              {"summary", facts.Summary},
-                              {"changes", MCOrderedJson::array()},
-                              {"leftOut", MCOrderedJson::array()}};
-        report.text += std::format("{}{}{}\n", facts.Name, facts.Version.empty() ? "" : " " + facts.Version,
-                                   facts.Authors.empty() ? "" : ", by " + MCMapPackage::NamesOf(facts.Authors));
+        MCOrderedJson json = modJson(mod.Facts);
+        // As a report of the game's says it.
+        json["fingerprint"] = MCModChanges::Fingerprint(mod);
+        json["changes"] = MCOrderedJson::array();
+        report.text += modText(mod.Facts) + "\n";
         addChanges(report, json, mod, names);
-
-        if (!mod.LeftOut.empty())
-        {
-            report.text += "The game leaves out:\n";
-            report.end = CommandEnd::Mistakes;
-        }
-
-        for (const MCModPackage::MCLeftOut& left : mod.LeftOut)
-        {
-            report.text += std::format("{}{}: {}\n", INDENT, left.File, left.Why);
-            json["leftOut"].push_back({{"file", left.File}, {"why", left.Why}});
-        }
-
+        addLeftOut(report, json, mod.LeftOut, "");
+        report.end = mod.LeftOut.empty() ? report.end : CommandEnd::Mistakes;
         report.text += '\n';
         report.json["mods"].push_back(std::move(json));
     }
@@ -292,43 +284,75 @@ namespace
     }
 }
 
-CommandReport modCommand(std::span<const std::string> arguments)
+const CommandSet& modCommands()
 {
-    std::vector<std::string> words;
+    constexpr std::string_view FOLDER_OR_ZIP = "a mod: its folder or zip";
+    static const CommandSet ALL = {
+        .option = MOD_COMMAND_OPTION,
+        .thing = "mod",
+        .usage = USAGE,
+        .verbs = {{.name = "check", .run = modCheckCommand, .options = {}, .takes = FOLDER_OR_ZIP, .mayTake = SIZE_MAX},
+                  {.name = "pack",
+                   .run = modPackCommand,
+                   .options = {"--author", "--version"},
+                   .takes = "a mod's folder",
+                   .mayTake = 1},
+                  {.name = "add", .run = modAddCommand, .options = {}, .takes = FOLDER_OR_ZIP},
+                  {.name = "remove", .run = modRemoveCommand, .options = {}, .takes = "a mod's name"},
+                  {.name = "list", .run = modListCommand, .options = {}, .takes = ""}}};
+    return ALL;
+}
 
-    for (const std::string& argument : arguments)
+CommandResult<MCModBase> openModBase()
+{
+    const std::optional<std::string> why = whyNotGameFolder();
+    return why.has_value() ? CommandResult<MCModBase>(std::unexpected(*why)) : MCModBase::Open(editorPlaces().Game);
+}
+
+std::string modText(const MCModPackage::MCFacts& facts)
+{
+    return std::format("{}{}{}", facts.Name, facts.Version.empty() ? "" : " " + facts.Version,
+                       facts.Authors.empty() ? "" : ", by " + MCMapPackage::NamesOf(facts.Authors));
+}
+
+MCOrderedJson modJson(const MCModPackage::MCFacts& facts)
+{
+    return {{"name", facts.Name},
+            {"id", facts.Id},
+            {"version", facts.Version},
+            {"authors", facts.Authors},
+            {"summary", facts.Summary}};
+}
+
+void addLeftOut(CommandReport& report, MCOrderedJson& json, const std::vector<MCModPackage::MCLeftOut>& leftOut,
+                std::string_view indent)
+{
+    json["leftOut"] = MCOrderedJson::array();
+    report.text += leftOut.empty() ? "" : std::format("{}The game leaves out:\n", indent);
+
+    for (const MCModPackage::MCLeftOut& left : leftOut)
     {
-        if (argument.starts_with(OPTION_START) && argument != MOD_COMMAND_OPTION && argument != JSON_OPTION)
-        {
-            return CommandReport::notRun(
-                std::format("{} isn't an option of {}.\n\n{}", argument, MOD_COMMAND_OPTION, USAGE));
-        }
-
-        if (!argument.starts_with(OPTION_START))
-        {
-            words.push_back(argument);
-        }
+        report.text += std::format("{}{}{}: {}\n", indent, INDENT, left.File, left.Why);
+        json["leftOut"].push_back({{"file", left.File}, {"why", left.Why}});
     }
+}
 
-    if (words.size() < 2 || words.front() != CHECK)
-    {
-        return CommandReport::notRun(std::string(USAGE));
-    }
+CommandReport modCheckCommand(const CommandOptions& options)
+{
+    const CommandResult<MCModBase> base = openModBase();
 
-    const std::expected<MCModBase, std::string> base =
-        MCModBase::Open(std::filesystem::path(static_cast<LPCTSTR>(EditorDataPath())));
-
-    if (!base.has_value())
+    if (!base)
     {
         return CommandReport::notRun(base.error());
     }
 
+    std::vector<std::string> words = {options.name};
+    words.insert(words.end(), options.more.begin(), options.more.end());
     std::vector<MCModRead> mods;
 
-    for (const std::string& word : words | std::views::drop(1))
+    for (const std::string& word : words)
     {
-        const std::filesystem::path path(std::u8string(word.begin(), word.end()));
-        std::expected<MCModPackage::MCMod, std::string> mod = MCModPackage::Read(path, *base);
+        std::expected<MCModPackage::MCMod, std::string> mod = MCModPackage::Read(pathFrom(options, word), *base);
 
         if (!mod.has_value())
         {

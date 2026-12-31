@@ -60,7 +60,8 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MissionReadBackTests.cpp PROPERTIES
+                            ${MC_SRC}/apps/MCRedux/tests/MissionReadBackTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/ModCommandTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 # The window's tests run it unseen, by a script.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorBuildingBoxTests.cpp

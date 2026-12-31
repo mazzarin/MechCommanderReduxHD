@@ -484,6 +484,9 @@
     <ClCompile Include="tests\MissionTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\ModCommandTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\ModPackageTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

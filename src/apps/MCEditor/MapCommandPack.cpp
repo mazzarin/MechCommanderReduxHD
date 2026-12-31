@@ -16,31 +16,11 @@ namespace
     using MCMapPackage::MCKind;
     using MCMapPackage::MCList;
 
-    constexpr uint64_t KILOBYTE = 1024;
-
-    std::filesystem::path& playerFolder()
-    {
-        static std::filesystem::path folder;
-        return folder;
-    }
-
     MCAddedMaps::MCPlaces gamePlaces()
     {
         MCAddedMaps::MCPlaces places = editorPlaces();
-        places.User = playerFolder();
+        places.User = commandPlayerFolder();
         return places;
-    }
-
-    std::filesystem::path pathFrom(const CommandOptions& options, const std::string& file)
-    {
-        return (options.startFolder / std::filesystem::path(std::u8string(file.begin(), file.end())))
-            .lexically_normal();
-    }
-
-    std::string pathText(const std::filesystem::path& path)
-    {
-        const std::u8string text = path.generic_u8string();
-        return {text.begin(), text.end()};
     }
 
     std::string_view kindOf(const MCList& list)
@@ -137,9 +117,9 @@ namespace
         report.json["file"] = pathText(path);
         report.json["bytes"] = error ? 0 : bytes;
         report.text +=
-            std::format("{}\n  {}, {}, {} KB\n  Whoever gets it puts it in the {} folder of the game's folder.\n",
+            std::format("{}\n  {}, {}, {}\n  Whoever gets it puts it in the {} folder of the game's folder.\n",
                         pathText(path), factsText(packed), counted(packed.Files.size(), "file", "files"),
-                        error ? 0 : (bytes + KILOBYTE - 1) / KILOBYTE, MCAddedMaps::Folder);
+                        sizeText(error ? 0 : bytes), MCAddedMaps::Folder);
     }
 
     CommandReport packCampaignCommand(const CommandOptions& options)
@@ -305,11 +285,6 @@ CommandReport removeCommand(const CommandOptions& options)
     report.text =
         std::format("Removed {}\n", removed->List.Facts.File.empty() ? removed->FileName() : factsText(removed->List));
     return report;
-}
-
-void setMapCommandPlayer(const std::filesystem::path& folder)
-{
-    playerFolder() = folder;
 }
 
 CommandReport listCommand(const CommandOptions&)

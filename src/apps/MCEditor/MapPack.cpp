@@ -65,22 +65,6 @@ namespace
                                                : text.substr(first, text.find_last_not_of(' ') - first + 1);
     }
 
-    /// <summary>The names in <paramref name="author"/>, with commas between.</summary>
-    std::vector<std::string> authorsIn(std::string_view author)
-    {
-        std::vector<std::string> authors;
-
-        for (const auto part : std::views::split(author, ','))
-        {
-            if (const std::string_view name = trimmed(std::string_view(part.begin(), part.end())); !name.empty())
-            {
-                authors.emplace_back(name);
-            }
-        }
-
-        return authors;
-    }
-
     /// <summary>What the map needs of the game, in the words a room's file has for it.</summary>
     std::vector<std::string> needsOf(const EditorMap& map)
     {
@@ -376,6 +360,21 @@ std::optional<std::string> whyMapNotBuilt(DaoDatabase& database, const CString& 
     // The script made then includes the map maker's own part, and calls what that had: whatever else in it changes, the
     // game reads it as it is.
     return ownScriptOf(name) == ownScriptIn(name) ? std::nullopt : std::optional(changed(OWN_SCRIPT_SUFFIX));
+}
+
+std::vector<std::string> authorsIn(std::string_view author)
+{
+    std::vector<std::string> authors;
+
+    for (const auto part : std::views::split(author, ','))
+    {
+        if (const std::string_view name = trimmed(std::string_view(part.begin(), part.end())); !name.empty())
+        {
+            authors.emplace_back(name);
+        }
+    }
+
+    return authors;
 }
 
 MCAddedMaps::MCPlaces editorPlaces()

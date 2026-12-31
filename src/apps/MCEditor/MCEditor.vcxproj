@@ -237,6 +237,7 @@
     <ClCompile Include="MissionTextFile.cpp" />
     <ClCompile Include="MissionWriteBack.cpp" />
     <ClCompile Include="ModCommand.cpp" />
+    <ClCompile Include="ModCommandFolder.cpp" />
     <ClCompile Include="MoverObject.cpp" />
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
@@ -1284,7 +1285,8 @@
     <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblTokenLists.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionScripts.h" />
   </ItemGroup>
-  <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), shared from MCCore,
+  <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), and the same for mods
+       (logistics/MCModPackage.h, logistics/MCModsFolder.h), shared from MCCore,
        which the editor doesn't link: plain C++, without the precompiled header, with what a script includes
        (abl/MCAblIncludes.h). Their SHA-256 (lib/MCSha256.h) includes
        MCCore's own stdafx.h, and is libsodium's, below. -->
@@ -1307,10 +1309,16 @@
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCModPackage.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCModsFolder.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCPackedFiles.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\platform\MCSafePath.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\platform\MCTrash.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\lib\MCSha256.cpp">
@@ -1323,8 +1331,10 @@
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCMapPackage.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCModChanges.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCModPackage.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCModsFolder.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCPackedFiles.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCSafePath.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\platform\MCTrash.h" />
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCSha256.h" />
   </ItemGroup>
   <!-- libsodium 1.0.22 (src\lib\libsodium-1.0.22, ISC), the files MCInstaller.vcxproj links for SHA-256, with its settings

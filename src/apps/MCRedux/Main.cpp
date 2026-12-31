@@ -174,6 +174,10 @@ namespace
         "  --map add <file> | remove <map> | list [--json]\n"
         "                 - Puts a map someone sent (.mcgmap) in the game's Maps folder, takes\n"
         "                   one out or lists them\n"
+        "  --mod check | pack | add | remove | list [--json]\n"
+        "                 - Says what a mod changes in the game, packs it as one zip to send, puts\n"
+        "                   it in the game's Mods folder, takes it out or lists those there;\n"
+        "                   --mod alone says how\n"
 #endif
         "  --user         - Where saves, prefs and temp files go (default: the SDL pref path)\n"
         "  --campaign <id> - Start in the fan campaign the install's Campaigns\\<id> holds,\n"
@@ -555,8 +559,9 @@ namespace
 
         if (!ended.has_value())
         {
-            Report(std::format("{} runs {}, and it couldn't be started (error {}).",
-                               MCFileSystem::ToUtf8(editor.filename()), MAP_COMMAND_OPTION, ended.error()),
+            Report(std::format("{} runs {} and {}, and it couldn't be started (error {}).",
+                               MCFileSystem::ToUtf8(editor.filename()), MAP_COMMAND_OPTION, MOD_COMMAND_OPTION,
+                               ended.error()),
                    true);
             return MAP_COMMAND_NOT_RUN;
         }

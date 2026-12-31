@@ -50,7 +50,9 @@ void setMapCommandGame(const std::filesystem::path& program);
 /// </summary>
 void setMapCommandProgram(const std::filesystem::path& program);
 
-/// <summary>Has list tell of the added maps as the game does that keeps the player's files in <paramref name="folder"/>.</summary>
+/// <summary>
+/// Has list tell of the added maps and mods as the game does that keeps the player's files in <paramref name="folder"/>.
+/// </summary>
 void setMapCommandPlayer(const std::filesystem::path& folder);
 
 /// <summary>

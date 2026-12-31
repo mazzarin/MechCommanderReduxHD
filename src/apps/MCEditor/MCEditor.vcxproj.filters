@@ -194,6 +194,7 @@
     <ClCompile Include="MissionTextFile.cpp" />
     <ClCompile Include="MissionWriteBack.cpp" />
     <ClCompile Include="ModCommand.cpp" />
+    <ClCompile Include="ModCommandFolder.cpp" />
     <ClCompile Include="MoverObject.cpp" />
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
