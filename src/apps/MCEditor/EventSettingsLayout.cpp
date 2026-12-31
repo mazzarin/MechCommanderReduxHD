@@ -27,8 +27,7 @@ std::vector<EventSetting> EventSettings::shapesOf(std::vector<EventSetting> sett
     for (EventSetting& setting : settings)
     {
         setting.value.reset();
-        // A field that takes less than none is another than one of digits alone.
-        setting.least = (std::max)((std::min)(setting.least, 0), -1);
+        // Another least comes with another choice, which can change the number too: the field is made again.
         setting.most = 0;
         setting.text.clear();
         setting.col.reset();

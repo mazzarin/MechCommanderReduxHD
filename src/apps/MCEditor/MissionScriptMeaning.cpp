@@ -1116,7 +1116,10 @@ bool ScriptMeaning::isOfGone(std::string_view said) const
         return false;
     }
 
-    const std::optional<int32_t> number = wholeNumberOf(said.substr(1, said.find_first_not_of(Digits, 1) - 1));
+    // "#4200+8" is another.
+    const size_t end = (std::min)(said.find_first_not_of(Digits, 1), said.size());
+    const bool isAlone = end == said.size() || said[end] == ')' || said[end] == ',';
+    const std::optional<int32_t> number = isAlone ? wholeNumberOf(said.substr(1, end - 1)) : std::nullopt;
     return number.has_value() && _numbers.isGone(*number);
 }
 

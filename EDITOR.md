@@ -1049,7 +1049,7 @@ A solo mission also has these conditions:
 | **Decide an objective** | The objective is a success or a failure. |
 | **Change a building's side** | The buildings go to a different side. This is not a capture. |
 | **Allow or refuse a capture** | Units can or cannot capture the buildings. |
-| **Sound or stop the alarm** | The alarm of the base starts or stops. |
+| **Sound or stop the alarm** | The alarm of the base starts or stops. After a stop, **The alarm was raised** is still true, and its seconds continue from the first start. |
 | **Make an earthquake** | An earthquake occurs around the position. It causes damage to buildings, and 'Mechs can fall. |
 | **Set a train's speed** | The train runs at this speed. At the speed 0, it stops. Only a copy of a mission that has a train has this action. |
 
@@ -1066,7 +1066,7 @@ A solo mission also has these actions:
 | **Put salvage in a building** | The player gets these parts for the capture of the building or the vehicle. A vehicle with parts can always be captured. |
 | **Give the player a strike** | The player gets more artillery strikes, sensor probes or camera drones. A player who has five or more of that type gets none. |
 | **Play a sound** | The game plays one of its sounds. |
-| **Close repair bays** | The repair bays do no more repairs. |
+| **Close repair bays** | The units of the map do not go to these repair bays. The units of the player can still use them. |
 | **End the mission** | The mission ends. The player wins or loses. |
 
 Some actions have more settings in a solo mission:
@@ -2230,7 +2230,7 @@ A solo mission also has these conditions:
 | `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. A unit that is on the first of these orders continues it from its position, with the new speed, tactic and distance to engage. Refer to [Orders in the File](#orders-in-the-file). An order that can have a `"target"` must have one here. `"destroy structure"` must have a `"target"` or a `"wall"`. |
 | `"say": "The gate is open."` | A line of text shows in the chat. In a solo mission, it shows above the battle. |
 | `"voice": "objective complete"` | The computer speaks one of its lines. |
-| `"alarm": "on"` | The alarm of the base starts. `"off"` stops it. |
+| `"alarm": "on"` | The alarm of the base starts. `"off"` stops its sound. `"alarm": "raised"` is still true then. |
 | `"destroy": ["bridge gate"]` | This destroys the buildings. |
 | `"damage": ["lab"]`, `"to": 50` | The buildings get damage, to 50 percent. |
 | `"side": ["tower"]`, `"is": "team 1"` | The buildings go to a different side. This is not a capture. |
@@ -2248,7 +2248,7 @@ A solo mission also has these actions:
 | Action | Result |
 |---|---|
 | `"switch": "ambush"`, `"is": "on"` | The switch goes on. `"off"` is also possible. |
-| `"counter": "captures"`, `"change": "add"`, `"number": 1` | The counter gets 1 more. A number below 0 takes away. `"set"` gives it the number. `"by chance"` gives it a number from 0 to this number, which is from 1 to 9,999. |
+| `"counter": "captures"`, `"change": "add"`, `"number": 1` | The counter gets 1 more. A number below 0 takes away. `"set"` gives it the number. `"by chance"` gives it a number from 0 to this number, which is from 1 to 9,999. If there is no number, it is 1. |
 | `"timer": "help"`, `"seconds": 30` | The timer starts at 30 seconds. |
 | `"power": ["tower"]`, `"is": "off"` | The buildings go off. `"on"` is also possible. To stop the turrets of a generator, write the turrets, not the generator. |
 | `"contact": ["tower"]`, `"is": "shown"` | The buildings are contacts for the player when a unit sees them. With `"on sensors": true`, the sensors also find them. `"hidden"` is also possible. |
@@ -2256,7 +2256,7 @@ A solo mission also has these actions:
 | `"salvage": "lab"`, `"parts": { "ER PPC": 3 }` | The player gets these parts for the capture of the building or the vehicle. A vehicle with parts can always be captured. |
 | `"support": "sensor probe"`, `"number": 1` | The player gets one more. A player who has five or more gets none. `"small artillery"`, `"large artillery"`, `"camera drone"` and `"by chance"` are also possible. |
 | `"sound": "transmitter"` | The game plays the sound. `"alarm"`, `"perimeter alarm"`, `"orbital gun"` or the number of a sound are also possible. |
-| `"close repair bay": ["bay 1"]` | The repair bays do no more repairs. Units with `"repairs at"` go to a different bay. |
+| `"close repair bay": ["bay 1"]` | The units of the map do not go to these repair bays. Units with `"repairs at"` go to a different bay. The units of the player can still use them. |
 | `"end mission": "won"` | The mission ends. `"lost"` and `"by its objectives"` are also possible. |
 
 These settings are for a solo mission only:

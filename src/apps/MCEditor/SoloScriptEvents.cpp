@@ -194,7 +194,7 @@ namespace
 
             _map.events.insert(_map.events.end(), std::make_move_iterator(_events.begin()),
                                std::make_move_iterator(_events.end()));
-            return {.lines = std::move(_taken), .firstOf = std::move(_firstOf)};
+            return {.lines = std::move(_taken), .placeOf = std::move(_placeOf)};
         }
 
     private:
@@ -859,6 +859,9 @@ namespace
 
                 if (same != _events.end())
                 {
+                    std::pair<size_t, size_t>& place = _placeOf[same->Name];
+                    place = {(std::min)(place.first, _statement), (std::max)(place.second, _statement)};
+
                     for (const MCEventAction& act : deed.does)
                     {
                         std::vector<std::string>& units = same->Do.back().Units;
@@ -884,7 +887,7 @@ namespace
             }
 
             _events.push_back({.Name = nameFor(deed.does.front().Act), .When = {*deed.when}, .Do = deed.does});
-            _firstOf[_events.back().Name] = _statement;
+            _placeOf[_events.back().Name] = {_statement, _statement};
             return true;
         }
 
@@ -915,7 +918,7 @@ namespace
         std::set<size_t> _taken;
         /// <summary>The first line of the statement now read, and of the one that each event is for, by its name.</summary>
         size_t _statement = 0;
-        std::map<std::string, size_t> _firstOf;
+        std::map<std::string, std::pair<size_t, size_t>> _placeOf;
         /// <summary>The statements that have a word.</summary>
         std::map<std::string, std::vector<const ScriptStatement*>> _naming;
         std::vector<Touch> _touches;

@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <span>
 #include <utility>
 
 using namespace MCMissionFields;
@@ -384,8 +385,16 @@ namespace
                     break;
                 }
                 case MCEventAsk::UnitsLeft:
+                {
                     Units(path, key, ask.Units);
+
+                    if (ask.IsAwake)
+                    {
+                        OnlyForSolo(path, AwakeKey);
+                    }
+
                     break;
+                }
                 case MCEventAsk::Fighting:
                 {
                     Units(path, key, ask.Units);
@@ -471,6 +480,11 @@ namespace
 
             for (size_t i = 0; count > 0 && i < ask.Cars.size(); i++)
             {
+                if (std::ranges::contains(std::span(ask.Cars).first(i), ask.Cars[i]))
+                {
+                    Note(std::format("{}/{}/{}", path, key, i), std::format("car {} is there twice", ask.Cars[i]));
+                }
+
                 if (ask.Cars[i] > count)
                 {
                     Note(std::format("{}/{}/{}", path, key, i),
@@ -542,10 +556,19 @@ namespace
 
                     break;
                 }
+                case MCEventAct::Counter:
+                {
+                    // One without a number of its own.
+                    if (act.Change == MCCounterChange::ByChance && act.Number < 1)
+                    {
+                        Note(path, std::format("{} needs {} of 1 or more", Quoted("by chance"), Quoted("number")));
+                    }
+
+                    break;
+                }
                 case MCEventAct::Wait:
                 case MCEventAct::Voice:
                 case MCEventAct::Switch:
-                case MCEventAct::Counter:
                 case MCEventAct::Timer:
                 case MCEventAct::Sound:
                 case MCEventAct::Support:

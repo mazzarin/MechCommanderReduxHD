@@ -60,6 +60,8 @@ struct ScriptWorld
     /// <summary>Whether the save's script stops an alarm's sound once nobody is near what a perimeter alarm watches.</summary>
     bool hasPerimeterAlarms = false;
     bool hasTimeLimit = false;
+    /// <summary>Whether the mission gives the player one unit of its own, and no more: it is the last of theirs.</summary>
+    bool hasOneJoining = false;
 };
 
 /// <summary>What a script does in each pass in which all of <see cref="when"/> is so.</summary>
@@ -84,8 +86,9 @@ constexpr bool isForMany(MCEventAct act)
 /// <summary>
 /// Gives each objective that <paramref name="does"/> decides its voice, which an event has with it: the one between it
 /// and the next, or any where there is but one objective. One without stays silent. It is decided once.
+/// <paramref name="objectives"/> are the mission's: a voice that an event wouldn't have by itself is kept by its number.
 /// </summary>
-void giveVoices(std::vector<MCEventAction>& does);
+void giveVoices(std::vector<MCEventAction>& does, const std::vector<ScriptWorld::Objective>& objectives);
 
 struct ScriptRules
 {

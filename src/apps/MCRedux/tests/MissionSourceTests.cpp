@@ -1913,6 +1913,7 @@ TEST_CASE("a solo mission's events with switches, lost units and salvage say wha
     constexpr std::string_view NoSuchChance = "events, falls, do: \"number\" must be a whole number from 1 to 9999";
     CHECK_EQ(withAct("{ \"counter\": \"tally\", \"change\": \"by chance\", \"number\": 10000 }"), NoSuchChance);
     CHECK_EQ(withAct("{ \"counter\": \"tally\", \"change\": \"by chance\", \"number\": 0 }"), NoSuchChance);
+    CHECK_EQ(withAct("{ \"counter\": \"tally\", \"change\": \"by chance\" }"), "");
     CHECK_EQ(withAct("{ \"strike\": [50, 50], \"seconds\": 3 }"), "");
     CHECK_EQ(withAct("{ \"strike\": [50, 50], \"seconds\": 2 }"),
              "events, falls, do: \"seconds\" must be a whole number from 3 to 60");
@@ -1956,6 +1957,10 @@ TEST_CASE("a match's events have no gate as it is, no hidden side and no silent 
              "5: acts: \"side\" needs a building's name");
     CHECK_EQ(mistakesOf(R"({ "objective": 1, "of": "team 1", "is": "done", "silent": true })"),
              "5: events, acts, do: \"silent\" isn't known here; it may have \"objective\", \"of\" or \"is\"");
+    CHECK_EQ(MistakesWith(Title, std::string(Title).append(
+                                     R"("events": { "acts": { "when": { "units left": "team 1", "at most": 0,)"
+                                     R"( "awake": true }, "do": { "alarm": "on" } } },)")),
+             "5: acts: \"awake\" is for a solo mission");
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

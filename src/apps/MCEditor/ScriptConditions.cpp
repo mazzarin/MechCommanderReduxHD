@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <optional>
 
 namespace
@@ -182,6 +183,11 @@ MCEventCondition ScriptConditions::never()
 bool ScriptConditions::isAlways(const MCEventCondition& ask)
 {
     return ask.Ask == MCEventAsk::AllOf && ask.Among.empty();
+}
+
+bool ScriptConditions::hasChance(const MCEventCondition& ask)
+{
+    return ask.Ask == MCEventAsk::Chance || std::ranges::any_of(ask.Among, hasChance);
 }
 
 bool ScriptConditions::isNever(const MCEventCondition& ask)
@@ -367,8 +373,10 @@ MCEventCondition ScriptConditions::after(const MCEventAction& act, const MCEvent
             // It has 7 after one more when it has 6 before.
             if (act.Change == MCCounterChange::Add)
             {
+                constexpr int64_t Most = (std::numeric_limits<int32_t>::max)() / 2;
                 MCEventCondition before = ask;
-                before.Number -= act.Number;
+                before.Number = static_cast<int32_t>(
+                    std::clamp(static_cast<int64_t>(ask.Number) - static_cast<int64_t>(act.Number), -Most, Most));
                 return before;
             }
 

@@ -50,14 +50,15 @@ namespace
 
     /// <summary>
     /// Whether <paramref name="small"/> has a meaning in every mission's script, or begins as a name the map editor numbers:
-    /// "Event3Times", "Objective_0_Decided", "Unit3Told".
+    /// "Event3Times", "Objective_0_Decided", "Unit3Told". So has that of a script file of the mission's.
     /// </summary>
     bool IsScripts(std::string_view small)
     {
         constexpr std::array<std::string_view, 14> Numbered = {"event",    "held",  "any",  "objective", "obj_",
                                                                "refused_", "order", "told", "switch",    "counter",
                                                                "timer",    "own",   "unit", "lop"};
-        return MCScriptWords.contains(std::format(" {} ", small)) ||
+        return MCScriptWords.contains(std::format(" {} ", small)) || small == "missionorders" ||
+               small.starts_with("missionbrain_") ||
                std::ranges::any_of(
                    Numbered, [small](std::string_view start)
                    { return small.starts_with(start) && small.find_first_of("0123456789_") != small.npos; });
@@ -96,6 +97,12 @@ MCKeptNames::MCKeptNames(const std::vector<MCMissionEvent>& events, const std::v
             // Nothing outside reads a timer: what it is in the script is no time that anybody knows.
             const bool isOwn = flag == 0 && (kind == MCEventAct::Timer || !IsMadeAsName(small) || IsScripts(small) ||
                                              used.contains(small));
+
+            while (isOwn && used.contains(Small(std::vformat(numbered, std::make_format_args(number)))))
+            {
+                number++;
+            }
+
             _names.emplace(std::pair(kind, name), flag != 0 ? std::format("Flag{}", flag)
                                                   : isOwn   ? std::vformat(numbered, std::make_format_args(number))
                                                             : name);

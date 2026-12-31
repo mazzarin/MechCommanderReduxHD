@@ -552,9 +552,7 @@ namespace
                         : std::format("give {} to {}", Things(act.Things),
                                       WordAt(_isMatch ? MCWords(MatchSides) : MCWords(SoloSides),
                                              static_cast<size_t>(act.Side)))) +
-                   (!act.IsSilent           ? ""
-                    : act.Things.size() > 1 ? ", not as contacts"
-                                            : ", not as a contact");
+                   (!act.IsSilent ? "" : ", with the same contacts as before");
         }
 
         static std::string Gate(const MCEventAction& act)

@@ -48,6 +48,7 @@ namespace MCMissionFields
     inline constexpr std::string_view PartsKey = "parts";
     inline constexpr std::string_view SilentKey = "silent";
     inline constexpr std::string_view HiddenKey = "hidden";
+    inline constexpr std::string_view AwakeKey = "awake";
     inline constexpr std::string_view AsleepKey = "asleep";
     /// <summary>For "at least": every one of them.</summary>
     inline constexpr std::array<std::string_view, 1> AllWord = {"all"};
@@ -163,7 +164,7 @@ namespace MCMissionFields
             {
                 io.WordOrNames(key, ask.Force, ask.Units, forces, MCEventLimit::Things);
                 io.Number("at most", ask.Number, 0, MCEventLimit::Units);
-                io.Flag("awake", ask.IsAwake);
+                io.Flag(AwakeKey, ask.IsAwake);
                 break;
             }
             case MCEventAsk::Fighting:
@@ -411,6 +412,13 @@ namespace MCMissionFields
                 io.Text(key, act.Named, MCNeed::Must, MCMissionLimit::Name);
                 DescribeKind(io, "change", act.Change, MCEventWords::Changes, MCNeed::Must);
                 const bool isByChance = act.Change == MCCounterChange::ByChance;
+
+                if constexpr (!std::is_const_v<T>)
+                {
+                    // One or none, where the text has no number.
+                    act.Number = isByChance ? 1 : act.Number;
+                }
+
                 io.Number(NumberKey, act.Number, isByChance ? 1 : -MCEventLimit::Count,
                           isByChance ? MCEventLimit::Chance : MCEventLimit::Count, NoStart);
                 break;

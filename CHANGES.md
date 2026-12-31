@@ -502,6 +502,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   guest's vehicles did when the host's game went silent and they drove on to the edge.
 - A unit still slowing down as its way is planned again, or Elementals with more than one move queued, no longer stops the
   game with "Bad Move Goal" (OB-327): it plans its way again from where it is.
+- A mission's script that gives a building a moving picture it doesn't have no longer has the game read memory past its
+  pictures (OB-328): the building shows its plain one.
 - A missing target, owner, pilot or appearance no longer crashes combat, the interface, the briefing or the mission
   results.
 - An artillery strike, explosion, fire or train meeting an object without a type no longer hangs the game.

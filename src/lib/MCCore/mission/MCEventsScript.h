@@ -218,8 +218,11 @@ public:
     MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
                    const std::vector<int32_t>& awaited, bool isMatch);
 
-    /// <summary>The act of theirs that wins the objective at <paramref name="place"/>, the first where several do.</summary>
-    MCScriptAct WinOf(size_t place) const;
+    /// <summary>
+    /// The acts of theirs that win the objective at <paramref name="place"/>: the first of each voice and music that they
+    /// have.
+    /// </summary>
+    std::vector<MCScriptAct> WinsOf(size_t place) const;
 
     /// <summary>The variables the events need, each with the value it starts at (none for one that needs none).</summary>
     std::vector<MCScriptVariable> Variables() const;

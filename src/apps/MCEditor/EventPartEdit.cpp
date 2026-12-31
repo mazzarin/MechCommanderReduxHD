@@ -1085,7 +1085,7 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
 
             if (!isMatch())
             {
-                settings.push_back(choiceSetting(EventSettingId::Contact, "Then they are", {"Contacts", "Not contacts"},
+                settings.push_back(choiceSetting(EventSettingId::Contact, "Then they are", {"Contacts", "As before"},
                                                  act().IsSilent ? 1 : 0));
             }
 
@@ -1120,7 +1120,7 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
                 break;
             }
 
-            const bool isOwn = !act().IsSilent && (act().Spoken > 0 || act().Music > 0);
+            const bool isOwn = !act().IsSilent && (act().Spoken != 0 || act().Music != 0);
             const int32_t sounds = chosenOr(EventSettingId::OwnSounds, act().IsSilent ? NO_SOUNDS
                                                                        : isOwn        ? SOUNDS_BY_NUMBER
                                                                                       : USUAL_SOUNDS);
@@ -1569,7 +1569,7 @@ void EventPartEdit::setSoloValue(EventSettingId id, int32_t chosen)
             break;
         case EventSettingId::Change:
         {
-            const int32_t many = (std::max)(std::abs(number()), 1);
+            const int32_t many = (std::max)(std::abs(number()), chosen == SET_BY_CHANCE ? 1 : 0);
             act().Change = chosen == SET_TO          ? MCCounterChange::Set
                            : chosen == SET_BY_CHANCE ? MCCounterChange::ByChance
                                                      : MCCounterChange::Add;

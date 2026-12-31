@@ -599,7 +599,7 @@ std::vector<std::string> scriptWords(std::string_view text)
     {
         const size_t end = wordEnd(text, at);
 
-        if (text[at] != ' ')
+        if (!std::isspace(static_cast<unsigned char>(text[at])))
         {
             words.emplace_back(text.substr(at, end - at));
         }

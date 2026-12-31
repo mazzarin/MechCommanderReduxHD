@@ -60,8 +60,8 @@ struct ScriptAsEvents
 {
     /// <summary>Its lines that those are for: a copy doesn't need them.</summary>
     std::set<size_t> lines;
-    /// <summary>The first line of the statement that each event, by its name, is for.</summary>
-    std::map<std::string, size_t> firstOf;
+    /// <summary>The first lines of the first and the last statement that each event, by its name, is for.</summary>
+    std::map<std::string, std::pair<size_t, size_t>> placeOf;
 };
 
 /// <summary>

@@ -1700,7 +1700,7 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     CHECK(!arrivingCopy.own.contains("objectCreate"));
     // Its script has a building be no contact as the mission starts, then one that sensors find: the last counts, but for one
     // that another line makes no contact.
-    CHECK(eventsOf(document).contains("  - Give SiloN to the player and the allies, not as a contact\n"
+    CHECK(eventsOf(document).contains("  - Give SiloN to the player and the allies, with the same contacts as before\n"
                                       "  - Show SiloN as a contact, on sensors too\n"));
     CHECK(eventsOf(document).contains("  - Stop showing DblSiloN as a contact\n"));
 

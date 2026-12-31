@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include "EditorPlayedMap.h"
+#include "../../MCEditor/EventSettingsLayout.h"
 #include "../../MCEditor/MissionEvents.h"
 #include "../../MCEditor/MissionEventsEdit.h"
 
@@ -394,7 +395,7 @@ TEST_CASE("Events box: a number that is emptied or too great is asked for, in ev
     const MCEditorTestGame game("events-edit-numbers");
     size_t numbers = 0;
 
-    const auto checkNumbers = [&numbers](const EventPartEdit& part, std::string_view kind)
+    const auto checkNumbers = [&numbers](const EventPartEdit& part, size_t place)
     {
         if (!part.mistake().empty())
         {
@@ -408,7 +409,7 @@ TEST_CASE("Events box: a number that is emptied or too great is asked for, in ev
                 continue;
             }
 
-            const MCTest::Scope scope(std::format("{}: {}", kind, setting.caption));
+            const MCTest::Scope scope(std::format("{}: {}", part.kinds()[place], setting.caption));
             numbers++;
 
             for (const std::optional<int32_t> value :
@@ -417,6 +418,18 @@ TEST_CASE("Events box: a number that is emptied or too great is asked for, in ev
                 EventPartEdit changed = part;
                 changed.setValue(setting.id, value);
                 CHECK(changed.mistake().contains(": t") || changed.mistake().contains(": there is only"));
+
+                // A picture without a number is the building's plain one.
+                if (part.kinds()[place] == "Change a building's picture")
+                {
+                    continue;
+                }
+
+                // Back from another kind, it is asked for still.
+                const std::string mistake = changed.mistake();
+                changed.setKind(place == 0 ? 1 : 0);
+                changed.setKind(place);
+                CHECK_EQ(changed.mistake(), mistake);
             }
         }
     };
@@ -433,7 +446,7 @@ TEST_CASE("Events box: a number that is emptied or too great is asked for, in ev
             {
                 EventPartEdit part = edit.editLine(event, list, std::nullopt);
                 part.setKind(kind);
-                checkNumbers(part, part.kinds()[kind]);
+                checkNumbers(part, kind);
 
                 for (const EventSetting& setting : part.settings())
                 {
@@ -442,7 +455,7 @@ TEST_CASE("Events box: a number that is emptied or too great is asked for, in ev
                     {
                         EventPartEdit chosen = part;
                         chosen.setValue(setting.id, static_cast<int32_t>(choice));
-                        checkNumbers(chosen, part.kinds()[kind]);
+                        checkNumbers(chosen, kind);
                     }
                 }
             }
@@ -451,6 +464,47 @@ TEST_CASE("Events box: a number that is emptied or too great is asked for, in ev
 
     constexpr size_t Fewest = 40;
     CHECK(numbers >= Fewest);
+}
+
+TEST_CASE("Events box: a counter's number is shown again where another change makes it another")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    enum Change : int32_t
+    {
+        Add,
+        TakeAway,
+        SetTo,
+        ByChance
+    };
+
+    const MCEditorTestGame game("events-edit-counter");
+    const Map map(SoloText);
+    EventsEdit edit(map.Get());
+    EventPartEdit part = edit.editLine(edit.add(std::nullopt), EventList::Do, std::nullopt);
+    const std::vector<std::string_view> kinds = part.kinds();
+    part.setKind(static_cast<size_t>(std::ranges::find(kinds, "Change a counter") - kinds.begin()));
+    const auto number = [](const EventPartEdit& of) { return of.settings().back().value; };
+
+    for (const Change from : {Add, TakeAway, SetTo, ByChance})
+    {
+        for (const Change to : {Add, TakeAway, SetTo, ByChance})
+        {
+            const MCTest::Scope scope(
+                std::format("from {} to {}", static_cast<int32_t>(from), static_cast<int32_t>(to)));
+            EventPartEdit before = part;
+            before.setValue(EventSettingId::Change, from);
+            before.setValue(EventSettingId::Number, from == ByChance ? 1 : 0);
+            EventPartEdit after = before;
+            after.setValue(EventSettingId::Change, to);
+            // The box makes its fields again where their shapes are others.
+            CHECK(number(after) == number(before) ||
+                  EventSettings::shapesOf(after.settings()) != EventSettings::shapesOf(before.settings()));
+        }
+    }
 }
 
 TEST_CASE("Events box: events are added, copied, named, moved and taken out")

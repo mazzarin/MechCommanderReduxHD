@@ -656,7 +656,9 @@ auto MCVfxAppearance::SetTypeId(MCActorState state, uint8_t subState) -> void
         }
     }
 
-    if (subState != NoSubState && state == MCActorState::Normal && !AppearType->SubStates.empty())
+    // OB-328 (fixed): a script can ask for a moving picture that the building doesn't have ("setAnimation(x, 0, 3)" of runway
+    // lights, which have three). The original read past the list of them; it is the plain one then.
+    if (state == MCActorState::Normal && subState < AppearType->SubStates.size())
     {
         CurrentSubState = subState;
     }

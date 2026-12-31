@@ -581,6 +581,9 @@ TEST_CASE_ISOLATED("game: a map maker's buildings have their names and play thei
         CHECK_EQ(building.Name, i % 2 == 0 ? std::format("Number {}", i) : std::string("Sensor Power"));
         CHECK_EQ(building.Appearance->AppearType->SubStates.size(), static_cast<size_t>(types[i].Animations));
         CHECK_EQ(building.Appearance->CurrentSubState, static_cast<uint8_t>(types[i].Animations - 1));
+        // One that it doesn't have, as a script can ask for, is the plain one.
+        building.Appearance->SetTypeId(MCActorState::Normal, static_cast<uint8_t>(types[i].Animations));
+        CHECK(building.Appearance->CurrentSubState == NoSubState);
     }
 
     CHECK_EQ(static_cast<const MCGate&>(*played.Building("gate")).Name, "Sensor Power");

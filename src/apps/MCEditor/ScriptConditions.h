@@ -17,6 +17,8 @@ namespace ScriptConditions
     MCEventCondition always();
     MCEventCondition never();
     bool isAlways(const MCEventCondition& ask);
+    /// <summary>Whether chance has a say in <paramref name="ask"/>: asked twice, it may be so and then not.</summary>
+    bool hasChance(const MCEventCondition& ask);
     bool isNever(const MCEventCondition& ask);
 
     /// <summary>Whether two ask the same, whatever the order of what they have.</summary>

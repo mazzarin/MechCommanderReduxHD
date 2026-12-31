@@ -227,7 +227,7 @@ OwnScript ownScriptOfText(const std::string& script)
     // A function in a comment isn't there for the game: the mission's script can't call it.
     const std::string text = withoutComments(script);
     std::vector<std::string> words = scriptWords(text);
-    std::set<std::string> shared = sharedNamesIn(words);
+    std::set<std::string> shared = sharedNamesIn(scriptWords(lowerOf(text)));
     return {.isThere = true,
             .starts = hasFunction(text, OWN_START_FUNCTION),
             .passes = hasFunction(text, OWN_PASS_FUNCTION),

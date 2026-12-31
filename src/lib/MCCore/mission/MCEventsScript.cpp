@@ -11,6 +11,7 @@
 #include <format>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -114,6 +115,18 @@ namespace
         return std::format("Objective_{}_Won", place);
     }
 
+    /// <summary>The variable that says which of its ways to be won that was, where they sound otherwise.</summary>
+    std::string WonByName(size_t place)
+    {
+        return std::format("Objective_{}_WonBy", place);
+    }
+
+    /// <summary>Whether <paramref name="one"/> and <paramref name="other"/> say and play the same.</summary>
+    bool SoundsAs(const MCScriptAct& one, const MCScriptAct& other)
+    {
+        return std::tie(one.Spoken, one.Music, one.IsSilent) == std::tie(other.Spoken, other.Music, other.IsSilent);
+    }
+
     /// <summary>
     /// Whether what an event won counts only once the objective above the one at <paramref name="place"/> is decided.
     /// </summary>
@@ -136,6 +149,8 @@ namespace
     struct MCEventFacts
     {
         const std::vector<MCScriptObjective>& Objectives;
+        /// <summary>For each that waits for the one above it, the acts that win it, each voice and music once.</summary>
+        const std::vector<std::vector<MCScriptAct>>& Wins;
         const std::vector<int32_t>& Held;
         bool IsMatch = false;
         /// <summary>Whether an event may win an objective that waits for the one above it.</summary>
@@ -770,6 +785,18 @@ namespace
 
             if (act.IsOn && WaitsForPrevious(_facts.Objectives, place))
             {
+                const std::vector<MCScriptAct>& wins = _facts.Wins[place];
+
+                // The first of them won it, and that one's voice and music come then.
+                if (wins.size() > 1)
+                {
+                    const auto way =
+                        std::ranges::find_if(wins, [&act](const MCScriptAct& win) { return SoundsAs(win, act); });
+                    _text.Line(4, std::format("if (NOT {}) then", WonName(place)));
+                    _text.Line(5, std::format("{} = {};", WonByName(place), way - wins.begin()));
+                    _text.Line(4, "endif;");
+                }
+
                 // It counts once the one above it is won or lost: now, if that is so already.
                 _text.Line(4, std::format("{} = TRUE;", WonName(place)));
             }
@@ -1335,20 +1362,23 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
     std::ranges::sort(_waiting);
 }
 
-MCScriptAct MCEventsScript::WinOf(size_t place) const
+std::vector<MCScriptAct> MCEventsScript::WinsOf(size_t place) const
 {
+    std::vector<MCScriptAct> wins;
+
     for (const MCScriptEvent& event : _events)
     {
         for (const MCScriptAct& act : event.Do)
         {
-            if (act.Act == MCEventAct::Objective && act.IsOn && static_cast<size_t>(act.Number) == place)
+            if (act.Act == MCEventAct::Objective && act.IsOn && static_cast<size_t>(act.Number) == place &&
+                std::ranges::none_of(wins, [&act](const MCScriptAct& win) { return SoundsAs(win, act); }))
             {
-                return act;
+                wins.push_back(act);
             }
         }
     }
 
-    return {};
+    return wins;
 }
 
 std::vector<MCScriptVariable> MCEventsScript::Variables() const
@@ -1383,6 +1413,11 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
     for (const size_t place : _waiting)
     {
         variables.push_back({.Type = "static boolean", .Name = WonName(place), .Start = "FALSE"});
+
+        if (WinsOf(place).size() > 1)
+        {
+            variables.push_back({.Type = "static integer", .Name = WonByName(place), .Start = "0"});
+        }
     }
 
     for (const int32_t bay : MCBaysClosedBy(_events))
@@ -1455,7 +1490,10 @@ std::vector<std::string> MCEventsScript::Messages() const
 std::string MCEventsScript::Functions() const
 {
     MCScriptText text;
+    std::vector<std::vector<MCScriptAct>> wins(_objectives.size());
+    std::ranges::for_each(_waiting, [&](size_t place) { wins[place] = WinsOf(place); });
     const MCEventFacts facts{.Objectives = _objectives,
+                             .Wins = wins,
                              .Held = _held,
                              .IsMatch = _isMatch,
                              .HasWaiting = !_waiting.empty(),
@@ -1494,10 +1532,15 @@ std::string MCEventsScript::Functions() const
 
         for (const size_t place : _waiting)
         {
-            const MCScriptAct win = WinOf(place);
-            text.Line(2, std::format("if ({}) then", CanBeGiven(place)));
-            MCActWriter(text, facts).Decide(place, true, 3, win.Spoken, win.Music, win.IsSilent);
-            text.Line(2, "endif;");
+            for (size_t way = 0; way < wins[place].size(); way++)
+            {
+                const MCScriptAct& win = wins[place][way];
+                text.Line(2, wins[place].size() > 1
+                                 ? std::format("if ({} AND ({} == {})) then", CanBeGiven(place), WonByName(place), way)
+                                 : std::format("if ({}) then", CanBeGiven(place)));
+                MCActWriter(text, facts).Decide(place, true, 3, win.Spoken, win.Music, win.IsSilent);
+                text.Line(2, "endif;");
+            }
         }
 
         text.Line();

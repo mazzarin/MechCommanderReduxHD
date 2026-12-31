@@ -669,6 +669,7 @@ namespace
             noteOwnCalls();
             leaveToEvents(checks);
             ScriptsWords units = unitScriptsWords();
+            _isUnitsWhole = units.isWhole;
             _unitsWords = std::move(units.words);
             _unitsSet = std::move(units.set);
             _isPlayerAlone = isPlayerAlone();
@@ -710,9 +711,11 @@ namespace
                 note("The script controls {} in its own way. The first is a {} at {}. {}",
                      counted(_scripted.size(), "building", "buildings"), objectTypeName(_scripted.front()->id),
                      placeName(*_scripted.front()),
-                     whatIsKept("Your copy does not do this.",
-                                "Your copy keeps this in its script file, but not the checks that end the pass.",
-                                "Your copy keeps this in its script file."));
+                     _isByEvents
+                         ? "In your copy, events do this."
+                         : whatIsKept("Your copy does not do this.",
+                                      "Your copy keeps this in its script file, but not the checks that end the pass.",
+                                      "Your copy keeps this in its script file."));
             }
 
             _result.Mission = missionOf(_map);
@@ -865,7 +868,7 @@ namespace
             const bool hasMarkers = putMarkers();
             const ScriptAsEvents given = readScriptEvents(_map, outline, carry.lines, scriptedThings());
             const std::set<size_t>& asEvents = given.lines;
-            _statementOf = given.firstOf;
+            _placeOf = given.placeOf;
 
             if (asEvents.empty() && !hasMarkers)
             {
@@ -1731,7 +1734,10 @@ namespace
                 .trains = things.trains,
                 .hasPerimeterAlarms = std::ranges::any_of(outline.script().lines, [](const ScriptLine& line)
                                                           { return line.text.contains("not perimeterbreach"); }),
-                .hasTimeLimit = MCReadMission(MCMissionText(missionOf(_map))).Mission.TimeLimit > 0};
+                .hasTimeLimit = MCReadMission(MCMissionText(missionOf(_map))).Mission.TimeLimit > 0,
+                .hasOneJoining =
+                    std::ranges::count_if(_map.movers, [](const EditorObject* object)
+                                          { return static_cast<const MoverObject&>(*object).joinsPlayer; }) == 1};
             std::ranges::transform(
                 _map.objectives, std::back_inserter(world.objectives), [](const Objective* objective)
                 { return ScriptWorld::Objective{.isPrimary = objective->primary, .counts = objective->primary}; });
@@ -1739,14 +1745,19 @@ namespace
             for (const EditorObject* const object : _map.movers)
             {
                 const auto& unit = static_cast<const MoverObject&>(*object);
-                const auto force = static_cast<size_t>(unit.side == MCMapSide::Team2   ? MCEventForce::Second
-                                                       : unit.side == MCMapSide::Third ? MCEventForce::Third
-                                                                                       : MCEventForce::First);
+                const auto force = static_cast<size_t>(forceOf(unit));
                 world.strength[force]++;
                 world.hasArrivals[force] = world.hasArrivals[force] || unit.entryTime > 0;
             }
 
             return world;
+        }
+
+        static int32_t forceOf(const MoverObject& unit)
+        {
+            return unit.side == MCMapSide::Team2   ? MCEventForce::Second
+                   : unit.side == MCMapSide::Third ? MCEventForce::Third
+                                                   : MCEventForce::First;
         }
 
         /// <summary>The numbers that the script has for the units of the game's type <paramref name="type"/> that join the
@@ -1827,18 +1838,20 @@ namespace
             _unnamed.clear();
             std::set<std::string> taken;
             std::ranges::transform(_map.events, std::inserter(taken, taken.end()), &MCMissionEvent::Name);
-            std::expected<std::vector<MCMissionEvent>, std::string> events = eventsOfRules(*rules, world, taken);
+            std::expected<ScriptEvents, std::string> made = eventsOfRules(*rules, world, taken);
 
-            if (!events.has_value() || !giveNames(rules->names))
+            if (!made.has_value() || !giveNames(rules->names))
             {
                 return false;
             }
 
-            const size_t count = events->size();
+            const size_t count = made->events.size();
+            _isByEvents = count > 0;
 
-            if (!putEvents(std::move(*events)))
+            if (!areNamesKept(made->events) || !putEvents(std::move(made->events)))
             {
                 std::ranges::for_each(_unnamed, [](std::string* name) { name->clear(); });
+                _isByEvents = false;
                 return false;
             }
 
@@ -1848,12 +1861,38 @@ namespace
                      counted(count, "event", "events"));
             }
 
+            if (made->hasPartedTimers)
+            {
+                note("The script uses one timer for two things. In your copy, each of them has its own timer.");
+            }
+
             for (const auto& [building, label] : labels)
             {
                 building->label = label;
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Whether a save's script has each switch and counter of <paramref name="events"/> that a unit's script knows by the
+        /// name that it has there: some names a save has for things of its own.
+        /// </summary>
+        bool areNamesKept(const std::vector<MCMissionEvent>& events) const
+        {
+            const MCKeptNames names(events, {});
+            constexpr std::array<MCEventAct, 2> Kinds = {MCEventAct::Switch, MCEventAct::Counter};
+            return std::ranges::all_of(Kinds,
+                                       [&](MCEventAct kind)
+                                       {
+                                           return std::ranges::all_of(MCKeptInEvents(events, kind),
+                                                                      [&](const std::string& name)
+                                                                      {
+                                                                          return !_unitsWords.contains(lowerOf(name)) ||
+                                                                                 lowerOf(names.Of(kind, name)) ==
+                                                                                     lowerOf(name);
+                                                                      });
+                                       });
         }
 
         /// <summary>
@@ -1976,11 +2015,11 @@ namespace
             for (const MCMissionEvent& own : _map.events)
             {
                 const std::set<size_t> lines = linesWith(sharedWith(own, events));
-                const auto found = _statementOf.find(own.Name);
-                const size_t line = found != _statementOf.end() ? found->second : 0;
-                const bool isFirst = !lines.empty() && line < *lines.begin();
+                const auto found = _placeOf.find(own.Name);
+                const auto [first, last] = found != _placeOf.end() ? found->second : std::pair<size_t, size_t>(0, 0);
+                const bool isFirst = !lines.empty() && last < *lines.begin();
 
-                if (!isFirst && !lines.empty() && line < *lines.rbegin())
+                if (!isFirst && !lines.empty() && first < *lines.rbegin())
                 {
                     return false;
                 }
@@ -1997,19 +2036,22 @@ namespace
         /// <summary>
         /// The calls by which the script does what <paramref name="own"/>, one of its statements, and one of
         /// <paramref name="events"/> both have to do with: it brings in or wakes units that the other one wakes or brings in,
-        /// or any where the other counts those with power, or sets a marker or a train's speed that the other sets too.
+        /// or any where the other counts those with power or looks for some near a place, or sets a marker or a train's speed
+        /// that the other sets too.
         /// </summary>
-        static std::set<std::string_view> sharedWith(const MCMissionEvent& own,
-                                                     const std::vector<MCMissionEvent>& events)
+        std::set<std::string_view> sharedWith(const MCMissionEvent& own,
+                                              const std::vector<MCMissionEvent>& events) const
         {
             const auto rouses = [](const MCEventAction& act)
             { return act.Act == MCEventAct::BringIn || act.Act == MCEventAct::Wake; };
-            const auto counts = [](const auto& self, const std::vector<MCEventCondition>& asks) -> bool
+            const auto asksFor = [](const auto& self, const std::vector<MCEventCondition>& asks, const auto& is) -> bool
             {
-                return std::ranges::any_of(
-                    asks, [&self](const MCEventCondition& ask)
-                    { return (ask.Ask == MCEventAsk::UnitsLeft && ask.IsAwake) || self(self, ask.Among); });
+                return std::ranges::any_of(asks, [&](const MCEventCondition& ask)
+                                           { return is(ask) || self(self, ask.Among, is); });
             };
+
+            const auto isCount = [](const MCEventCondition& ask)
+            { return ask.Ask == MCEventAsk::UnitsLeft && ask.IsAwake; };
 
             std::set<std::string_view> calls;
 
@@ -2017,9 +2059,33 @@ namespace
             {
                 for (const MCMissionEvent& event : events)
                 {
-                    if (rouses(mine) && (counts(counts, event.When) || counts(counts, event.OnlyIf)))
+                    // One that sleeps is near nothing: a unit that is asked about, or one of a force that is.
+                    const auto isNear = [this, &mine](const MCEventCondition& ask)
+                    {
+                        const auto isOfForce = [&ask, &mine](const EditorObject* const object)
+                        {
+                            const auto& unit = static_cast<const MoverObject&>(*object);
+                            return std::ranges::contains(mine.Units, unit.name) &&
+                                   (forceOf(unit) == ask.Force || unit.joinsPlayer);
+                        };
+
+                        return ask.Ask == MCEventAsk::Near &&
+                               (ask.Force.has_value()
+                                    ? std::ranges::any_of(_map.movers, isOfForce)
+                                    : std::ranges::any_of(ask.Units, [&mine](const std::string& unit)
+                                                          { return std::ranges::contains(mine.Units, unit); }));
+                    };
+
+                    if (rouses(mine) &&
+                        (asksFor(asksFor, event.When, isCount) || asksFor(asksFor, event.OnlyIf, isCount)))
                     {
                         calls.emplace("numinactive");
+                    }
+
+                    if (rouses(mine) &&
+                        (asksFor(asksFor, event.When, isNear) || asksFor(asksFor, event.OnlyIf, isNear)))
+                    {
+                        calls.insert({"distancetoobject", "distancetoposition", "inarea", "inhotspot", "iswithinarea"});
                     }
 
                     for (const MCEventAction& theirs : event.Do)
@@ -2152,14 +2218,17 @@ namespace
                 const size_t open = line.find_first_not_of(Blanks, at);
                 const size_t end = line.find(';', at);
                 const size_t close = end != std::string::npos ? line.rfind(')', end) : end;
+                // It goes on in the next line.
+                const bool isOpen = end == std::string::npos && !line.substr(0, at).contains("//");
 
-                if (end == std::string::npos || close == std::string::npos || open >= close || line[open] != '(')
+                if (!isOpen && (close == std::string::npos || open >= close || line[open] != '('))
                 {
                     continue;
                 }
 
-                std::string who = lowerOf(line.substr(open + 1, close - open - 1));
-                std::erase_if(who, [&Blanks](char letter) { return Blanks.contains(letter); });
+                std::string who =
+                    isOpen ? std::string(trimmed(line)) : lowerOf(line.substr(open + 1, close - open - 1));
+                std::erase_if(who, [&](char letter) { return !isOpen && Blanks.contains(letter); });
                 const MCOptionalRef<const ScriptName> named = outline.nameOf(who);
                 const std::optional<int32_t> number =
                     unitNumberOf(named.has_value() && named->get().isConstant ? named->get().kind.substr(1) : who);
@@ -2243,7 +2312,8 @@ namespace
                 _result.IsScriptLost = true;
             }
 
-            if (_script.ownPart.empty() && carried.isWhole && carried.text.has_value() &&
+            // Of a unit's script that isn't there nobody knows what it shares with the mission's.
+            if (_script.ownPart.empty() && _isUnitsWhole && carried.isWhole && carried.text.has_value() &&
                 putScriptRules(outline, *carried.text))
             {
                 return;
@@ -2334,11 +2404,17 @@ namespace
 
         /// <summary>The words of the units' own scripts (<see cref="unitScriptsWords"/>).</summary>
         std::set<std::string> _unitsWords;
+        /// <summary>Whether all of those scripts could be read.</summary>
+        bool _isUnitsWhole = true;
         std::set<std::string> _unitsSet;
         /// <summary>The names that things had none of before the script's events needed them.</summary>
         std::vector<std::string*> _unnamed;
-        /// <summary>The first line in the script of the statement each event that needed no translation is for.</summary>
-        std::map<std::string, size_t> _statementOf;
+        /// <summary>Whether events of the map's do what the script's own part did.</summary>
+        bool _isByEvents = false;
+        /// <summary>
+        /// The first lines in the script of the first and the last statement each event that needed no translation is for.
+        /// </summary>
+        std::map<std::string, std::pair<size_t, size_t>> _placeOf;
         /// <summary>
         /// The lines of a pass that were left for the own part, which translated events stand for, in small letters.
         /// </summary>

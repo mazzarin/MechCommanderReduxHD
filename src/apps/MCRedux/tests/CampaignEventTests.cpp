@@ -11,6 +11,7 @@
 #include "mission/MCMission.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCTrainCar.h"
+#include "sound/MCSoundSystem.h"
 #include "terrain/MCTerrain.h"
 
 #include <algorithm>
@@ -619,6 +620,71 @@ TEST_CASE_ISOLATED("Map editor: a solo mission's events close a repair bay, and 
 
     CHECK(IsWhole(cat));
     CHECK(nearest < ByBay);
+}
+
+/// <summary>
+/// An objective that waits for the one above it can be won in several ways: its voice is that of the event that won it, not of
+/// the first that could.
+/// </summary>
+TEST_CASE_ISOLATED("Map editor: a solo mission's objective that waited has the voice of the event that won it")
+{
+    if (!MCEditorTestGame::HasEditor() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    static constexpr std::string_view Ways = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Ways",
+  "drop zones": [[170, 290]],
+  "units": {
+    "foe": { "type": "Sedan", "at": [250, 100], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "events": {
+    "without a word": { "when": { "time": "9:00" }, "do": { "objective": 2, "is": "done", "silent": true } },
+    "with its own": { "when": { "time": "0:20" }, "do": { "objective": 2, "is": "done", "spoken": 22 } },
+    "the usual one": { "when": { "time": "0:21" }, "do": { "objective": 2, "is": "done" } },
+    "the first": { "when": { "time": "0:24" }, "do": { "objective": 1, "is": "done" } }
+  },
+  "objectives": [
+    { "do": "decided by events" },
+    { "do": "decided by events", "complete previous": true },
+    { "do": "destroy all enemies" }
+  ]
+}
+)";
+    const PlayedMission played = GiveMap(Ways);
+    const MCScratchFolder campaign("mc_editor", "ways");
+    WriteBytes(campaign.Path() / "Missions" / FirstMissionFile,
+               WithPlayersUnit(Written(std::format("{}.FIT", PlayedMap))));
+    const GivenFiles asFirstMission(campaign.Path());
+    REQUIRE(MCTestGame::StartMission(FirstMission));
+    GamePaused = false;
+    std::string heard;
+    REQUIRE(SoundSystem() != nullptr);
+    SoundSystem()->OnAsked = [&heard](const MCAskedSound& sound)
+    { heard += sound.Kind == MCAskedSound::MCKind::Betty ? std::format("{} ", sound.Id) : std::string(); };
+    constexpr float BothWon = 23.0f;
+    constexpr float FirstWon = 26.0f;
+    REQUIRE(ScenarioTime < BothWon);
+
+    while (ScenarioTime < BothWon)
+    {
+        Play(1);
+    }
+
+    CHECK_EQ(heard, "");
+    CHECK_EQ(Stand(), "...");
+
+    while (ScenarioTime < FirstWon)
+    {
+        Play(1);
+    }
+
+    SoundSystem()->OnAsked = nullptr;
+    CHECK_EQ(heard, "4 22 ");
+    CHECK_EQ(Stand(), "WW.");
 }
 
 /// <summary>An event runs the train it names, no other, and another stops it.</summary>

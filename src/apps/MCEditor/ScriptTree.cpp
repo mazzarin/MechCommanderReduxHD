@@ -15,6 +15,10 @@ namespace
     constexpr int32_t DEEPEST = 100;
     /// <summary>As many sums, products and "and"s and "or"s as no statement has: each is a level of what is read of it.</summary>
     constexpr int32_t MOST_LINKS = 500;
+    /// <summary>Longer than any name or text of a script.</summary>
+    constexpr size_t LONGEST = 1000;
+    /// <summary>How many values all the cases of a script compare with, each time with all that those are made of.</summary>
+    constexpr size_t MOST_COPIED = 100'000;
 
     struct Word
     {
@@ -58,6 +62,11 @@ namespace
 
             for (std::string& text : scriptWords(lines[line].text))
             {
+                if (text.size() > LONGEST)
+                {
+                    throw Unread{lines[line].said.substr(0, LONGEST)};
+                }
+
                 // "==", "<>", "<=" and ">=" are one.
                 const bool isSecond = words.size() > first && ((text == "=" && isOneOf(words.back().text, "=<>")) ||
                                                                (text == ">" && words.back().text == "<"));
@@ -316,13 +325,24 @@ namespace
             const ScriptValue of = value(0);
             std::vector<ScriptStep> cases;
             std::vector<ScriptStep> otherwise;
+            bool hasDefault = false;
+
+            // Each is in the one before it.
+            const auto inCase = [&] { return depth + static_cast<int32_t>(cases.size()) + 1; };
 
             while (_at < _words.size() && next() != "endswitch")
             {
+                // The last of them has all of the others' checks before it.
+                if (hasDefault || inCase() > DEEPEST)
+                {
+                    fail();
+                }
+
                 if (takes("default"))
                 {
                     needs(":");
-                    otherwise = steps({"endcase", "endswitch"}, depth + 1);
+                    hasDefault = true;
+                    otherwise = steps({"endcase", "endswitch"}, inCase());
                     takes("endcase");
                     continue;
                 }
@@ -332,6 +352,11 @@ namespace
 
                 while (true)
                 {
+                    if ((_copied += sizeOf(of)) > MOST_COPIED)
+                    {
+                        fail();
+                    }
+
                     ScriptValue same{.kind = ScriptValue::Kind::Two, .word = "==", .of = {of, value(0)}};
                     one.value =
                         one.value.of.empty() ? std::move(same) : two("or", std::move(one.value), std::move(same));
@@ -343,15 +368,9 @@ namespace
                     }
                 }
 
-                one.then = steps({"endcase"}, depth + 1);
+                one.then = steps({"endcase"}, inCase());
                 needs("endcase");
                 cases.push_back(std::move(one));
-
-                // Each is in the one before it.
-                if (depth + static_cast<int32_t>(cases.size()) > DEEPEST)
-                {
-                    fail();
-                }
             }
 
             needs("endswitch");
@@ -365,7 +384,8 @@ namespace
             for (size_t i = cases.size(); i > 0; i--)
             {
                 cases[i - 1].otherwise = std::move(otherwise);
-                otherwise = {std::move(cases[i - 1])};
+                otherwise.clear();
+                otherwise.push_back(std::move(cases[i - 1]));
             }
 
             otherwise.front().line = at;
@@ -522,6 +542,7 @@ namespace
         size_t _at = 0;
         /// <summary>How many of two values the statement being read has.</summary>
         int32_t _links = 0;
+        size_t _copied = 0;
     };
 }
 
