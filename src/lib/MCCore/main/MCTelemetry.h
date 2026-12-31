@@ -136,17 +136,25 @@ namespace MCTelemetry
         /// <summary>Its process (<see cref="MCBackend::Process"/>).</summary>
         uint32_t Process = 0;
 
-        /// <summary>Whether it ended so lately, at <paramref name="now"/>, that its record may still be to come.</summary>
-        bool Recent(int64_t now) const;
+        /// <summary>It ended as it started: the start after it waits a moment for the answer, and may end so too.</summary>
+        bool Starting = false;
+
+        /// <summary>
+        /// How many more times its record is looked for, at <paramref name="now"/>: it may still be to come of a run that
+        /// ended lately.
+        /// </summary>
+        int Looks(int64_t now) const;
     };
 
     /// <summary>
     /// Port-only (Redux HD): a run that ended no longer ago than <see cref="RecentEnd"/> may still get its record: the
-    /// backends look for it again each <see cref="RecordLook"/>, <see cref="RecordLooks"/> times at most.
+    /// backends look for it again each <see cref="RecordLook"/>, <see cref="RecordLooks"/> times at most; for one that
+    /// ended as it started <see cref="StartLooks"/>, within the wait of the start after it.
     /// </summary>
     inline constexpr std::chrono::seconds RecentEnd{60};
     inline constexpr std::chrono::seconds RecordLook{1};
     inline constexpr int RecordLooks = 10;
+    inline constexpr int StartLooks = 1;
 
     /// <summary>Port-only (Redux HD): what the system knows of how such a run ended.</summary>
     struct MCEnding
@@ -208,6 +216,12 @@ namespace MCTelemetry
         /// or empty when it can't be (the black box then lives in memory, and a crash takes it).
         /// </summary>
         virtual std::span<std::byte> MapBlackBox(size_t size) = 0;
+
+        /// <summary>
+        /// Port-only (Redux HD): has the black box written to the disk, off the game's thread: a computer that stops takes
+        /// what the system hadn't written of it yet, minutes of it on Windows.
+        /// </summary>
+        virtual void KeepBlackBox() {}
 
         /// <summary>The crash the system recorded for the run that started at <paramref name="started"/>, if any.</summary>
         virtual std::optional<MCCrash> Crash(int64_t started) = 0;

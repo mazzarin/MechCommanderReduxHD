@@ -1893,6 +1893,13 @@ TEST_CASE("reports: a start that ended with no crash recorded is sent before the
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("what":"No crash record: ended at once")"));
     CHECK(Holds(reports.Log->Requests[0].second, R"("phase":"starting")"));
+    // Looked for no longer than the start waits; another run's for longer, and an old one's no more.
+    MCTelemetry::MCRunEnd run = reports.Log->EndingsAsked.back();
+    CHECK(run.Starting);
+    CHECK_EQ(run.Looks(run.Alive), MCTelemetry::StartLooks);
+    run.Starting = false;
+    CHECK_EQ(run.Looks(run.Alive), MCTelemetry::RecordLooks);
+    CHECK_EQ(run.Looks(run.Alive + MCTelemetry::RecentEnd.count() + 1), 0);
     MCTelemetry::Start();
     MCTelemetry::Frame(16.0);
     CHECK_EQ(reports.Log->Requests.size(), size_t{1});

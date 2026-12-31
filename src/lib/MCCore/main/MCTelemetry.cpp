@@ -677,6 +677,8 @@ namespace
 
     /// <summary>How often the heartbeat looks.</summary>
     constexpr std::chrono::seconds HeartbeatPeriod{1};
+    /// <summary>The beats between two writes of the black box to the disk.</summary>
+    constexpr uint32_t KeepBeats = 10;
     /// <summary>
     /// A run that had not gone round for this long at its end was frozen: starting or loading, which go round only once
     /// done, longer than the slowest takes.
@@ -2358,14 +2360,16 @@ namespace
         }
 
         Unrecorded = std::exchange(LastRun, std::nullopt);
-        Backend->LastEnding(
-            {.Started = Unrecorded->Started, .Alive = Unrecorded->Alive, .Process = Unrecorded->Process},
-            [generation = Generation](MCTelemetry::MCEnding ending)
-            {
-                MCInbox& inbox = Inbox();
-                const std::scoped_lock lock(inbox.Lock);
-                inbox.Ending = MCEndingReply{generation, std::move(ending)};
-            });
+        Backend->LastEnding({.Started = Unrecorded->Started,
+                             .Alive = Unrecorded->Alive,
+                             .Process = Unrecorded->Process,
+                             .Starting = Unrecorded->Phase == MCPhase::Starting},
+                            [generation = Generation](MCTelemetry::MCEnding ending)
+                            {
+                                MCInbox& inbox = Inbox();
+                                const std::scoped_lock lock(inbox.Lock);
+                                inbox.Ending = MCEndingReply{generation, std::move(ending)};
+                            });
     }
 
     /// <summary>
@@ -2503,9 +2507,14 @@ auto MCTelemetry::KnownMachine() -> std::optional<MCMachine>
     return Machine;
 }
 
-auto MCTelemetry::MCRunEnd::Recent(int64_t now) const -> bool
+auto MCTelemetry::MCRunEnd::Looks(int64_t now) const -> int
 {
-    return now - Alive <= RecentEnd.count();
+    if (now - Alive > RecentEnd.count())
+    {
+        return 0;
+    }
+
+    return Starting ? StartLooks : RecordLooks;
 }
 
 auto MCTelemetry::Beat() -> void
@@ -2554,9 +2563,15 @@ auto MCTelemetry::StartHeartbeat() -> void
                 std::condition_variable_any stopped;
                 std::unique_lock held(lock);
 
-                while (!stop.stop_requested())
+                for (uint32_t beat = 0; !stop.stop_requested(); beat++)
                 {
                     Beat();
+
+                    if (beat % KeepBeats == 0)
+                    {
+                        Backend->KeepBlackBox();
+                    }
+
                     stopped.wait_for(held, stop, HeartbeatPeriod, [] { return false; });
                 }
             });

@@ -695,6 +695,8 @@ namespace
             const std::filesystem::path path = _UserFolder / BlackBoxName;
             _File = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+            // Another copy of the game has it.
+            const bool shared = _File == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION;
 
             // A larger mapping than the file grows it (with zeroes); the box's layout number spots another layout.
             _Mapping = _File != INVALID_HANDLE_VALUE
@@ -707,8 +709,8 @@ namespace
                 SDL_Log("Reports: can't map the black box %s (error %lu): it lives in memory",
                         Narrow(path.wstring()).c_str(), GetLastError());
 
-                // Another copy of the game has it: the crash record is that one's too.
-                if (_File == INVALID_HANDLE_VALUE)
+                // The crash record is that copy's too.
+                if (shared)
                 {
                     MCCrashTrace::SetRecordPath({});
                 }
@@ -717,6 +719,14 @@ namespace
             }
 
             return {static_cast<std::byte*>(_View), size};
+        }
+
+        void KeepBlackBox() override
+        {
+            if (_View != nullptr)
+            {
+                FlushViewOfFile(_View, 0);
+            }
         }
 
         std::optional<MCTelemetry::MCCrash> Crash(int64_t started) override
@@ -734,12 +744,12 @@ namespace
             try
             {
                 std::thread(
-                    [run, reply, recent = run.Recent(Now())]
+                    [run, reply, looks = run.Looks(Now())]
                     {
                         std::optional<MCTelemetry::MCCrash> logged = LoggedEnd(run);
 
                         // Windows writes it once its error reporting is done.
-                        for (int look = 0; recent && !logged.has_value() && look < MCTelemetry::RecordLooks; look++)
+                        for (int look = 0; !logged.has_value() && look < looks; look++)
                         {
                             std::this_thread::sleep_for(MCTelemetry::RecordLook);
                             logged = LoggedEnd(run);
