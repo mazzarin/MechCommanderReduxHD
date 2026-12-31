@@ -13,14 +13,20 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
 
+#include <winevt.h>
+
 #pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "wevtapi.lib")
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cwchar>
 #include <format>
+#include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -291,6 +297,204 @@ namespace
         return {static_cast<int32_t>(status), std::move(reply)};
     }
 
+    /// <summary>Closes a handle of Windows' event log.</summary>
+    struct MCEventCloser
+    {
+        void operator()(EVT_HANDLE handle) const { EvtClose(handle); }
+    };
+
+    using MCEventHandle = std::unique_ptr<void, MCEventCloser>;
+
+    /// <summary>How long after a run was last known to go its end is looked for in the event log, and before.</summary>
+    constexpr int64_t EndingSlackSeconds = 120;
+    constexpr DWORD ApplicationErrorId = 1000;
+    constexpr DWORD KernelPowerId = 41;
+
+    /// <summary>One event of Windows' log: its number, and its data, a text each.</summary>
+    struct MCLoggedEvent
+    {
+        DWORD Id = 0;
+        std::vector<std::string> Data;
+    };
+
+    /// <summary><paramref name="value"/> as text: numbers in hexadecimal, as the log's texts have them.</summary>
+    std::string EventText(const EVT_VARIANT& value)
+    {
+        switch (value.Type)
+        {
+            case EvtVarTypeString:
+                return value.StringVal != nullptr ? Narrow(value.StringVal) : std::string();
+            case EvtVarTypeUInt16:
+                return std::format("{:x}", value.UInt16Val);
+            case EvtVarTypeUInt32:
+            case EvtVarTypeHexInt32:
+                return std::format("{:x}", value.UInt32Val);
+            case EvtVarTypeUInt64:
+            case EvtVarTypeHexInt64:
+                return std::format("{:x}", value.UInt64Val);
+            default:
+                return {};
+        }
+    }
+
+    /// <summary>A hexadecimal number of the log's, with or without its 0x; 0 for anything else.</summary>
+    uint64_t EventNumber(std::string_view text)
+    {
+        constexpr int Hexadecimal = 16;
+
+        if (text.starts_with("0x") || text.starts_with("0X"))
+        {
+            text.remove_prefix(2);
+        }
+
+        uint64_t number = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number, Hexadecimal);
+        return error == std::errc() && end == text.data() + text.size() ? number : 0;
+    }
+
+    /// <summary>The values <paramref name="context"/> asks of <paramref name="event"/>, as texts.</summary>
+    std::vector<std::string> EventValues(EVT_HANDLE context, EVT_HANDLE event)
+    {
+        DWORD bytes = 0;
+        DWORD count = 0;
+        EvtRender(context, event, EvtRenderEventValues, 0, nullptr, &bytes, &count);
+
+        // Aligned as the values are: their texts follow them.
+        std::vector<EVT_VARIANT> values(bytes / sizeof(EVT_VARIANT) + 1);
+
+        if (!EvtRender(context, event, EvtRenderEventValues, static_cast<DWORD>(values.size() * sizeof(EVT_VARIANT)),
+                       values.data(), &bytes, &count))
+        {
+            return {};
+        }
+
+        std::vector<std::string> texts;
+
+        for (const EVT_VARIANT& value : std::span(values).first(count))
+        {
+            texts.push_back(EventText(value));
+        }
+
+        return texts;
+    }
+
+    /// <summary>
+    /// The events of <paramref name="log"/> that <paramref name="which"/> (XPath on an event's System) picks between the
+    /// two times (seconds since 1970), oldest first, <paramref name="most"/> at most.
+    /// </summary>
+    std::vector<MCLoggedEvent> LoggedEvents(const wchar_t* log, std::wstring_view which, int64_t from, int64_t to,
+                                            DWORD most)
+    {
+        const auto time = [](int64_t seconds)
+        { return std::format(L"{:%FT%TZ}", std::chrono::sys_seconds(std::chrono::seconds(seconds))); };
+        const std::wstring query = std::format(
+            L"*[System[({}) and TimeCreated[@SystemTime>='{}' and @SystemTime<='{}']]]", which, time(from), time(to));
+        const MCEventHandle found(
+            EvtQuery(nullptr, log, query.c_str(), EvtQueryChannelPath | EvtQueryForwardDirection));
+        const wchar_t* idPath = L"Event/System/EventID";
+        const MCEventHandle idContext(EvtCreateRenderContext(1, &idPath, EvtRenderContextValues));
+        const MCEventHandle dataContext(EvtCreateRenderContext(0, nullptr, EvtRenderContextUser));
+        std::vector<MCLoggedEvent> events;
+
+        if (found == nullptr || idContext == nullptr || dataContext == nullptr)
+        {
+            SDL_Log("Reports: Windows' %s log can't be read (error %lu)", Narrow(log).c_str(), GetLastError());
+            return events;
+        }
+
+        EVT_HANDLE next = nullptr;
+        DWORD returned = 0;
+
+        while (events.size() < most && EvtNext(found.get(), 1, &next, INFINITE, 0, &returned) && returned == 1)
+        {
+            const MCEventHandle event(next);
+            const std::vector<std::string> id = EventValues(idContext.get(), event.get());
+            events.push_back({.Id = id.empty() ? 0 : static_cast<DWORD>(EventNumber(id.front())),
+                              .Data = EventValues(dataContext.get(), event.get())});
+        }
+
+        return events;
+    }
+
+    /// <summary>
+    /// How Windows recorded the end of <paramref name="run"/>, its process's in the Application log: the exception, the
+    /// module it was in and where in it, as a crash's record has them, or that it stopped answering. No path of either.
+    /// </summary>
+    std::optional<MCTelemetry::MCCrash> LoggedEnd(const MCTelemetry::MCRunEnd& run)
+    {
+        // The two events' data, by place: "Application Error" (1000) and "Application Hang" (1002).
+        constexpr size_t ErrorModule = 3;
+        constexpr size_t ErrorCode = 6;
+        constexpr size_t ErrorOffset = 7;
+        constexpr size_t ErrorProcess = 8;
+        constexpr size_t HangProcess = 2;
+        constexpr DWORD MostEvents = 200;
+
+        for (const auto& [id, data] : LoggedEvents(L"Application",
+                                                   L"(Provider[@Name='Application Error'] and EventID=1000) or "
+                                                   L"(Provider[@Name='Application Hang'] and EventID=1002)",
+                                                   run.Started, run.Alive + EndingSlackSeconds, MostEvents))
+        {
+            const bool failed = id == ApplicationErrorId;
+            const size_t process = failed ? ErrorProcess : HangProcess;
+
+            if (data.size() <= process || EventNumber(data[process]) != run.Process)
+            {
+                continue;
+            }
+
+            if (!failed)
+            {
+                return MCTelemetry::MCCrash{.What = "Windows: it stopped answering"};
+            }
+
+            const std::string_view module(data[ErrorModule]);
+            return MCTelemetry::MCCrash{.What =
+                                            std::format("Windows: exception 0x{:08x}", EventNumber(data[ErrorCode])),
+                                        .Frames = {std::format("{} +0x{:x}", module.substr(0, module.find_last_of('.')),
+                                                               EventNumber(data[ErrorOffset]))}};
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// Whether Windows ended <paramref name="run"/> itself, shutting down or signing the player out, or stopped without
+    /// either (a blue screen, whose code is said, or the power): the first such event in the System log since the run was
+    /// last known to go, a planned one only at about that time.
+    /// </summary>
+    MCTelemetry::MCEnding ComputerEnd(const MCTelemetry::MCRunEnd& run)
+    {
+        const auto planned = LoggedEvents(L"System",
+                                          L"(Provider[@Name='User32'] and EventID=1074) or "
+                                          L"(Provider[@Name='Microsoft-Windows-Winlogon'] and EventID=7002) or "
+                                          L"(Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=13)",
+                                          run.Alive - EndingSlackSeconds, run.Alive + EndingSlackSeconds, 1);
+
+        if (!planned.empty())
+        {
+            return {.ComputerEnded = true};
+        }
+
+        const int64_t now =
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
+        const auto next = LoggedEvents(L"System",
+                                       L"(Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or "
+                                       L"(Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=13)",
+                                       run.Alive, now, 1);
+
+        if (next.empty() || next.front().Id != KernelPowerId)
+        {
+            return {};
+        }
+
+        const uint64_t code = next.front().Data.empty() ? 0 : EventNumber(next.front().Data.front());
+        return {.Record = MCTelemetry::MCCrash{
+                    .What = code == 0 ? std::string("Windows: the computer stopped (its power or a reset)")
+                                      : std::format("Windows: the computer stopped (blue screen 0x{:x})", code)}};
+    }
+
     /// <summary>The reports' backend on Windows.</summary>
     class MCWindowsBackend final : public MCTelemetry::MCBackend
     {
@@ -491,6 +695,31 @@ namespace
         std::optional<MCTelemetry::MCCrash> Crash(int64_t started) override
         {
             return MCCrashRecord::Read(_UserFolder / MCCrashRecord::FileName, started);
+        }
+
+        uint32_t Process() override { return GetCurrentProcessId(); }
+
+        void LastEnding(const MCTelemetry::MCRunEnd& run, std::function<void(MCTelemetry::MCEnding)> done) override
+        {
+            // A thread of its own: the event log can be slow to read.
+            auto reply = std::make_shared<std::function<void(MCTelemetry::MCEnding)>>(std::move(done));
+
+            try
+            {
+                std::thread(
+                    [run, reply]
+                    {
+                        std::optional<MCTelemetry::MCCrash> logged = LoggedEnd(run);
+                        (*reply)(logged.has_value() ? MCTelemetry::MCEnding{.Record = std::move(logged)}
+                                                    : ComputerEnd(run));
+                    })
+                    .detach();
+            }
+            catch (const std::system_error& error)
+            {
+                SDL_Log("Reports: no thread to read Windows' event log (%s)", error.what());
+                (*reply)({});
+            }
         }
 
         std::vector<std::string> Stack() override

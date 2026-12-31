@@ -317,6 +317,11 @@ void MCCrashTrace::SetErrorKeeper(void (*keepError)())
     KeepError = keepError;
 }
 
+void MCCrashTrace::LetSystemRecord()
+{
+    // The system keeps its own as it's set to.
+}
+
 void MCCrashTrace::KeepNoFiles()
 {
     // None is kept beside the executable.

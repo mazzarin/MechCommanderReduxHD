@@ -21,6 +21,7 @@
 #include <Windows.h>
 #include <DbgHelp.h>
 #include <crtdbg.h>
+#include <werapi.h>
 
 #pragma comment(lib, "dbghelp.lib")
 
@@ -80,6 +81,12 @@ namespace
         /// <summary>Set by the worker when the report and the dump are written.</summary>
         MCWin32Handle DoneEvent;
 
+        /// <summary>
+        /// The reports' record, open from <see cref="MCCrashTrace::SetRecordPath"/> on: opening a file takes the heap,
+        /// which may be what broke.
+        /// </summary>
+        MCWin32Handle RecordFile;
+
         /// <summary>Where the report goes: stderr's handle (borrowed), or MCRedux.crash.txt; empty when nowhere.</summary>
         MCWin32Handle ReportFile;
     };
@@ -112,6 +119,15 @@ namespace
     /// </summary>
     constexpr DWORD MostSessionReportMs = 15'000;
 
+    /// <summary>Windows' code for a heap found broken (ntstatus.h's STATUS_HEAP_CORRUPTION), which ends the process.</summary>
+    constexpr DWORD HeapCorruption = 0xC0000374;
+
+    /// <summary>Port-only (Redux HD): how long, in ms, the thread that found the heap broken waits for the record.</summary>
+    constexpr DWORD MostHeapRecordMs = 3'000;
+
+    /// <summary>The calls a broken heap's record has, at most.</summary>
+    constexpr int MostHeapFrames = 64;
+
     /// <summary>
     /// The id of the first thread to enter the handler, 0 before one has; any other waits for it to end the process.
     /// </summary>
@@ -119,9 +135,6 @@ namespace
 
     /// <summary>The report's path when it goes to a file, else empty.</summary>
     wchar_t ReportPath[MAX_PATH] = {};
-
-    /// <summary>The reports' record's path (<see cref="MCCrashTrace::SetRecordPath"/>), else empty.</summary>
-    wchar_t RecordPath[MAX_PATH] = {};
 
     /// <summary>Whether a crash writes its dump and its report beside the executable.</summary>
     bool KeepsFiles = true;
@@ -272,8 +285,8 @@ namespace
         }
     }
 
-    /// <summary>Prints the exception and the crashed thread's symbolized stack.</summary>
-    void PrintStack()
+    /// <summary>Prints the exception's line: what failed, where and on which thread.</summary>
+    void PrintException()
     {
         const EXCEPTION_RECORD& record = CrashRecord;
         Print("\nCrash: exception 0x{:08x} at 0x{:016X} on thread {}", record.ExceptionCode,
@@ -290,6 +303,58 @@ namespace
         }
 
         Print("\n");
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the crashed thread's calls, each a module's name and an offset in it, by Windows' own unwind
+    /// tables: DbgHelp's walk needs the heap, which broke.
+    /// </summary>
+    void PrintHeapFrames()
+    {
+        static CONTEXT context;
+        context = CrashContext;
+
+        for (int index = 0; index < MostHeapFrames && context.Rip != 0; ++index)
+        {
+            static wchar_t path[MAX_PATH];
+            void* module = nullptr;
+
+            if (RtlPcToFileHeader(reinterpret_cast<void*>(context.Rip), &module) != nullptr &&
+                GetModuleFileNameW(static_cast<HMODULE>(module), path, MAX_PATH) != 0)
+            {
+                std::wstring_view name(path);
+                name.remove_prefix(name.find_last_of(L'\\') + 1);
+                Print("{} +0x{:x}\n", Narrow(name.substr(0, name.find_last_of(L'.'))),
+                      context.Rip - reinterpret_cast<DWORD64>(module));
+            }
+            else
+            {
+                Print("? +0x{:x}\n", context.Rip);
+            }
+
+            DWORD64 base = 0;
+
+            if (PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &base, nullptr); function != nullptr)
+            {
+                void* handlerData = nullptr;
+                DWORD64 frame = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handlerData, &frame,
+                                 nullptr);
+            }
+            else
+            {
+                // A function without an entry calls nothing: its return address is on the top of the stack.
+                context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+                context.Rsp += sizeof(DWORD64);
+            }
+        }
+    }
+
+    /// <summary>Prints the exception and the crashed thread's symbolized stack.</summary>
+    void PrintStack()
+    {
+        const EXCEPTION_RECORD& record = CrashRecord;
+        PrintException();
 
         const HANDLE process = GetCurrentProcess();
         const MCWin32Handle thread(OpenThread(THREAD_ALL_ACCESS, FALSE, CrashThreadId));
@@ -335,7 +400,15 @@ namespace
 
         __try
         {
-            PrintStack();
+            if (CrashRecord.ExceptionCode == HeapCorruption)
+            {
+                PrintException();
+                PrintHeapFrames();
+            }
+            else
+            {
+                PrintStack();
+            }
         }
 
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -348,16 +421,16 @@ namespace
     /// <summary>Writes the reports' record, when there is a path for it, the report's file set aside meanwhile.</summary>
     void WriteRecord()
     {
-        if (RecordPath[0] == L'\0')
+        if (!IsOpen(State().RecordFile))
         {
             return;
         }
 
         MCWin32Handle report = std::move(State().ReportFile);
-        State().ReportFile = MCWin32Handle(CreateFileW(RecordPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                                       CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+        State().ReportFile = std::move(State().RecordFile);
 
-        if (IsOpen(State().ReportFile))
+        // An earlier run's record is cut away.
+        if (IsOpen(State().ReportFile) && SetEndOfFile(State().ReportFile.get()) != FALSE)
         {
             PrintPlainStack();
         }
@@ -511,7 +584,17 @@ namespace
     DWORD WINAPI CrashWorker(void*)
     {
         WaitForSingleObject(State().CrashEvent.get(), INFINITE);
-        WriteCrashReport();
+
+        // A broken heap's: the record alone, as the dump and the report need the heap.
+        if (CrashRecord.ExceptionCode == HeapCorruption)
+        {
+            WriteRecord();
+        }
+        else
+        {
+            WriteCrashReport();
+        }
+
         SetEvent(State().DoneEvent.get());
         return 0;
     }
@@ -537,6 +620,29 @@ namespace
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
         }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): Windows ends a process whose heap it finds broken without asking the unhandled exception's
+    /// handler; only a vectored one sees it (as Crashpad's does). Its record is written, and Windows goes on ending it.
+    /// </summary>
+    LONG CALLBACK OnHeapCorruption(EXCEPTION_POINTERS* exception)
+    {
+        const LONG thread = static_cast<LONG>(GetCurrentThreadId());
+
+        if (exception->ExceptionRecord->ExceptionCode != HeapCorruption || State().WorkerThread == nullptr ||
+            InterlockedCompareExchange(&Handling, thread, 0) != 0)
+        {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+
+        CrashRecord = *exception->ExceptionRecord;
+        CrashContext = *exception->ContextRecord;
+        CrashThreadId = static_cast<DWORD>(thread);
+        KeepLastError();
+        SetEvent(State().CrashEvent.get());
+        WaitForSingleObject(State().DoneEvent.get(), MostHeapRecordMs);
+        return EXCEPTION_CONTINUE_SEARCH;
     }
 
     LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* exception)
@@ -587,6 +693,8 @@ namespace
             TerminateProcess(GetCurrentProcess(), CrashRecord.ExceptionCode);
         }
 
+        // The report is written: Windows keeps no second one (LetSystemRecord).
+        SetErrorMode(GetErrorMode() | SEM_NOGPFAULTERRORBOX);
         return EXCEPTION_CONTINUE_SEARCH;
     }
 }
@@ -679,6 +787,16 @@ void MCCrashTrace::Install()
     }
 
     SetUnhandledExceptionFilter(OnUnhandledException);
+    constexpr ULONG Last = 0;
+    AddVectoredExceptionHandler(Last, OnHeapCorruption);
+}
+
+void MCCrashTrace::LetSystemRecord()
+{
+    SetErrorMode(GetErrorMode() & ~static_cast<UINT>(SEM_NOGPFAULTERRORBOX));
+
+    // Recorded, but with nothing shown over the game's end.
+    WerSetFlags(WER_FAULT_REPORTING_NO_UI);
 }
 
 void MCCrashTrace::SetReporter(std::function<void()> reporter)
@@ -703,17 +821,11 @@ void MCCrashTrace::KeepNoFiles()
 
 void MCCrashTrace::SetRecordPath(const std::filesystem::path& path)
 {
-    const std::wstring& text = path.native();
-
-    // A path too long for the buffer goes unwritten rather than cut.
-    if (text.size() >= MAX_PATH)
-    {
-        RecordPath[0] = L'\0';
-        return;
-    }
-
-    std::ranges::copy(text, std::begin(RecordPath));
-    RecordPath[text.size()] = L'\0';
+    // Opened as it is: the last run's record is still to be read. Another copy of the game may have it open too.
+    State().RecordFile =
+        MCWin32Handle(path.empty() ? nullptr
+                                   : CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
 }
 
 #elifndef __linux__
@@ -721,6 +833,10 @@ void MCCrashTrace::SetRecordPath(const std::filesystem::path& path)
 // The Mac's system keeps its own reports of a crash. (Linux's is MCCrashTraceLinux.cpp.)
 
 void MCCrashTrace::Install()
+{
+}
+
+void MCCrashTrace::LetSystemRecord()
 {
 }
 

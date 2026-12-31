@@ -131,7 +131,9 @@ namespace
     /// next start sends it with the crash). Plain data in a fixed layout.
     /// </summary>
     constexpr uint32_t BlackBoxMagic = 0x4242434d;
-    constexpr uint32_t BlackBoxLayout = 4;
+    constexpr uint32_t BlackBoxLayout = 5;
+    /// <summary>The layout before the heartbeat, which ends with the mods: still read, without it.</summary>
+    constexpr uint32_t BlackBoxNoHeartbeatLayout = 4;
     /// <summary>The layout before the mods were noted, which ends with the error box's calls: still read, without them.</summary>
     constexpr uint32_t BlackBoxNoModsLayout = 3;
     /// <summary>The layout of 0.9.4 and 0.9.5, which ends with the error box's place: still read, as far as it goes.</summary>
@@ -235,6 +237,15 @@ namespace
         uint32_t Mods;
         /// <summary>The fingerprints of the first <see cref="MostModPrints"/>, a line each.</summary>
         std::array<char, 280> ModPrints;
+        // Layout 5's, below.
+        /// <summary>
+        /// When the heartbeat last looked (Beat; seconds since 1970): the game still ran then. 0 for a run without one.
+        /// </summary>
+        int64_t Alive;
+        /// <summary>How long the game had not gone round by then, in seconds: long, it was frozen.</summary>
+        uint32_t StillSeconds;
+        /// <summary>The run's process (MCBackend::Process).</summary>
+        uint32_t Process;
     };
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
@@ -577,11 +588,19 @@ namespace
         std::string Body;
     };
 
+    /// <summary>How the last run ended, as the system says it, for the backend of <see cref="Generation"/>.</summary>
+    struct MCEndingReply
+    {
+        uint32_t Generation;
+        MCTelemetry::MCEnding Ending;
+    };
+
     /// <summary>The replies come in on the backend's threads, and wait here for the main thread.</summary>
     struct MCInbox
     {
         std::mutex Lock;
         std::vector<MCReply> Replies;
+        std::optional<MCEndingReply> Ending;
     };
 
     /// <summary>
@@ -651,6 +670,26 @@ namespace
     /// <summary>The longest a start waits for the report of a crash in the last one to be in, and between its looks.</summary>
     constexpr std::chrono::milliseconds LastRunWait{2000};
     constexpr std::chrono::milliseconds LastRunLook{10};
+    /// <summary>The last run, while the system is asked how it ended (AskEnding): no crash of it was recorded.</summary>
+    std::optional<MCBlackBox> Unrecorded;
+
+    /// <summary>How often the heartbeat looks.</summary>
+    constexpr std::chrono::seconds HeartbeatPeriod{1};
+    /// <summary>A run that had not gone round for this long at its end was frozen.</summary>
+    constexpr uint32_t FrozenSeconds = 5;
+    /// <summary>The times the game went round (Tick), counted on its thread and looked at on the heartbeat's.</summary>
+    std::atomic<uint32_t> Rounds = 0;
+
+    /// <summary>What the heartbeat last saw: the rounds, and when they last changed (by the time awake).</summary>
+    struct MCHeartbeatSeen
+    {
+        uint32_t Rounds;
+        std::chrono::nanoseconds Changed;
+    };
+
+    std::optional<MCHeartbeatSeen> HeartbeatSeen;
+    /// <summary>The heartbeat's thread: after the box and the backend it uses, so it ends before they go.</summary>
+    std::jthread Heartbeat;
 
     /// <summary>
     /// <paramref name="text"/> as a JSON string of ASCII, cut at <see cref="MaxTextLength"/> (other bytes are '?', so a
@@ -1216,15 +1255,19 @@ namespace
                          });
     }
 
+    void SendUnrecorded(const MCTelemetry::MCEnding& ending);
+
     /// <summary>Hands the replies that came in to their handlers.</summary>
     void Pump()
     {
         std::vector<MCReply> replies;
+        std::optional<MCEndingReply> ending;
 
         {
             MCInbox& inbox = Inbox();
             const std::scoped_lock lock(inbox.Lock);
             replies.swap(inbox.Replies);
+            ending.swap(inbox.Ending);
         }
 
         for (MCReply& reply : replies)
@@ -1238,6 +1281,11 @@ namespace
             {
                 handler.mapped()(reply.Status, reply.Body);
             }
+        }
+
+        if (ending.has_value() && ending->Generation == Generation)
+        {
+            SendUnrecorded(ending->Ending);
         }
     }
 
@@ -1337,6 +1385,7 @@ namespace
     {
         Pump();
         Box.get().Frames++;
+        Rounds.store(Rounds.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         NotePlace();
     }
 
@@ -2092,6 +2141,12 @@ namespace
             state.Text("screen", screen);
         }
 
+        // Port-only (Redux HD): how long the game had stood still by its end, from a run with a heartbeat.
+        if (box.Alive != 0)
+        {
+            state.Integer("still", box.StillSeconds);
+        }
+
         MCJsonObject ended;
         ended.Text("what", crash.What).Raw("frames", innermost(crash.Frames));
 
@@ -2183,6 +2238,7 @@ namespace
             const bool noStop = previous.Layout == BlackBoxNoStopLayout;
             const bool noPlace = noStop || previous.Layout == BlackBoxNoPlaceLayout;
             const bool noMods = noPlace || previous.Layout == BlackBoxNoModsLayout;
+            const bool noHeartbeat = noMods || previous.Layout == BlackBoxNoHeartbeatLayout;
 
             if (noStop)
             {
@@ -2204,7 +2260,14 @@ namespace
                 previous.ModPrints = {};
             }
 
-            if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noMods) &&
+            if (noHeartbeat)
+            {
+                previous.Alive = 0;
+                previous.StillSeconds = 0;
+                previous.Process = 0;
+            }
+
+            if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noHeartbeat) &&
                 (previous.Running != 0 || !FieldText(previous.StopSite).empty()))
             {
                 last = previous;
@@ -2219,6 +2282,7 @@ namespace
         Box.get().Layout = BlackBoxLayout;
         Box.get().Running = 1;
         Box.get().Started = Backend->Now();
+        Box.get().Process = Backend->Process();
         SetField(Box.get().App, Machine.AppVersion);
         RunStart = Clock::now();
         SetPhase(MCPhase::Starting);
@@ -2236,13 +2300,73 @@ namespace
         }
     }
 
+    /// <summary>Whether the last run's end can be reported: REPORTS on, the player decided, and the copy has its ID.</summary>
+    bool EndingGoes()
+    {
+        return GReports != 0 && Decided() && !State.Id.empty();
+    }
+
     /// <summary>
-    /// Sends the crash the last run ended in, once, when reports go (REPORTS on, the player decided, and the copy has its
-    /// ID). One the system hasn't recorded yet is looked for again at the next call.
+    /// Port-only (Redux HD): the last run ended with no crash recorded (<see cref="AskEnding"/>), and
+    /// <paramref name="ending"/> is what the system knows of it: reported as its record has it, else as frozen or as ended
+    /// at once. One the computer's own shutdown ended isn't, unless it was frozen: the player may have restarted for that.
+    /// </summary>
+    void SendUnrecorded(const MCTelemetry::MCEnding& ending)
+    {
+        const std::optional<MCBlackBox> run = std::exchange(Unrecorded, std::nullopt);
+
+        if (!run.has_value() || !EndingGoes())
+        {
+            return;
+        }
+
+        const bool frozen = run->StillSeconds >= FrozenSeconds;
+
+        // The crash's own record can have come meanwhile.
+        if (const std::optional<MCCrash> crash = CrashOf(*run); crash.has_value())
+        {
+            SendCrash(*crash, *run);
+        }
+        else if (ending.Record.has_value())
+        {
+            SendCrash(*ending.Record, *run);
+        }
+        else if (frozen || !ending.ComputerEnded)
+        {
+            SendCrash({.What = frozen ? "No crash record: frozen" : "No crash record: ended at once"}, *run);
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the last run ended badly with no crash recorded: the system is asked what it knows, off the
+    /// game's thread, and the report goes as its answer comes in (<see cref="SendUnrecorded"/>). Only a run with a
+    /// heartbeat: an older version's says too little.
+    /// </summary>
+    void AskEnding()
+    {
+        if (!LastRun.has_value() || LastRun->Alive == 0 || !EndingGoes())
+        {
+            return;
+        }
+
+        Unrecorded = std::exchange(LastRun, std::nullopt);
+        Backend->LastEnding(
+            {.Started = Unrecorded->Started, .Alive = Unrecorded->Alive, .Process = Unrecorded->Process},
+            [generation = Generation](MCTelemetry::MCEnding ending)
+            {
+                MCInbox& inbox = Inbox();
+                const std::scoped_lock lock(inbox.Lock);
+                inbox.Ending = MCEndingReply{generation, std::move(ending)};
+            });
+    }
+
+    /// <summary>
+    /// Sends the crash the last run ended in, once, when reports go (<see cref="EndingGoes"/>). One the system hasn't
+    /// recorded yet is looked for again at the next call.
     /// </summary>
     void SendLastCrash()
     {
-        if (!LastRun.has_value() || GReports == 0 || !Decided() || State.Id.empty())
+        if (!LastRun.has_value() || !EndingGoes())
         {
             return;
         }
@@ -2296,6 +2420,10 @@ namespace
 
 auto MCTelemetry::SetBackend(std::unique_ptr<MCBackend> backend) -> void
 {
+    // The heartbeat's thread ends first: it reads the backend and writes in the box.
+    Heartbeat = {};
+    HeartbeatSeen.reset();
+    Unrecorded.reset();
     // The box leaves the old backend's mapping before the backend (and its mapping) goes.
     Box = MemoryBox;
     MemoryBox = {};
@@ -2367,6 +2495,55 @@ auto MCTelemetry::KnownMachine() -> std::optional<MCMachine>
     return Machine;
 }
 
+auto MCTelemetry::Beat() -> void
+{
+    if (Backend == nullptr)
+    {
+        return;
+    }
+
+    const std::chrono::nanoseconds now = Backend->Awake();
+    const uint32_t rounds = Rounds.load(std::memory_order_relaxed);
+
+    if (!HeartbeatSeen.has_value() || HeartbeatSeen->Rounds != rounds)
+    {
+        HeartbeatSeen = MCHeartbeatSeen{.Rounds = rounds, .Changed = now};
+    }
+
+    Box.get().StillSeconds =
+        static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::seconds>(now - HeartbeatSeen->Changed).count());
+    Box.get().Alive = Backend->Now();
+}
+
+auto MCTelemetry::StartHeartbeat() -> void
+{
+    if (Backend == nullptr)
+    {
+        return;
+    }
+
+    try
+    {
+        Heartbeat = std::jthread(
+            [](const std::stop_token& stop)
+            {
+                std::mutex lock;
+                std::condition_variable_any stopped;
+                std::unique_lock held(lock);
+
+                while (!stop.stop_requested())
+                {
+                    Beat();
+                    stopped.wait_for(held, stop, HeartbeatPeriod, [] { return false; });
+                }
+            });
+    }
+    catch (const std::system_error& error)
+    {
+        SDL_Log("Reports: no heartbeat (%s): a run that ends with no crash recorded goes unreported", error.what());
+    }
+}
+
 auto MCTelemetry::SendLastRun() -> void
 {
     if (Backend == nullptr || Started || !LastRun.has_value())
@@ -2378,9 +2555,15 @@ auto MCTelemetry::SendLastRun() -> void
     ReadStateWithId();
     SendLastCrash();
 
+    // Port-only (Redux HD): a start that ended with no crash recorded may never get as far as Start.
+    if (starting)
+    {
+        AskEnding();
+    }
+
     // Nothing to wait for when none was sent.
-    for (const Clock::time_point end = Clock::now() + LastRunWait; starting && !Handlers.empty() && Clock::now() < end;
-         Pump())
+    for (const Clock::time_point end = Clock::now() + LastRunWait;
+         starting && (Unrecorded.has_value() || !Handlers.empty()) && Clock::now() < end; Pump())
     {
         std::this_thread::sleep_for(LastRunLook);
     }
@@ -2397,6 +2580,7 @@ auto MCTelemetry::Start() -> void
     SetPhase(MCPhase::Menus);
     ReadStateWithId();
     SendLastCrash();
+    AskEnding();
     LastRun.reset();
 
     if (!Decided())

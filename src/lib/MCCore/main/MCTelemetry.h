@@ -127,6 +127,25 @@ namespace MCTelemetry
         std::vector<std::string> Calls;
     };
 
+    /// <summary>Port-only (Redux HD): a run that ended with no crash recorded, as its black box has it.</summary>
+    struct MCRunEnd
+    {
+        /// <summary>When it started, and when it was last known to run (seconds since 1970).</summary>
+        int64_t Started = 0;
+        int64_t Alive = 0;
+        /// <summary>Its process (<see cref="MCBackend::Process"/>).</summary>
+        uint32_t Process = 0;
+    };
+
+    /// <summary>Port-only (Redux HD): what the system knows of how such a run ended.</summary>
+    struct MCEnding
+    {
+        /// <summary>Its own record of it, if it kept one.</summary>
+        std::optional<MCCrash> Record;
+        /// <summary>The computer was shut down, or the player signed out, with the game open: no fault of the game's.</summary>
+        bool ComputerEnded = false;
+    };
+
     /// <summary>What the app gives the reports: the machine, the clock, the sending and the black box's file.</summary>
     class MCBackend
     {
@@ -181,6 +200,20 @@ namespace MCTelemetry
 
         /// <summary>The crash the system recorded for the run that started at <paramref name="started"/>, if any.</summary>
         virtual std::optional<MCCrash> Crash(int64_t started) = 0;
+
+        /// <summary>Port-only (Redux HD): this process's number, by which the system's records name it (0: not said).</summary>
+        virtual uint32_t Process() { return 0; }
+
+        /// <summary>
+        /// Port-only (Redux HD): what the system knows of <paramref name="run"/>, which ended with no
+        /// <see cref="Crash"/>, given to <paramref name="done"/> from any thread: Windows' event log is slow to read, so
+        /// never on the game's.
+        /// </summary>
+        virtual void LastEnding(const MCRunEnd& run, std::function<void(MCEnding)> done)
+        {
+            static_cast<void>(run);
+            done({});
+        }
 
         /// <summary>
         /// Port-only (Redux HD): the calling thread's stack as <see cref="Crash"/> gives a crash's frames (a module's name
@@ -402,6 +435,17 @@ namespace MCTelemetry
 
     /// <summary>Whether this build reports (it has a backend).</summary>
     bool Available();
+
+    /// <summary>
+    /// Port-only (Redux HD): from here until the backend goes a thread of its own looks once a second whether the game
+    /// still goes round (<see cref="Beat"/>), so a run that ends with no crash recorded is still reported at the next
+    /// start: as frozen, or as ended at once. The app starts it after <see cref="SetBackend"/>; without it such a run goes
+    /// unreported. The game's own thread does nothing for it but count its frames, as before.
+    /// </summary>
+    void StartHeartbeat();
+
+    /// <summary>One look of the heartbeat's: the tests' way to it, without the thread.</summary>
+    void Beat();
 
     /// <summary>
     /// Port-only (Redux HD): sends the crash the last run ended in, once, if reports go: as soon as the settings are read,

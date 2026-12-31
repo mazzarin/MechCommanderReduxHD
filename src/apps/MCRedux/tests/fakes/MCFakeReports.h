@@ -34,6 +34,10 @@ namespace MCReportsTest
         /// <summary>The game's version: a later one after a restart is the game updated.</summary>
         std::string AppVersion = "0.2.1 (468)";
         std::optional<MCTelemetry::MCCrash> Crash;
+        /// <summary>What the system says of a run no crash was recorded for, each such run asked about, and its process.</summary>
+        MCTelemetry::MCEnding Ending;
+        std::vector<MCTelemetry::MCRunEnd> EndingsAsked;
+        uint32_t Process = 4321;
         /// <summary>The calls an error box finds (none: a system that says none).</summary>
         std::vector<std::string> Stack;
         /// <summary>The computer as this platform's backend reads it (none: the stand-in MacBook Air below).</summary>
@@ -121,6 +125,14 @@ namespace MCReportsTest
         }
 
         std::optional<MCTelemetry::MCCrash> Crash(int64_t) override { return _Log->Crash; }
+
+        uint32_t Process() override { return _Log->Process; }
+
+        void LastEnding(const MCTelemetry::MCRunEnd& run, std::function<void(MCTelemetry::MCEnding)> done) override
+        {
+            _Log->EndingsAsked.push_back(run);
+            done(_Log->Ending);
+        }
 
         std::vector<std::string> Stack() override { return _Log->Stack; }
 

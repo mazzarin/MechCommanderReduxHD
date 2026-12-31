@@ -1749,6 +1749,117 @@ TEST_CASE("reports: menus that can't be drawn are reported at the next start, th
 /// still gives its crash at the first start of this one, never an error box read out of bytes that version didn't write; a
 /// layout not known gives nothing.
 /// </summary>
+/// <summary>
+/// Port-only (Redux HD): Windows ends a program whose heap broke, or that fails fast, with no crash for the game to
+/// record, as any system does one it's told to end. The heartbeat tells the next start such a run from one that quit, and
+/// a frozen one from one that ended at once.
+/// </summary>
+TEST_CASE(
+    "reports: a run that ended with no crash recorded is sent at the next start: ended at once, frozen, or as the "
+    "system has it; never one that quit, or that the computer's shutdown ended")
+{
+    constexpr std::chrono::seconds frozenFor{42};
+    constexpr std::chrono::seconds loading{4};
+    MCFakeReports reports;
+    StartReporting(reports);
+    const auto playAndEnd = [&reports](std::chrono::seconds still)
+    {
+        MCTelemetry::PlayLoading("mc2mp_03", true);
+        MCTelemetry::PlayStarted(3, false);
+        MCTelemetry::Beat();
+        // It goes round again after a while: what it stood still before counts for nothing.
+        reports.Log->Awake += std::chrono::minutes(1);
+        MCTelemetry::Frame(16.0);
+        MCTelemetry::Beat();
+        reports.Log->Awake += still;
+        MCTelemetry::Beat();
+        reports.Restart();
+        MCTelemetry::Start();
+        // The system's answer comes in with a frame.
+        MCTelemetry::Frame(16.0);
+    };
+
+    const auto sent = [&reports]
+    {
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        return reports.Log->Requests[0].second;
+    };
+
+    playAndEnd(loading);
+    CHECK(Holds(sent(), R"("kind":"crash")"));
+    CHECK(Holds(sent(), R"("what":"No crash record: ended at once","frames":[])"));
+    CHECK(Holds(sent(), R"("phase":"match","mission":"mc2mp_03","players":3)"));
+    CHECK(Holds(sent(), R"("still":4)"));
+    REQUIRE_EQ(reports.Log->EndingsAsked.size(), size_t{1});
+    CHECK_EQ(reports.Log->EndingsAsked[0].Process, reports.Log->Process);
+    CHECK_EQ(reports.Log->EndingsAsked[0].Started, reports.Log->Now);
+    CHECK_EQ(reports.Log->EndingsAsked[0].Alive, reports.Log->Now);
+
+    playAndEnd(frozenFor);
+    CHECK(Holds(sent(), R"("what":"No crash record: frozen")"));
+    CHECK(Holds(sent(), R"("still":42)"));
+
+    // The system's own record of it.
+    reports.Log->Ending = {
+        .Record = MCTelemetry::MCCrash{.What = "Windows: exception 0xc0000409", .Frames = {"nvoglv64 +0x1a2b"}}};
+    playAndEnd(loading);
+    CHECK(Holds(sent(), R"("what":"Windows: exception 0xc0000409","frames":["nvoglv64 +0x1a2b"])"));
+
+    // The computer shut down with the game open: no fault, unless the game was frozen by then.
+    reports.Log->Ending = {.ComputerEnded = true};
+    playAndEnd(loading);
+    CHECK(reports.Log->Requests.empty());
+    playAndEnd(frozenFor);
+    CHECK(Holds(sent(), R"("what":"No crash record: frozen")"));
+    reports.Log->Ending = {};
+
+    // A crash with its record is that crash alone, and the system isn't asked.
+    reports.Log->EndingsAsked.clear();
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    playAndEnd(loading);
+    CHECK(Holds(sent(), R"("what":"EXC_BAD_ACCESS SIGSEGV")"));
+    CHECK(reports.Log->EndingsAsked.empty());
+    reports.Log->Crash.reset();
+
+    // A clean quit, and a run without a heartbeat (an older version's).
+    MCTelemetry::Beat();
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Start();
+    reports.Restart();
+    MCTelemetry::Start();
+    MCTelemetry::Frame(16.0);
+    CHECK(reports.Log->Requests.empty());
+
+    // REPORTS off.
+    GReports = 0;
+    playAndEnd(loading);
+    CHECK(reports.Log->Requests.empty());
+    CHECK(reports.Log->EndingsAsked.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a start that ends with no crash recorded, before the main menu, may end so each time: the next
+/// sends it as soon as the settings are read, once.
+/// </summary>
+TEST_CASE("reports: a start that ended with no crash recorded is sent before the main menu, once")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Beat();
+    reports.Restart();
+    reports.Log->AnswerAtOnce = HttpOk;
+    MCTelemetry::SendLastRun();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("what":"No crash record: ended at once")"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("phase":"starting")"));
+    MCTelemetry::Start();
+    MCTelemetry::Frame(16.0);
+    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+}
+
 TEST_CASE("reports: the black box an earlier version left is still read, and one of a layout not known is dropped")
 {
     constexpr size_t layoutAt = 4;

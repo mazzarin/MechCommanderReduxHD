@@ -19,6 +19,14 @@ namespace MCCrashTrace
     /// <summary>Installs the handler. Call once, early in <c>main</c>.</summary>
     void Install();
 
+    /// <summary>
+    /// Port-only (Redux HD): Windows records the ends the handler never sees (a fast fail, a heap broken under another
+    /// handler) in its event log, for the next start's report (MCTelemetryWin.cpp), and shows nothing of them. For the
+    /// game a player runs, after <see cref="Install"/>, which has Windows record none (the tests, the editor). Nothing on
+    /// the Mac and Linux.
+    /// </summary>
+    void LetSystemRecord();
+
     /// <summary>Sets a function the handler calls after the stack, to print game state to stderr.</summary>
     void SetReporter(std::function<void()> reporter);
 

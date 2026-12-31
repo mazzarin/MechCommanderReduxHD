@@ -1491,6 +1491,9 @@ int main(int argc, char** argv)
     }
 
     MCTelemetry::SetBackend(MCMakeTelemetryBackend(options->UserFolder));
+    // Port-only (Redux HD): a run that ends with no crash of its own recorded is reported too, as the system has it.
+    MCTelemetry::StartHeartbeat();
+    MCCrashTrace::LetSystemRecord();
     // Each report says the content release the copy plays, and the release due while its art downloads (none without a
     // record).
     MCTelemetry::SetContent(MCTelemetry::ContentOf(*MakeDisk(), options->DataFolder, record, MC_VERSION_BUILD));

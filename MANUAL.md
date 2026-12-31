@@ -200,7 +200,8 @@ starts (or, where the law requires it, asks you first); REPORTS, in Preferences,
 - **What:** the computer (its model, processor, graphics, memory and system version), the window and settings, how many
   mods are on and a fingerprint of what each changes (never its name), how
   smoothly missions, matches and the menus ran, when in the clock's minute they froze and how busy the computer was
-  meanwhile (never with what), and crashes with what led up to them. When a player can't join your match because
+  meanwhile (never with what), and crashes with what led up to them: also when the game froze or ended with no error of
+  its own, with what your system recorded of it. When a player can't join your match because
   their game data differs from yours, also which of the game's files differ. A frame log you make with ALT+L goes too,
   without the names under the mouse.
 - **When:** each time the game starts; after each mission or multiplayer match of two minutes or more; when an

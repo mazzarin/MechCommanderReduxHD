@@ -9,6 +9,7 @@
 #include "MCTestTrust.h"
 #include "MCTestVariable.h"
 #include "MCTestVersion.h"
+#include "fakes/MCFakeReports.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSocket.h"
 
@@ -21,6 +22,11 @@
 #include <mutex>
 #include <stop_token>
 #include <thread>
+
+#ifdef _WIN32
+#include <intrin.h>
+#include <process.h>
+#endif
 
 #ifdef __linux__
 #include <sys/prctl.h>
@@ -263,7 +269,177 @@ TEST_CASE("reports' backend: a crash's record cut short says nothing of the line
     CHECK(!readOf("Crash: SIGSEGV at 0x00").has_value());
 }
 
+namespace
+{
+    /// <summary>The option saying how the run below ends, and what it prints before its process's number.</summary>
+    constexpr std::string_view EndOption = "reports-end";
+    constexpr std::string_view ProcessWord = "process ";
+    constexpr std::string_view AtOnce = "at once";
+    constexpr std::string_view BlackBoxFile = "blackbox.bin";
+    /// <summary>How long a heartbeat's first look may take.</summary>
+    constexpr std::chrono::seconds HeartbeatWait{2};
 #ifdef _WIN32
+    /// <summary>winnt.h's FAST_FAIL_FATAL_APP_EXIT.</summary>
+    constexpr unsigned int FastFailCode = 7;
+    /// <summary>How long Windows may take to write its event, and between looks.</summary>
+    constexpr std::chrono::seconds EventWait{20};
+    constexpr std::chrono::milliseconds EventLook{250};
+#endif
+
+    /// <summary>A run with this platform's backend and its heartbeat, as the game's, that ends without a quit.</summary>
+    void EndAs(std::string_view end, const std::filesystem::path& folder)
+    {
+        MCTelemetry::SetBackend(MCMakeTelemetryBackend(folder, UnusedServer));
+        MCTelemetry::StartHeartbeat();
+        MCCrashTrace::LetSystemRecord();
+        std::this_thread::sleep_for(HeartbeatWait);
+#ifdef _WIN32
+        std::cout << ProcessWord << _getpid() << std::endl;
+
+        if (end == "fast fail")
+        {
+            __fastfail(FastFailCode);
+        }
+
+        if (end == "heap")
+        {
+            // The CRT's own heap, which is Windows': new's is mimalloc's.
+            constexpr size_t bytes = 64;
+            void* volatile block = std::malloc(bytes);
+            std::free(block);
+            std::free(block);
+            std::free(block);
+        }
+#endif
+        std::_Exit(end == AtOnce ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+
+    /// <summary>The bytes of <paramref name="path"/>, as a stand-in backend's black box.</summary>
+    std::shared_ptr<std::vector<std::byte>> BytesOf(const std::filesystem::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        REQUIRE(file.good());
+        const std::string text(std::istreambuf_iterator<char>(file), {});
+        const std::span<const std::byte> bytes = std::as_bytes(std::span(text));
+        return std::make_shared<std::vector<std::byte>>(bytes.begin(), bytes.end());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a run that ends with no word at all (told to end, as by the system) leaves this platform's black
+/// box saying so, its heartbeat's look in it, and the next start reports it.
+/// </summary>
+TEST_CASE("reports' backend: a run that ends with no crash recorded is known at the next start by its heartbeat")
+{
+    if (const auto end = MCTest::Option(EndOption))
+    {
+        EndAs(*end, MCFileSystem::FromUtf8(MCTest::Option(CrashFolderOption).value_or("")));
+        return;
+    }
+
+    const MCScratchFolder folder(TestGroup, "end");
+    MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(CrashFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                                                  {std::string(EndOption), std::string(AtOnce)}})
+        .get();
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    reports.Log->BlackBox = BytesOf(folder.Path() / BlackBoxFile);
+    reports.Restart();
+    MCTelemetry::Start();
+    MCTelemetry::Frame(0.0);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(reports.Log->Requests[0].second.contains(R"("what":"No crash record: ended at once")"));
+    REQUIRE_EQ(reports.Log->EndingsAsked.size(), size_t{1});
+    CHECK(reports.Log->EndingsAsked[0].Process != 0);
+    CHECK(reports.Log->EndingsAsked[0].Alive > reports.Log->EndingsAsked[0].Started);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a second copy of the game open at once has its own black box, in memory: it would have taken the
+/// first's for a run that ended badly, and written over it.
+/// </summary>
+TEST_CASE("reports' backend: a second copy open at once leaves the first's black box alone")
+{
+    const MCScratchFolder folder(TestGroup, "two");
+    auto first = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+    const auto second = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+    REQUIRE(first != nullptr);
+    REQUIRE(second != nullptr);
+    CHECK_EQ(first->MapBlackBox(BoxBytes).size(), BoxBytes);
+    CHECK(second->MapBlackBox(BoxBytes).empty());
+    // Closed, it's the next copy's.
+    first.reset();
+    CHECK_EQ(second->MapBlackBox(BoxBytes).size(), BoxBytes);
+}
+
+#ifdef _WIN32
+/// <summary>
+/// Port-only (Redux HD): what Windows ends without asking the crash handler: a broken heap leaves the record all the same
+/// (a vectored handler's), a fast fail Windows' own event, read back by the run's process.
+/// </summary>
+TEST_CASE("reports' backend: a broken heap leaves a crash record, and a fast fail is read from Windows' event log")
+{
+    if (const auto end = MCTest::Option(EndOption))
+    {
+        EndAs(*end, MCFileSystem::FromUtf8(MCTest::Option(CrashFolderOption).value_or("")));
+        return;
+    }
+
+    const auto endOf = [](std::string_view end, const std::filesystem::path& folder)
+    {
+        const std::string output = MCTest::StartPeer(MCTest::CurrentTestName(),
+                                                     {{std::string(CrashFolderOption), MCFileSystem::ToUtf8(folder)},
+                                                      {std::string(EndOption), std::string(end)}})
+                                       .get()
+                                       .second;
+        const size_t at = output.find(ProcessWord);
+        REQUIRE(at != std::string::npos);
+        return static_cast<uint32_t>(std::stoul(output.substr(at + ProcessWord.size())));
+    };
+#ifndef _DEBUG
+    {
+        const MCScratchFolder folder(TestGroup, "heap");
+        const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+        const int64_t started = backend->Now();
+        endOf("heap", folder.Path());
+        const std::optional<MCTelemetry::MCCrash> crash = backend->Crash(started);
+        REQUIRE(crash.has_value());
+        CHECK(crash->What.starts_with("Crash: exception 0xc0000374"));
+        CHECK(std::ranges::any_of(crash->Frames,
+                                  [](const std::string& frame) { return frame.starts_with("mc_tests +0x"); }));
+        CHECK(std::ranges::none_of(crash->Frames, [](const std::string& frame) { return frame.contains('\\'); }));
+    }
+#endif
+    const MCScratchFolder folder(TestGroup, "fastfail");
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+    MCTelemetry::MCRunEnd run{.Started = backend->Now()};
+    run.Process = endOf("fast fail", folder.Path());
+    run.Alive = backend->Now();
+    CHECK(!backend->Crash(run.Started).has_value());
+    std::optional<MCTelemetry::MCCrash> logged;
+
+    // Windows writes its event as its error reporting finishes.
+    for (const auto end = std::chrono::steady_clock::now() + EventWait;
+         !logged.has_value() && std::chrono::steady_clock::now() < end;)
+    {
+        auto answer = std::make_shared<std::promise<MCTelemetry::MCEnding>>();
+        std::future<MCTelemetry::MCEnding> answered = answer->get_future();
+        backend->LastEnding(run, [answer](MCTelemetry::MCEnding ending) { answer->set_value(std::move(ending)); });
+        logged = answered.get().Record;
+        std::this_thread::sleep_for(EventLook);
+    }
+
+    if (!logged.has_value())
+    {
+        MCTest::ReportSkip("this Windows recorded no application error");
+        return;
+    }
+
+    CHECK_EQ(logged->What, std::string("Windows: exception 0xc0000409"));
+    REQUIRE_EQ(logged->Frames.size(), size_t{1});
+    CHECK(logged->Frames.front().starts_with("mc_tests +0x"));
+}
+
 // The Mac's crashes are the system's own reports (~/Library/Logs/DiagnosticReports), which a test's crash would add
 // to: there the backend's reading of them is left to a real crash.
 TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user folder, which the next start reads")

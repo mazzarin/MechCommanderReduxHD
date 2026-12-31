@@ -29,6 +29,7 @@
 #include <set>
 #include <stop_token>
 #include <string>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
@@ -93,6 +94,15 @@ namespace
         }
 
         return {};
+    }
+
+    /// <summary>When the system started (seconds since 1970), or 0.</summary>
+    int64_t StartedAt()
+    {
+        const std::string text = FieldOf("/proc/stat", "btime", ' ');
+        int64_t started = 0;
+        std::from_chars(text.data(), text.data() + text.size(), started);
+        return started;
     }
 
     /// <summary>The computer's maker and model, as its firmware names them (as Windows' reports have them).</summary>
@@ -449,6 +459,16 @@ namespace
             _File = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR);
             struct stat status{};
 
+            // Port fix (Redux HD): another copy of the game running has the box: this one's lives in memory, as on Windows.
+            // The lock goes with the file, as it closes.
+            if (_File >= 0 && flock(_File, LOCK_EX | LOCK_NB) != 0)
+            {
+                SDL_Log("Reports: another copy of the game has the black box: this one's lives in memory");
+                close(_File);
+                _File = -1;
+                return {};
+            }
+
             // Another size is another layout: the box starts again (ftruncate zeroes what it adds).
             if (_File < 0 || fstat(_File, &status) != 0 ||
                 (static_cast<size_t>(status.st_size) != size && ftruncate(_File, static_cast<off_t>(size)) != 0) ||
@@ -474,6 +494,14 @@ namespace
         std::optional<MCTelemetry::MCCrash> Crash(int64_t started) override
         {
             return MCCrashRecord::Read(_UserFolder / MCCrashRecord::FileName, started);
+        }
+
+        uint32_t Process() override { return static_cast<uint32_t>(getpid()); }
+
+        void LastEnding(const MCTelemetry::MCRunEnd& run, std::function<void(MCTelemetry::MCEnding)> done) override
+        {
+            // The system keeps no word of a run it was told to end, but one it has started since may have ended with it.
+            done({.ComputerEnded = StartedAt() > run.Alive});
         }
 
         std::vector<std::string> Stack() override
