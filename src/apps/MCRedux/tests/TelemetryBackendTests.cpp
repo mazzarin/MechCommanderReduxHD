@@ -415,7 +415,7 @@ TEST_CASE("reports' backend: a broken heap leaves a crash record, and a fast fai
         const MCTest::Scope printed("the run printed:\n" + endOf("heap", folder.Path(), run));
         run.Alive = backend->Now();
 
-        // A Windows that shows it to no handler still writes its event.
+        // One shown to no handler still has Windows' event.
         if (const std::optional<MCTelemetry::MCCrash> crash = backend->Crash(run.Started); crash.has_value())
         {
             CHECK(crash->What.starts_with("Crash: exception 0xc0000374"));
@@ -427,7 +427,8 @@ TEST_CASE("reports' backend: a broken heap leaves a crash record, and a fast fai
         {
             const std::optional<MCTelemetry::MCCrash> logged = loggedOf(*backend, run);
             REQUIRE(logged.has_value());
-            CHECK_EQ(logged->What, std::string("Windows: exception 0xc0000374"));
+            // Windows ends such a run in one of two ways, by chance: as a broken heap, or by a fast fail of its own.
+            CHECK((logged->What == "Windows: exception 0xc0000374" || logged->What == "Windows: exception 0xc0000409"));
         }
     }
 #endif
