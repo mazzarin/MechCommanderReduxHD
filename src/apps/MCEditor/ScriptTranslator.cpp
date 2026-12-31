@@ -1712,6 +1712,7 @@ namespace
                     continue;
                 }
 
+                const auto isCounted = [](const MCEventCondition& ask) { return ask.Ask == MCEventAsk::Counter; };
                 // A building that it gives away as it is taken can be taken again.
                 bool isUndone = givesBack(made);
                 bool isApart = true;
@@ -1732,7 +1733,9 @@ namespace
                         std::erase_if(both, [&](const MCEventCondition& ask)
                                       { return isTouching(made, ask) || isTouching(other, ask); });
                         isUndone = true;
-                        isApart = isApart && isNever(allOf(tidied(both)));
+                        // A counter can go round faster than an event rests.
+                        isApart = isApart && !isAnyAsk(made.when, isCounted) && !isAnyAsk(other.when, isCounted) &&
+                                  isNever(allOf(tidied(both)));
                     }
                 }
 
@@ -1909,8 +1912,16 @@ namespace
                 {
                     const auto isUndoing = [&made](const MCEventAction& act)
                     {
+                        // Of two that speak at once, the last is heard.
+                        static constexpr std::array<MCEventAct, 4> Heard = {MCEventAct::Voice, MCEventAct::Say,
+                                                                            MCEventAct::Sound, MCEventAct::Support};
                         return std::ranges::any_of(made.does,
-                                                   [&act](const MCEventAction& own) { return isOnSame(own, act); });
+                                                   [&act](const MCEventAction& own)
+                                                   {
+                                                       return isOnSame(own, act) ||
+                                                              (own.Act == act.Act &&
+                                                               std::ranges::contains(Heard, act.Act));
+                                                   });
                     };
 
                     return isChanging(made, statesAskedBy(*other)) || std::ranges::any_of(other->does, isUndoing);

@@ -354,15 +354,17 @@ namespace
                     { return one.Act == act.Act && one.Number == act.Number && one.IsFirst != act.IsFirst; };
                     const auto decidesOther = [&isOther](const ScriptRule& one)
                     { return std::ranges::any_of(one.does, isOther); };
+                    const bool isDecidedOtherwise = std::ranges::any_of(_read.passes, decidesOther) ||
+                                                    std::ranges::any_of(_read.start, decidesOther);
 
-                    if (act.Act != MCEventAct::Objective || std::ranges::none_of(_read.passes, decidesOther) ||
+                    if (act.Act != MCEventAct::Objective || !isDecidedOtherwise ||
                         std::ranges::any_of(rule.when, isOfLost))
                     {
                         continue;
                     }
 
-                    const Conditions decided = {
-                        {.Ask = MCEventAsk::Objective, .Number = act.Number, .IsDone = !act.IsFirst}};
+                    Conditions decided = setWith(isOther);
+                    decided.push_back({.Ask = MCEventAsk::Objective, .Number = act.Number, .IsDone = !act.IsFirst});
 
                     if (!isNever(withKnown(allOf(rule.when), decided)))
                     {
@@ -370,6 +372,47 @@ namespace
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// The switches that every rule with an action that <paramref name="is"/> says so of sets too, and that nothing sets
+        /// back: "Decided = TRUE;" beside the objective's end.
+        /// </summary>
+        template <typename Is> Conditions setWith(const Is& is) const
+        {
+            const auto isIn = [](const ScriptRule& rule, const auto& that)
+            { return std::ranges::any_of(rule.does, that); };
+            Conditions set;
+
+            if (std::ranges::any_of(_read.start, [&](const ScriptRule& rule) { return isIn(rule, is); }))
+            {
+                return set;
+            }
+
+            for (const ScriptRule& rule : _read.passes)
+            {
+                if (!isIn(rule, is))
+                {
+                    continue;
+                }
+
+                for (const MCEventAction& act : rule.does)
+                {
+                    const auto sets = [&act](const MCEventAction& one) { return one == act; };
+                    const auto setsBack = [&act](const MCEventAction& one)
+                    { return one.Act == act.Act && one.Named == act.Named && one.IsFirst != act.IsFirst; };
+                    const auto isWithout = [&](const ScriptRule& one)
+                    { return isIn(one, setsBack) || (isIn(one, is) && !isIn(one, sets)); };
+
+                    if (act.Act == MCEventAct::Switch && std::ranges::none_of(_read.passes, isWithout) &&
+                        !_world.unitsSet.contains(lowerOf(act.Named)))
+                    {
+                        set.push_back({.Ask = MCEventAsk::Switch, .IsDone = act.IsFirst, .Event = act.Named});
+                    }
+                }
+            }
+
+            return set;
         }
 
         // What is a variable of which kind.
@@ -1626,14 +1669,14 @@ namespace
                 return {.Ask = MCEventAsk::Switch, .IsDone = sign == "==", .Event = goneName(of.word)};
             }
 
-            // The player took it, and it stands.
+            // The player has it, and it stands: one that was the player's from the start, for as long as nobody took it.
             if (of.kind == Kind::Name && _alignments.contains(of.word) && number == INNER_SPHERE &&
                 (sign == "<>" || sign == "=="))
             {
-                const MCEventCondition taken =
-                    allOf({{.Ask = MCEventAsk::Switch, .Event = takenName(of.word)},
-                           {.Ask = MCEventAsk::Switch, .IsDone = false, .Event = goneName(of.word)}});
-                return sign == "==" ? taken : notOf(taken);
+                const MCEventCondition held = allOf(
+                    {{.Ask = MCEventAsk::Switch, .IsDone = !_losses.contains(of.word), .Event = takenName(of.word)},
+                     {.Ask = MCEventAsk::Switch, .IsDone = false, .Event = goneName(of.word)}});
+                return sign == "==" ? held : notOf(held);
             }
 
             if ((of.kind == Kind::Name || of.kind == Kind::Place) && !isGames(of.word))
@@ -1745,6 +1788,12 @@ namespace
             if (value.kind == Kind::Call && std::ranges::contains(Counts, std::string_view(value.word)))
             {
                 const Who who = whoOf(value.of.front());
+
+                if (who.thing.has_value() || who.isPlayers)
+                {
+                    return 1;
+                }
+
                 return !who.force.has_value() ? static_cast<int32_t>(who.units.size())
                                               : _world.strength[static_cast<size_t>(*who.force)] +
                                                     (who.force == MCEventForce::First ? PlayersOwn : 0);
@@ -2356,7 +2405,6 @@ namespace
 
             if (name == "getstrikes" && sign == "<" && number == MostStrikes)
             {
-                _asksForRoom = true;
                 return always();
             }
 
@@ -2436,14 +2484,17 @@ namespace
                 fail(value);
             }
 
-            MCEventCondition near = nearTo(value, who, spot, number, 1);
+            MCEventCondition close = nearTo(value, who, spot, number, 1);
 
-            if (near.Ask == MCEventAsk::Near && near.Train == 0)
+            // An event has a train near a place while it runs, not its wreck.
+            if (close.Train > 0)
             {
-                near.IsAnyState = true;
+                fail(value);
             }
 
-            return isNear ? near : notOf(near);
+            close.IsAnyState = close.Ask == MCEventAsk::Near;
+
+            return isNear ? close : notOf(close);
         }
 
         /// <summary>Whether all the units of the group <paramref name="group"/> are in and awake from the start on.</summary>
@@ -2573,6 +2624,14 @@ namespace
                 constexpr double All = -1.0;
                 const double many = call.of[3].number;
 
+                // The game asks one only whether it is there, however many are wanted; for none, it is so.
+                if (isNumber(call.of[0]) && call.of[0].number >= MCFirstUnitPartId && many >= 0.0)
+                {
+                    return std::trunc(many) == 0.0
+                               ? always()
+                               : nearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number, 1);
+                }
+
                 if (many == All)
                 {
                     return allNearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number);
@@ -2658,6 +2717,16 @@ namespace
         /// <summary>A spot as an event has it: a building, a unit, a cell; none where nothing is.</summary>
         std::optional<MCEventThing> thingAt(const Spot& spot, const ScriptValue& why) const
         {
+            const ScriptValue part = ScriptValue::ofNumber(spot.part.value_or(0));
+
+            // It is somewhere, but an event has no name for it.
+            if (spot.part.has_value() &&
+                (isCar(part) ||
+                 (*spot.part >= MCFirstUnitPartId && *spot.part < MCFirstStructurePartId && whoOf(part).isPlayers)))
+            {
+                fail(why);
+            }
+
             if (!spot.part.has_value())
             {
                 const std::optional<MCEventThing> place = _world.place(*spot.x, *spot.y);
@@ -2716,9 +2785,9 @@ namespace
 
             for (const std::string& unit : them.units)
             {
-                MCEventCondition near = nearTo(value, who, spot, within, 1);
-                near.Units = {unit};
-                each.push_back(anyOf({near, lostOf({.units = {unit}}, MCUnitLoss::DestroyedOrWithdrawn, 0)}));
+                MCEventCondition close = nearTo(value, who, spot, within, 1);
+                close.Units = {unit};
+                each.push_back(anyOf({close, lostOf({.units = {unit}}, MCUnitLoss::DestroyedOrWithdrawn, 0)}));
             }
 
             each.push_back(notOf(lostOf(them, MCUnitLoss::Destroyed, 0)));
@@ -3163,7 +3232,9 @@ namespace
                 run(steps, more);
             };
 
+            _asksForRoom = countOf(asked, "getstrikes") > 0;
             branch(step.then, ask);
+            _asksForRoom = false;
             _asksOfAny -= ofAny;
 
             if (isEachSecond)
@@ -3233,11 +3304,13 @@ namespace
         }
 
         /// <summary>
-        /// Whether <paramref name="steps"/> only give strikes, of the kind and to the side that <paramref name="asked"/> has.
+        /// Whether <paramref name="steps"/> only give strikes, once, of the kind and to the side that <paramref name="asked"/>
+        /// has.
         /// </summary>
         bool onlyGivesStrikes(const std::vector<ScriptStep>& steps, const ScriptValue& asked) const
         {
-            return std::ranges::all_of(steps,
+            return steps.size() == 1 &&
+                   std::ranges::all_of(steps,
                                        [&](const ScriptStep& step)
                                        {
                                            const bool isGiven = step.kind == ScriptStep::Kind::Call &&
@@ -4738,14 +4811,14 @@ namespace
                 fail(call);
             }
 
-            const auto [x, far] = scattered(call.of[2]);
+            const auto [x, across] = scattered(call.of[2]);
             const auto [y, farAcross] = scattered(call.of[3]);
             const std::optional<MCEventThing> place = _world.place(x, y);
             // An event counts whole seconds, and the game has none fall before the usual time.
             const double given = std::round(numberAt(call, 6));
             const double delay = given < MCEventLimit::SoonestStrike ? UsualDelay : given;
 
-            if (!place.has_value() || far != farAcross || given < 0.0 || delay > MCEventLimit::StrikeDelay)
+            if (!place.has_value() || across != farAcross || given < 0.0 || delay > MCEventLimit::StrikeDelay)
             {
                 fail(call);
             }
@@ -4754,7 +4827,7 @@ namespace
                      .Seconds = delay == UsualDelay ? 0 : static_cast<int32_t>(delay),
                      .Things = {*place},
                      .Team = MCEventForce::Second,
-                     .Number = static_cast<int32_t>(std::lround(far * Meters)),
+                     .Number = static_cast<int32_t>(std::lround(across * Meters)),
                      .IsFirst = kind == Large}};
         }
 
@@ -5657,8 +5730,8 @@ namespace
         /// </summary>
         bool _hasUnsurePrizes = false;
         mutable bool _asksOfPrizes = false;
-        /// <summary>Whether the script has asked if the player has room for more strikes.</summary>
-        mutable bool _asksForRoom = false;
+        /// <summary>Whether what is read is done only while the player has room for the strikes that it gives.</summary>
+        bool _asksForRoom = false;
         /// <summary>What the script's variables have where it is being read, by name and place: "apoint[0]".</summary>
         std::map<std::string, ScriptValue> _now;
         /// <summary>What they have after the start.</summary>

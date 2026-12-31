@@ -1407,7 +1407,9 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
       "when": { "time": "0:20" }, "only if": { "units left": "player", "at most": 0 }, "do": { "alarm": "off" }
     },
     "later": { "when": { "after": "unarmed" }, "do": { "alarm": "off" } },
-    "past the end": { "when": { "time": "1:01" }, "do": { "alarm": "off" } }
+    "past the end": { "when": { "time": "1:01" }, "do": { "alarm": "off" } },
+    "wound up": { "when": { "time": "0:00" }, "do": { "timer": "turn", "seconds": 7 } },
+    "round": { "when": { "timer": "turn" }, "again": true, "do": { "timer": "turn", "seconds": 7 } }
   },
   "objectives": [{ "do": "destroy all enemies", "description": "Destroy the guard" }]
 }
@@ -1419,9 +1421,15 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     CHECK_EQ(stood.Code, Done);
     CHECK_EQ(stood.Text, "yard: played for 1:00 of the mission's time.\n"
                          "   0:00  The mission began, with 2 units.\n"
+                         "   0:00  event \"wound up\" happened\n"
+                         "   0:07  event \"round\" happened\n"
                          "   0:10  event \"soon\" happened\n"
+                         "   0:14  event \"round\" happened\n"
                          "   0:20  event \"unarmed\" was stopped by its \"only if\", as this wasn't so: "
-                         "Units of the player left: none.\n\n"
+                         "Units of the player left: none.\n"
+                         "   0:21  event \"round\" happened\n\n"
+                         "Events that happened more often than it says here:\n"
+                         "  \"round\": 8 times\n\n"
                          "Events that never happened:\n"
                          "  \"unarmed\": its \"only if\" stopped it each time\n"
                          "  \"later\": still waiting for this: \"unarmed\" has happened.\n"

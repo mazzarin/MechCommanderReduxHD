@@ -401,7 +401,7 @@ namespace
                         OnlyForSolo(path, AnyStateKey);
 
                         // How far a side is, the game says of its nearest.
-                        if (ask.Force.has_value() && ask.Number != 1)
+                        if (ask.Train > 0 || (ask.Force.has_value() && ask.Number != 1))
                         {
                             Note(path, std::format("{} is for one unit of a side, or for units by name",
                                                    Quoted(AnyStateKey)));

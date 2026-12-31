@@ -1031,6 +1031,9 @@ A solo mission also has these conditions:
 | **A gate is open or closed** | The gate is open, or it is closed. A destroyed gate is open. |
 | **All of these** | All of a list of conditions are true. Use it in **Any of these**. |
 
+In a solo mission, **Units are near a place** also has **Count**. **Units that are awake** is the usual selection. To
+include units that are asleep, destroyed or not in the battle, select **Units in any state**.
+
 ### Actions of an Event
 
 | Action | Result |
@@ -2670,8 +2673,8 @@ The result shows these things:
 
 The times in the result are the times that the [events](#events) use. The first second is 0:00.
 
-If a unit starts the same order again, the text does not show it again. With `--json`, the result shows each start of an
-order.
+If a unit starts the same order again, the text does not show it again. The text shows an event 3 times at most, and then
+the number of times that it occurred. With `--json`, the result shows each start of an order and each event.
 
 ## Keyboard Shortcuts
 

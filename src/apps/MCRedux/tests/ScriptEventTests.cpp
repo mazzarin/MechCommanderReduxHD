@@ -1209,6 +1209,99 @@ TEST_CASE("script events: what comes again as soon as it may isn't held back")
            "no events: what is said, called or given again and again"});
 }
 
+/// <summary>
+/// A building that is the player's from the start has its side in a variable, as one of the enemy's: here the enemy is who
+/// takes it.
+/// </summary>
+TEST_CASE("script events: whose a building of the player's is, is asked as the script does")
+{
+    constexpr std::string_view Names =
+        "eternal integer Control;\nstatic integer Side;\nstatic boolean CarriedPartStarted;";
+    constexpr std::string_view Taken =
+        "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nControl = 4200;\nSide = INNER_SPHERE;\nendif;\n"
+        "if ((isDead(Control)) and (Side <> -2)) then\nlockGateOpen(4208);\nSide = -2;\nelse\n"
+        "if ((isCaptured(Control) == 1) and (objectSide(Control) <> Side) and (Side <> -2)) then\n"
+        "releaseGateLock(4208);\nSide = CLAN;\nendif;\nendif;\n";
+
+    constexpr std::string_view Before = "Once\n"
+                                        "  when #4200 is destroyed\n"
+                                        "  - Keep #4208 open\n"
+                                        "Each time\n"
+                                        "  when #4200 isn't destroyed\n"
+                                        "  when Any of these: (all of these: the switch \"side, taken\" is off; #4200 "
+                                        "is captured by the enemy); (all of "
+                                        "these: the switch \"side, taken\" is on; #4200 is captured by the player)\n"
+                                        "  - Let #4208 open and close by itself\n"
+                                        "  - Turn the switch \"side, taken\" on\n"
+                                        "Once\n"
+                                        "  when #4216 is destroyed\n";
+
+    for (const auto& [asked, when] :
+         {std::pair<std::string_view, std::string_view>{
+              "==", "  when The switch \"side, taken\" is off\n  when #4200 isn't destroyed\n"},
+          {"<>", "  when Any of these: the switch \"side, taken\" is on; #4200 is destroyed\n"}})
+    {
+        const std::string pass = std::format(
+            "{}if ((isDead(4216)) and (Side {} INNER_SPHERE)) then\nGeneralAlarm = TRUE;\nendif;", Taken, asked);
+        Check({asked, Names, pass, std::format("{}{}  - Raise a silent alarm\n", Before, when)});
+    }
+}
+
+/// <summary>What an event has no name for, or would do another number of times, stays in the script.</summary>
+TEST_CASE("script events: what an event can't say as the game has it stays a script")
+{
+    Check({"near a unit that the player brings", "",
+           "if (distanceToObject(900,530) < 75) then\nGeneralAlarm = TRUE;\nendif;",
+           "no rules: line 3: (distancetoobject(900,530) < 75)"});
+    Check({"one, though two are asked for", "static Position There;\nstatic boolean CarriedPartStarted;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nThere[0] = 1000.0;\nThere[1] = -1000.0;\n"
+           "There[2] = 0.0;\nendif;\nif (inArea(900,There,100.0,2)) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when Unit 900 is within 100 m of the place at [123, 123]\n"
+           "  - Raise a silent alarm\n"});
+    Check({"one, though none are asked for", "static Position There;",
+           "if (inArea(900,There,100.0,0)) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when The mission begins\n"
+           "  - Raise a silent alarm\n"});
+    Check({"more of one building lost than of one unit", "",
+           "if (NumDead(4200) > NumDead(900)) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  when Unit 900 isn't destroyed\n"
+           "  - Raise a silent alarm\n"});
+    Check({"strikes without a look at the room", "static boolean CarriedPartStarted;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nif (getStrikes(0,0) < 5) then\n"
+           "addStrikes(0,0,1);\nendif;\naddStrikes(0,1,1);\nendif;",
+           "no rules: line 9: addstrikes(0,1,1)"});
+    Check({"two voices at the start", "static boolean CarriedPartStarted;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nif (isAlive(4200)) "
+           "then\nplayBetty(23);\nendif;\n"
+           "playBetty(22);\nendif;",
+           "Once\n"
+           "  when The mission begins\n"
+           "  only if #4200 isn't destroyed\n"
+           "  - The computer's voice: Sensor probe available\n"
+           "Once\n"
+           "  when The mission begins\n"
+           "  - The computer's voice: Artillery available\n"});
+    Check({"power by a counter that goes round", "static integer Turn;",
+           "Turn = Turn + 1;\nif (Turn == 1) then\nsetObjectActive(4200,TRUE);\nendif;\nif (Turn == 2) then\n"
+           "setObjectActive(4200,FALSE);\nendif;\nif (Turn == 3) then\nTurn = 0;\nendif;",
+           "All the while\n"
+           "  when The mission begins\n"
+           "  - Add 1 to the counter \"Turn\"\n"
+           "All the while\n"
+           "  when The counter \"Turn\" is 1\n"
+           "  - Turn on #4200\n"
+           "All the while\n"
+           "  when The counter \"Turn\" is 2\n"
+           "  - Turn off #4200\n"
+           "All the while\n"
+           "  when The counter \"Turn\" is 3\n"
+           "  - Set the counter \"Turn\" to 0\n"});
+}
+
 /// <summary>An event decides an objective once. A script that gives it another end later stays a script.</summary>
 TEST_CASE("script events: an objective that gets another end stays in the script")
 {
@@ -1217,6 +1310,28 @@ TEST_CASE("script events: an objective that gets another end stays in the script
     Check({"another end later", "",
            std::format("{}if (isDead(4208)) then\nSetObjectiveStatus(0,FAILED);\nendif;", Done),
            "no rules: line 7: objective 1 gets another end"});
+    Check({"another end than at the start", "static boolean CarriedPartStarted;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nSetObjectiveStatus(0,SUCCESS);\nendif;\n"
+           "if (isDead(4208)) then\nSetObjectiveStatus(0,FAILED);\nendif;",
+           "no rules: line 9: objective 1 gets another end"});
+    Check({"by a flag of its own", "static boolean Decided;",
+           "if (isDead(4200) and (not Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nDecided = TRUE;\nendif;\n"
+           "if (isDead(4208) and (not Decided)) then\nSetObjectiveStatus(0,FAILED);\nDecided = TRUE;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  when The switch \"Decided\" is off\n"
+           "  - Mark objective 1 (destroy all enemies) as done, without a voice or music\n"
+           "  - Turn the switch \"Decided\" on\n"
+           "Once\n"
+           "  when #4208 is destroyed\n"
+           "  when The switch \"Decided\" is off\n"
+           "  - Mark objective 1 (destroy all enemies) as failed, without a voice or music\n"
+           "  - Turn the switch \"Decided\" on\n"});
+    Check({"by a flag that is set back", "static boolean Decided;",
+           "if (isDead(4200) and (not Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nDecided = TRUE;\nendif;\n"
+           "if (isDead(4208) and (not Decided)) then\nSetObjectiveStatus(0,FAILED);\nDecided = TRUE;\nendif;\n"
+           "if (isDead(4216)) then\nDecided = FALSE;\nendif;",
+           "no rules: line 13: objective 1 gets another end"});
     Check({"only while it has none", "",
            std::format("{}if (isDead(4208) and (checkObjectiveStatus(0) == 0)) then\n"
                        "SetObjectiveStatus(0,FAILED);\nendif;",

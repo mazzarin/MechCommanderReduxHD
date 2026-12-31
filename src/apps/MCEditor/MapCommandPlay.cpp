@@ -36,6 +36,8 @@ namespace
     /// <summary>The most events, and units that stayed where they were, that the text names: --json has them all.</summary>
     constexpr size_t EVENTS_SHOWN = 200;
     constexpr size_t STILL_SHOWN = 12;
+    /// <summary>How many times the text says that one event happened. After that it says how often in all.</summary>
+    constexpr size_t TIMES_SHOWN = 3;
     /// <summary>A unit that ends up within this many cells' going of its start hasn't gone anywhere.</summary>
     constexpr int32_t CELLS_STILL = 2;
     /// <summary>The last lines of the game's log that go with a stop it didn't explain.</summary>
@@ -517,6 +519,22 @@ namespace
             addEvent(line, std::format("{}objective \"{}\": {}", whose, line.Name, line.State), json);
         }
 
+        /// <summary>The events that happened more than TIMES_SHOWN times, a line each.</summary>
+        std::string eventsOften() const
+        {
+            std::string lines;
+
+            for (const auto& [place, times] : _times)
+            {
+                if (times > TIMES_SHOWN)
+                {
+                    lines += std::format("  \"{}\": {} times\n", _mission.Events[place].Name, times);
+                }
+            }
+
+            return lines;
+        }
+
         /// <summary>One of the mission's own events: that it happened, or what kept it from it.</summary>
         void tellMissionEvent(const MCTrialLine& line)
         {
@@ -551,12 +569,13 @@ namespace
                 return;
             }
 
+            const bool hasHappened = line.State == MCTrialState::Happened;
+            const size_t times = hasHappened ? ++_times[place] : 0;
             addEvent(line,
-                     line.State == MCTrialState::Happened
-                         ? std::format("event \"{}\" happened", event.Name)
-                         : std::format("event \"{}\" was stopped by its \"only if\", as this wasn't so: {}.",
-                                       event.Name, untrue),
-                     json);
+                     hasHappened ? std::format("event \"{}\" happened", event.Name)
+                                 : std::format("event \"{}\" was stopped by its \"only if\", as this wasn't so: {}.",
+                                               event.Name, untrue),
+                     json, times <= TIMES_SHOWN);
         }
 
         void tellResult(const MCTrialLine& line)
@@ -663,6 +682,13 @@ namespace
                 _report.text += std::format("{} destroyed.\n", counted(_trees, "tree was", "trees were"));
             }
 
+            const std::string often = eventsOften();
+
+            if (!often.empty())
+            {
+                _report.text += "\nEvents that happened more often than it says here:\n" + often;
+            }
+
             if (!_never.empty())
             {
                 _report.text += "\nEvents that never happened:\n" + _never;
@@ -734,6 +760,8 @@ namespace
         size_t _started = 0;
         size_t _waiting = 0;
         size_t _events = 0;
+        /// <summary>How many times each of the mission's events happened, by its place among them.</summary>
+        std::map<size_t, size_t> _times;
         size_t _trees = 0;
         /// <summary>
         /// The lines of what happened, of the mission's events that never did and of the units at the end; and those that
