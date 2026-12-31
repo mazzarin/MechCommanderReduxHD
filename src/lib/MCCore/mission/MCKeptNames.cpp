@@ -18,19 +18,19 @@ namespace
 
     std::string Small(std::string_view name)
     {
-        std::string small(name);
+        std::string lower(name);
         std::ranges::transform(
-            small, small.begin(), [](char letter)
+            lower, lower.begin(), [](char letter)
             { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter + ('a' - 'A')) : letter; });
-        return small;
+        return lower;
     }
 
-    /// <summary>The number of the script's own flag that <paramref name="small"/> names; 0 for none.</summary>
-    int32_t FlagNumber(std::string_view small)
+    /// <summary>The number of the script's own flag that <paramref name="lower"/> names; 0 for none.</summary>
+    int32_t FlagNumber(std::string_view lower)
     {
         for (int32_t number = 1; number <= ScriptFlags; number++)
         {
-            if (small == std::format("flag{}", number))
+            if (lower == std::format("flag{}", number))
             {
                 return number;
             }
@@ -39,29 +39,29 @@ namespace
         return 0;
     }
 
-    /// <summary>Whether <paramref name="small"/>, in small letters, is made as a script's name is.</summary>
-    bool IsMadeAsName(std::string_view small)
+    /// <summary>Whether <paramref name="lower"/>, in small letters, is made as a script's name is.</summary>
+    bool IsMadeAsName(std::string_view lower)
     {
         const auto isLetter = [](char letter) { return (letter >= 'a' && letter <= 'z') || letter == '_'; };
         const auto isAny = [&isLetter](char letter) { return isLetter(letter) || (letter >= '0' && letter <= '9'); };
-        return !small.empty() && small.size() <= LongestName && isLetter(small.front()) && small.front() != '_' &&
-               std::ranges::all_of(small, isAny);
+        return !lower.empty() && lower.size() <= LongestName && isLetter(lower.front()) && lower.front() != '_' &&
+               std::ranges::all_of(lower, isAny);
     }
 
     /// <summary>
-    /// Whether <paramref name="small"/> has a meaning in every mission's script, or begins as a name the map editor numbers:
+    /// Whether <paramref name="lower"/> has a meaning in every mission's script, or begins as a name the map editor numbers:
     /// "Event3Times", "Objective_0_Decided", "Unit3Told". So has that of a script file of the mission's.
     /// </summary>
-    bool IsScripts(std::string_view small)
+    bool IsScripts(std::string_view lower)
     {
         constexpr std::array<std::string_view, 14> Numbered = {"event",    "held",  "any",  "objective", "obj_",
                                                                "refused_", "order", "told", "switch",    "counter",
                                                                "timer",    "own",   "unit", "lop"};
-        return MCScriptWords.contains(std::format(" {} ", small)) || small == "missionorders" ||
-               small.starts_with("missionbrain_") ||
+        return MCScriptWords.contains(std::format(" {} ", lower)) || lower == "missionorders" ||
+               lower.starts_with("missionbrain_") ||
                std::ranges::any_of(
-                   Numbered, [small](std::string_view start)
-                   { return small.starts_with(start) && small.find_first_of("0123456789_") != small.npos; });
+                   Numbered, [lower](std::string_view start)
+                   { return lower.starts_with(start) && lower.find_first_of("0123456789_") != lower.npos; });
     }
 }
 
@@ -72,8 +72,8 @@ bool MCIsScriptFlag(std::string_view name)
 
 bool MCIsNameForScripts(std::string_view name)
 {
-    const std::string small = Small(name);
-    return IsMadeAsName(small) && !IsScripts(small);
+    const std::string lower = Small(name);
+    return IsMadeAsName(lower) && !IsScripts(lower);
 }
 
 MCKeptNames::MCKeptNames(const std::vector<MCMissionEvent>& events, const std::vector<std::string>& taken)
@@ -92,11 +92,11 @@ MCKeptNames::MCKeptNames(const std::vector<MCMissionEvent>& events, const std::v
         for (const std::string& name : MCKeptInEvents(events, kind))
         {
             number++;
-            const std::string small = Small(name);
-            const int32_t flag = kind == MCEventAct::Switch ? FlagNumber(small) : 0;
+            const std::string lower = Small(name);
+            const int32_t flag = kind == MCEventAct::Switch ? FlagNumber(lower) : 0;
             // Nothing outside reads a timer: what it is in the script is no time that anybody knows.
-            const bool isOwn = flag == 0 && (kind == MCEventAct::Timer || !IsMadeAsName(small) || IsScripts(small) ||
-                                             used.contains(small));
+            const bool isOwn = flag == 0 && (kind == MCEventAct::Timer || !IsMadeAsName(lower) || IsScripts(lower) ||
+                                             used.contains(lower));
 
             while (isOwn && used.contains(Small(std::vformat(numbered, std::make_format_args(number)))))
             {
@@ -106,7 +106,7 @@ MCKeptNames::MCKeptNames(const std::vector<MCMissionEvent>& events, const std::v
             _names.emplace(std::pair(kind, name), flag != 0 ? std::format("Flag{}", flag)
                                                   : isOwn   ? std::vformat(numbered, std::make_format_args(number))
                                                             : name);
-            used.insert(small);
+            used.insert(lower);
         }
     }
 }
