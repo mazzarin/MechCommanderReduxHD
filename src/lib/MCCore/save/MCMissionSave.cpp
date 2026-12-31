@@ -271,6 +271,14 @@ namespace
 
         // The mission's load took logistics down: the campaign again, for START MISSION.
         const std::expected<void, std::string> back = save.Launch.PutBackCampaign();
+
+        // Port-only (Redux HD): the battle wasn't read at all (MCMission::LoadSaved).
+        if (Mission()->GroundRefused() && back.has_value())
+        {
+            return Of(Refuse(MCMissionSave::MCRefusal::NoGraphicsMemory, MCLoadRefusal::Ground, restored.error().Why),
+                      save);
+        }
+
         const MCSaveFailure& failure = restored.error();
         std::unexpected<MCMissionSave::MCRefused> refused =
             Of(Refuse(back.has_value() ? MCMissionSave::MCRefusal::BattleGone : MCMissionSave::MCRefusal::Unreadable,
@@ -362,8 +370,13 @@ namespace
     void Tell(const MCMissionSave::MCRefused& refused, std::shared_ptr<const MCMissionSave::MCChecked> save,
               std::string_view kind)
     {
-        MCTelemetry::LoadRefused(
-            {.Reason = refused.Reason, .Kind = std::string(kind), .Player = true, .Save = refused.Detail});
+        // (A ground refused was reported as it was: MCScenario::Load.)
+        if (refused.Refusal != MCMissionSave::MCRefusal::NoGraphicsMemory)
+        {
+            MCTelemetry::LoadRefused(
+                {.Reason = refused.Reason, .Kind = std::string(kind), .Player = true, .Save = refused.Detail});
+        }
+
         const bool inBattle = Scenario() != nullptr;
         const std::function<void()> goOn = HoldBattle();
         MCRmlDialog::MCSay say{.Eyebrow = std::string(SayEyebrow), .OnMain = goOn};
@@ -393,6 +406,9 @@ namespace
                 }
                 break;
             }
+            case MCMissionSave::MCRefusal::NoGraphicsMemory:
+                say.Text = MCMission::NoGraphicsMemoryText;
+                break;
         }
 
         MCRmlDialogs::Show(std::move(say), inBattle ? MCRmlFlow::MCOn::Mission : MCRmlFlow::MCOn::Menus);
@@ -401,7 +417,7 @@ namespace
     /// <summary>The screen after a save that didn't load once its way in had begun: its briefing, or the main menu.</summary>
     void ShowAfterRefusal(MCMissionSave::MCRefusal refusal)
     {
-        if (refusal == MCMissionSave::MCRefusal::BattleGone)
+        if (refusal == MCMissionSave::MCRefusal::BattleGone || refusal == MCMissionSave::MCRefusal::NoGraphicsMemory)
         {
             MCSaves::ShowSavedGame(0);
             return;

@@ -14,6 +14,33 @@ namespace
     /// <summary>The slots' bytes set for timing runs (-hdslots); 0: by the machine's memory.</summary>
     std::atomic<size_t> SetSlotBytes{0};
 
+    /// <summary>Port-only, for the tests: the ground's submissions still to refuse (MCUploadBatch::RefuseGroundForTests).</summary>
+    int32_t GroundRefusals = 0;
+
+    /// <summary>SDL's name for the driver whose refused command buffers SDL keeps (<see cref="LetGoRefused"/>).</summary>
+    constexpr std::string_view VulkanDriver = "vulkan";
+
+    /// <summary>
+    /// Lets go of <paramref name="commands"/>, which the driver refused to run. SDL's Vulkan keeps such a command buffer,
+    /// and with it every texture and buffer it names, for good: the ground's (hundreds of megabytes) would stay beside the
+    /// next try's. The driver never took it, so cancelling it gives them back. (Metal and Direct3D let go of their own.)
+    /// </summary>
+    void LetGoRefused(SDL_GPUDevice& device, SDL_GPUCommandBuffer& commands)
+    {
+        if (const char* const driver = SDL_GetGPUDeviceDriver(&device); driver != nullptr && driver == VulkanDriver)
+        {
+            // (The refusal's words are what's said: the cancel's own error would take their place.)
+            const std::string refused = SDL_GetError();
+
+            if (!SDL_CancelGPUCommandBuffer(&commands))
+            {
+                SDL_Log("MCUploadBatch: a refused command buffer isn't let go of: %s", SDL_GetError());
+            }
+
+            SDL_SetError("%s", refused.c_str());
+        }
+    }
+
     /// <summary>The frame log's counts, by kind (MCFrameLog::Count keeps the names it's given).</summary>
     constexpr std::array<std::string_view, MCUploadSlots::KindCount> WaitCounts = {
         "upload slot waits (frame)", "upload slot waits (near)", "upload slot waits (fill)",
@@ -877,6 +904,11 @@ void MCUploadBatch::Carry(std::shared_ptr<const MCUploadSlots::MCLease> lease, s
     }
 }
 
+void MCUploadBatch::RefuseGroundForTests(int32_t count)
+{
+    GroundRefusals = count;
+}
+
 void MCUploadBatch::Clear()
 {
     if (_Device != nullptr)
@@ -917,9 +949,22 @@ SDL_GPUCommandBuffer* MCUploadBatch::Begin()
 std::expected<void, std::string> MCUploadBatch::End(SDL_GPUCommandBuffer& commands)
 {
     SDL_GPUFence* fence = nullptr;
+
+    if (_Kind == MCUploadSlots::MCKind::Ground && GroundRefusals > 0)
+    {
+        --GroundRefusals;
+        SDL_CancelGPUCommandBuffer(&commands);
+        SDL_SetError("vkQueueSubmit VK_ERROR_OUT_OF_DEVICE_MEMORY");
+    }
+    else
     {
         const MCFrameLog::GraphicsScope waited;
         fence = SDL_SubmitGPUCommandBufferAndAcquireFence(&commands);
+
+        if (fence == nullptr)
+        {
+            LetGoRefused(*_Device, commands);
+        }
     }
 
     if (_Slots != nullptr)

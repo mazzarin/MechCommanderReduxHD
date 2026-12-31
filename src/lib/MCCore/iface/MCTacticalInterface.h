@@ -443,6 +443,11 @@ public:
     std::array<MCGuiHandle<MCFloatHelp>, MaxSelectedMovers> FloatingTags;
     /// <summary>Whether a forced-order key is held: the next click's order is queued.</summary>
     bool ForcingOrder = false;
+    /// <summary>
+    /// Port-only (Redux HD): the scan code of the key held that began <see cref="ForcingOrder"/>, whose release ends it
+    /// whatever modifiers are held by then.
+    /// </summary>
+    int16_t ForcingKey = 0;
     /// <summary>The forced order a click gives where the mouse is now.</summary>
     MCForcedOrder ForcedOrder = MCForcedOrder::None;
     /// <summary>The map view a selection box is being dragged on, or null.</summary>

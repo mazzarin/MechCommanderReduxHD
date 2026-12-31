@@ -19,6 +19,7 @@
     <ClCompile Include="MCMemorySystemWin.cpp" />
     <ClCompile Include="MCRestart.cpp" />
     <ClCompile Include="MCSetupRunWin.cpp" />
+    <ClCompile Include="MCSystemKeys.cpp" />
     <ClCompile Include="MCSystemTrustWin.cpp" />
     <ClCompile Include="MCTelemetryWin.cpp" />
     <ClCompile Include="MCTouchpadWatchWin.cpp" />
@@ -45,6 +46,7 @@
     <ClInclude Include="MCRestart.h" />
     <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSetupRun.h" />
+    <ClInclude Include="MCSystemKeys.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCTouchpadWatch.h" />

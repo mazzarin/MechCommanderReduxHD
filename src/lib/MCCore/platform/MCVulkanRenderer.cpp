@@ -169,6 +169,9 @@ namespace
     /// machine says it can spare (MCMemoryRoom::MCReader), and they go only past it: never for being unused a while.
     /// </summary>
     constexpr size_t PictureBudget = 128 * 1024 * 1024;
+
+    /// <summary>A log's megabytes.</summary>
+    constexpr size_t BytesPerMb = size_t{1} << 20;
     using MCMemoryRoom::TrimmedBytesPerFrame;
 
     /// <summary>
@@ -6789,7 +6792,8 @@ private:
 
 std::expected<void, std::string> MCVulkanRenderer::PrepareTerrain(const MCTerrainMesh& mesh)
 {
-    if (_TerrainMesh.Version == mesh.Version && _TerrainMesh.HdPack == HdPackInUse() &&
+    // (One whose upload was refused is this mesh's too, and isn't up.)
+    if (_TerrainMesh.Usable && _TerrainMesh.Version == mesh.Version && _TerrainMesh.HdPack == HdPackInUse() &&
         _TerrainMesh.Relief == ReliefMapsInUse())
     {
         return {};
@@ -6896,6 +6900,40 @@ void MCVulkanRenderer::EndTerrainLayer(MCWindow& /*target*/)
     _TerrainLayerSurface = -1;
 }
 
+void MCVulkanRenderer::MakeRoom()
+{
+    const size_t pictures = _HdPictureBytes;
+    // It waits for a frame running, which reads the pictures too.
+    ReleaseTerrainMesh();
+
+    while (!_HdPictures.empty())
+    {
+        DropHdPicture(_HdPictures.begin());
+    }
+
+    for (SharedPage& spare : _SparePages)
+    {
+        Release(spare.Texture);
+        Release(spare.HdColors);
+    }
+
+    _SparePages.clear();
+
+    // With no frame being recorded nothing draws from their pages, which go now rather than as the next one starts.
+    if (!_Recording)
+    {
+        FreeRetiredPlaces();
+    }
+
+    // SDL gives a texture's memory back once the GPU has done with it, which it looks at here.
+    if (!SDL_WaitForGPUIdle(_Device.get()))
+    {
+        SDL_Log("MCVulkanRenderer: waiting for the GPU to let go: %s", SDL_GetError());
+    }
+
+    SDL_Log("MCVulkanRenderer: made room on the GPU: the ground, and %zu MB of HD pictures", pictures / BytesPerMb);
+}
+
 void MCVulkanRenderer::ReleaseTerrainMesh()
 {
     // A frame running reads the mesh.
@@ -6948,13 +6986,15 @@ std::expected<void, std::string> MCVulkanRenderer::UploadTerrainMesh(const MCTer
         placeMesh();
         ChunkedUpload upload(_Device, _Slots, !_Recording);
 
-        if (auto sent = UploadTerrainCells(upload, mesh); !sent)
+        auto sent = UploadTerrainCells(upload, mesh);
+
+        if (sent)
         {
-            _TerrainMesh.Usable = false;
-            return sent;
+            sent = upload.Finish();
         }
 
-        return upload.Finish();
+        _TerrainMesh.Usable = sent.has_value();
+        return sent;
     }
 
     ++_TerrainTileUploads;

@@ -50,6 +50,8 @@
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
+#include "platform/MCRenderer.h"
+#include "platform/MCUploadSlots.h"
 #include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
@@ -1614,6 +1616,78 @@ TEST_CASE_ISOLATED("game: a battle comes back when the save loaded in its place 
     CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
     CHECK_EQ(GlobalLog()->CurrentMission, 0);
     CHECK(!GamePaused);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a save whose mission's ground the GPU refuses, at every try, leaves the player in the battle it
+/// was loaded over, which comes back as it was; with that one's refused too, at the save's briefing. Each says why. The
+/// game closed at the first refusal.
+/// </summary>
+TEST_CASE_ISOLATED("game: a save whose ground the GPU refuses says so, over the battle before it or at its briefing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t OneLoadsTries = 3;
+    constexpr int32_t EveryTry = 1000;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+
+    if (MCRenderer::Hardware() == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    REQUIRE(MCMissionSave::Take(MCMissionSave::MCMadeBy::QuickSave).Write(QuickSaveFile()));
+    static_cast<void>(Play(SavedAfter, 15));
+    const uint32_t turn = Turn;
+    const MCTestGame::MCPartHashes battle = MCTestGame::PartHashes();
+    MCUploadBatch::RefuseGroundForTests(OneLoadsTries);
+    MCQuickSave::Load();
+    FinishChange();
+    const std::shared_ptr<MCRmlDialog> over = MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission);
+    REQUIRE(over != nullptr);
+    CHECK_EQ(MCRemadeTest::Words(*over, "say"), std::string(MCMission::NoGraphicsMemoryText));
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    CHECK_EQ(Turn, turn);
+    CHECK(MCTestGame::PartHashes() == battle);
+    over->PressMain();
+    CHECK(MCPauseScreen::Shows());
+    Resume();
+
+    MCUploadBatch::RefuseGroundForTests(EveryTry);
+    MCQuickSave::Load();
+    FinishChange();
+    CHECK_EQ(RefusedWith(), std::string(MCMission::NoGraphicsMemoryText));
+    CHECK(Scenario() == nullptr);
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK(!GamePaused);
+    Refused().PressMain();
+    FinishChange();
+
+    // The save is whole: it loads once there's room.
+    MCUploadBatch::RefuseGroundForTests(0);
+    MCMenuScreens::LeaveCampaign();
+    FinishChange();
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    FinishChange();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& load = MCSavesMenu::Screen()->get();
+    // (Beside the campaign's own, made as it was launched.)
+    const auto quick =
+        std::ranges::find(load.Rows(), std::string(MCSavesMenu::QuickText), &MCSavesScreen::MCRow::Mission);
+    REQUIRE(quick != load.Rows().end());
+    load.Pick(static_cast<int>(quick - load.Rows().begin()));
+    load.PressMain();
+    FinishChange();
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    CHECK(!Mission()->GroundRefused());
 }
 
 /// <summary>

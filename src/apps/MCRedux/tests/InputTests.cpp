@@ -859,6 +859,86 @@ TEST_CASE("input: one of two keys held as Ctrl let go leaves Ctrl held")
     MCInput::Reset();
 }
 
+/// <summary>
+/// Port-only (Redux HD): Ctrl goes down in the game and its release never comes (another program or an input method took
+/// it): once the system, which had it held, has it up, the pump lets it go to the game as its release does, once. A Ctrl
+/// the system never had stays down till its release; one held stays held.
+/// </summary>
+TEST_CASE("input: a Ctrl whose release never comes is let go once the system has it up")
+{
+    MCInput::Reset();
+    std::vector<std::pair<uint32_t, uint32_t>> seen;
+    MCInput::SetWindowProc(
+        [&seen](uint32_t message, uint32_t wParam, int32_t)
+        {
+            if (message == WM_KEYDOWN || message == WM_KEYUP)
+            {
+                seen.emplace_back(message, wParam);
+            }
+
+            return 0;
+        });
+    bool held = false;
+    MCInput::SetSystemCtrl([&held] { return held; });
+    const auto ctrl = [](bool down)
+    {
+        SDL_Event made{};
+        made.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        made.key.key = SDLK_LCTRL;
+        made.key.scancode = SDL_SCANCODE_LCTRL;
+        made.key.mod = down ? SDL_KMOD_LCTRL : SDL_KMOD_NONE;
+        made.key.down = down;
+        MCInput::HandleEvent(made);
+    };
+
+    using Keys = std::vector<std::pair<uint32_t, uint32_t>>;
+
+    // Never the system's: only its own release lets it go.
+    ctrl(true);
+    MCInput::PumpMessages();
+    MCInput::PumpMessages();
+    CHECK(MCInput::IsKeyDown(VK_CONTROL));
+    CHECK(seen == (Keys{{WM_KEYDOWN, VK_CONTROL}}));
+    ctrl(false);
+    CHECK(!MCInput::IsKeyDown(VK_CONTROL));
+    seen.clear();
+
+    // Held a while, then up in the system with no word of it.
+    ctrl(true);
+    held = true;
+    MCInput::PumpMessages();
+    MCInput::PumpMessages();
+    CHECK(MCInput::IsKeyDown(VK_CONTROL));
+    // (At once it isn't: a release is read a little after the system has the key up.)
+    constexpr uint32_t PastAReleaseMs = 120;
+    held = false;
+    MCInput::PumpMessages();
+    CHECK(MCInput::IsKeyDown(VK_CONTROL));
+    SDL_Delay(PastAReleaseMs);
+    MCInput::PumpMessages();
+    CHECK(!MCInput::IsKeyDown(VK_CONTROL));
+    CHECK(seen == (Keys{{WM_KEYDOWN, VK_CONTROL}, {WM_KEYUP, VK_CONTROL}}));
+    MCInput::PumpMessages();
+    CHECK_EQ(seen.size(), size_t{2});
+
+    // The next press is a new one: its own release lets it go, once.
+    seen.clear();
+    held = true;
+    ctrl(true);
+    MCInput::PumpMessages();
+    CHECK(MCInput::IsKeyDown(VK_CONTROL));
+    held = false;
+    MCInput::PumpMessages();
+    ctrl(false);
+    SDL_Delay(PastAReleaseMs);
+    MCInput::PumpMessages();
+    CHECK(seen == (Keys{{WM_KEYDOWN, VK_CONTROL}, {WM_KEYUP, VK_CONTROL}}));
+
+    MCInput::SetSystemCtrl({});
+    MCInput::SetWindowProc({});
+    MCInput::Reset();
+}
+
 TEST_CASE("input: held, the mouse and keys reach nothing but Escape's own, and quitting still works")
 {
     MCInput::Reset();

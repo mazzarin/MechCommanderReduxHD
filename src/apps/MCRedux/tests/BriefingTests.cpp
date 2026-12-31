@@ -82,6 +82,7 @@
 #include "sprite/MCSpriteTree.h"
 #include "sprite/MCSceneLights.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCUploadSlots.h"
 #include "platform/MCInput.h"
 #include "platform/MCDisplay.h"
 
@@ -3738,35 +3739,12 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
              1);
 }
 
-/// <summary>
-/// Port-only (Redux HD 0.9.1; the design review's "A full disk can lose your company at launch"): LAUNCH ANYWAY, the
-/// campaign's save not made, on a disk that takes no more (no room, and a folder in the mission's start file's place):
-/// the launch stops at the briefing with the company as it was launched and the drop in its slots, and says why. CANCEL
-/// stays there, and BEGIN MISSION asks again; TRY AGAIN, with room, saves and plays the mission. The start went unwritten
-/// and logistics was let go of, the company with it and no save of it on the disk.
-/// </summary>
-TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, the company kept, and says why")
+namespace
 {
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    constexpr uint32_t BeforeFormat = 0x37b;
-    const std::string label = "full disk";
-    REQUIRE(MCTestGame::StartLogistics());
-    Settle();
-    NewCampaign();
-    Settle();
-    MCSavesBlocked blocked;
-    blocked.Block(GamesSave(BeforeFormat, 1));
-    blocked.Block(MCFileSystem::ResolveWrite(GamePath(SaveTempPath, "bridge", ".fit")));
-    // (What the disk's room says: the campaign's own save goes by its file alone.)
-    MCSaves::Game().SetRoom([] { return std::uintmax_t{0}; });
-    REQUIRE(MCRemadeTest::CrewAndDeploy(label) > 0);
-
-    // The force (in no order: a load puts each unit it reads at its list's front), its RP and the drop, slot by slot.
-    const auto company = []
+    /// <summary>
+    /// The force (in no order: a load puts each unit it reads at its list's front), its RP and the drop, slot by slot.
+    /// </summary>
+    std::string CompanyNow()
     {
         const std::shared_ptr<MCLogistics> logistics = GlobalLog();
         REQUIRE(logistics != nullptr);
@@ -3802,10 +3780,38 @@ TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, th
         }
 
         return said;
-    };
+    }
+}
 
-    const std::string launched = company();
-    const auto launchAnyway = [&company, &launched]
+/// <summary>
+/// Port-only (Redux HD 0.9.1; the design review's "A full disk can lose your company at launch"): LAUNCH ANYWAY, the
+/// campaign's save not made, on a disk that takes no more (no room, and a folder in the mission's start file's place):
+/// the launch stops at the briefing with the company as it was launched and the drop in its slots, and says why. CANCEL
+/// stays there, and BEGIN MISSION asks again; TRY AGAIN, with room, saves and plays the mission. The start went unwritten
+/// and logistics was let go of, the company with it and no save of it on the disk.
+/// </summary>
+TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, the company kept, and says why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t BeforeFormat = 0x37b;
+    const std::string label = "full disk";
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    MCSavesBlocked blocked;
+    blocked.Block(GamesSave(BeforeFormat, 1));
+    blocked.Block(MCFileSystem::ResolveWrite(GamePath(SaveTempPath, "bridge", ".fit")));
+    // (What the disk's room says: the campaign's own save goes by its file alone.)
+    MCSaves::Game().SetRoom([] { return std::uintmax_t{0}; });
+    REQUIRE(MCRemadeTest::CrewAndDeploy(label) > 0);
+
+    const std::string launched = CompanyNow();
+    const auto launchAnyway = [&launched]
     {
         REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
         Settle();
@@ -3819,7 +3825,7 @@ TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, th
         REQUIRE(MCRmlDialogs::Shown());
         CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCMission::DiskFullText));
         CHECK_EQ(MCRmlDialogs::Dialog()->Said().Main, std::string(MCLogistics::SaveAgainWord));
-        CHECK_EQ(company(), launched);
+        CHECK_EQ(CompanyNow(), launched);
         CHECK(MCDeploy::CanBegin());
     };
 
@@ -3844,6 +3850,136 @@ TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, th
     }
 
     REQUIRE(Mission()->State == MCMissionState::Scenario);
+}
+
+namespace
+{
+    void RunFramesUntil(const std::function<bool()>& until)
+    {
+        for (int32_t frame = 0; frame < MostFramesToLoad && !until(); frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+    }
+
+    /// <summary>
+    /// A launch whose ground is refused, waited for: its mission gone, its briefing back with the company as
+    /// <paramref name="launched"/> (<see cref="CompanyNow"/>) and the drop in its slots, saying why.
+    /// </summary>
+    void CheckRefusedAtBriefing(const std::string& launched)
+    {
+        RunFramesUntil([] { return MCRmlDialogs::Shown() && !MCScreenChange::Running(); });
+        REQUIRE(MCRmlDialogs::Shown());
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCMission::NoGraphicsMemoryText));
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Main, std::string(MCLogistics::SaveAgainWord));
+        CHECK(Mission()->State == MCMissionState::Logistics);
+        CHECK(Scenario() == nullptr);
+        CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+        CHECK_EQ(CompanyNow(), launched);
+        CHECK(MCDeploy::CanBegin());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): BEGIN MISSION with the GPU's driver refusing the mission's ground at every try (it has no memory
+/// for it): once loaded the mission goes, unplayed, and the briefing is back with the company as it was launched and the
+/// drop in its slots, saying why; CANCEL stays there. TRY AGAIN, refused twice more and then not, plays the mission. The
+/// game closed at the first refusal.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a mission whose ground the GPU refuses goes back to its briefing, the company kept, and says why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t EveryTry = 1000;
+    constexpr int32_t AllButTheLastTry = 2;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartLogistics());
+
+    if (MCRenderer::Hardware() == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+        return;
+    }
+
+    Settle();
+    NewCampaign();
+    Settle();
+    REQUIRE(MCRemadeTest::CrewAndDeploy("ground refused") > 0);
+    const std::string launched = CompanyNow();
+    MCUploadBatch::RefuseGroundForTests(EveryTry);
+    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+    CheckRefusedAtBriefing(launched);
+    Settle();
+    MCScreenInput::SaveWindowShot("ground_refused");
+    MCRmlDialogs::Dialog()->PressOther();
+    Settle();
+    CHECK(!MCRmlDialogs::Shown());
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+
+    // BEGIN MISSION again, and TRY AGAIN from there.
+    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+    CheckRefusedAtBriefing(launched);
+    MCUploadBatch::RefuseGroundForTests(AllButTheLastTry);
+    MCRmlDialogs::Dialog()->PressMain();
+    RunFramesUntil([] { return Mission()->State == MCMissionState::Scenario; });
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    CHECK(!Mission()->GroundRefused());
+    MCTestGame::RunFrame(ToolFrameSeconds);
+    CHECK(!MCRmlDialogs::Shown());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a solo mission whose ground the GPU refuses goes back to its briefing as a campaign's does, still
+/// the solo mission with its own units, and plays from there once there's room.
+/// </summary>
+TEST_CASE_ISOLATED("game: a solo mission whose ground the GPU refuses goes back to its briefing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t EveryTry = 1000;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartLogistics());
+
+    if (MCRenderer::Hardware() == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+        return;
+    }
+
+    Settle();
+    OpenSolo("the first");
+    REQUIRE(MCTestGuest::OnSolo());
+    Settle();
+    REQUIRE(!MCTestGuest::SoloScreen().MainOff());
+    MCTestGuest::ClickSolo("main");
+    Settle();
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE(Solo);
+    // (Gold's first gives RP and no units: these as a player would buy them.)
+    REQUIRE(GlobalLog()->MechList->AddMech(SoloStandInMech, false, false, true) != nullptr);
+    REQUIRE(GlobalLog()->WarriorList->AddWarrior(SoloStandInPilot, false) >= 0);
+    REQUIRE(MCRemadeTest::CrewAndDeploy("solo ground refused") > 0);
+    const std::string launched = CompanyNow();
+    const std::vector<std::string> missions = Mission()->Scenarios;
+
+    MCUploadBatch::RefuseGroundForTests(EveryTry);
+    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+    CheckRefusedAtBriefing(launched);
+    CHECK(Solo);
+    CHECK(Mission()->Scenarios == missions);
+    MCUploadBatch::RefuseGroundForTests(0);
+    MCRmlDialogs::Dialog()->PressMain();
+    RunFramesUntil([] { return Mission()->State == MCMissionState::Scenario; });
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    CHECK(Solo);
+    CHECK(!Mission()->GroundRefused());
 }
 
 /// <summary>

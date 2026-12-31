@@ -19,6 +19,7 @@
 #include "MCRestart.h"
 #include "MCSystemTrust.h"
 #include "MCTelemetryBackend.h"
+#include "MCSystemKeys.h"
 #include "MCTouchpadWatch.h"
 #include "MCVersion.h"
 #include "MCWebSocketOpen.h"
@@ -50,6 +51,7 @@
 #include "network/MCRejoinNote.h"
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCInput.h"
 #include "save/MCMissionSave.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCWeatherPace.h"
@@ -1492,6 +1494,10 @@ int main(int argc, char** argv)
     AppVersion = MC_VERSION_SHOWN;
     // The HD art frames kept, in memory and on the GPU, by what this machine says it can spare.
     MCMemoryRoom::SetSystem(MCMakeMemorySystem());
+#if defined(_WIN32) || defined(__APPLE__)
+    // Port-only (Redux HD): a Ctrl whose release never comes let go (platform/MCInput.h).
+    MCInput::SetSystemCtrl(MCSystemHoldsCtrl);
+#endif
 #ifdef _WIN32
     // Port-only (Redux HD): a touchpad's dropped clicks watched for, said once in a battle (iface/MCTouchpadNotice.h).
     MCStartTouchpadWatch();

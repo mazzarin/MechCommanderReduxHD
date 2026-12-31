@@ -69,6 +69,13 @@ namespace
         /// <summary>Port-only: what the layer shows (SetEventLayer), and its answer as the pump last asked.</summary>
         std::function<MCInput::MCLayerShows()> LayerShows;
         MCInput::MCLayerShows LayerShown = MCInput::MCLayerShows::Nothing;
+        /// <summary>
+        /// Port-only (Redux HD): whether the system has a Ctrl key held (SetSystemCtrl), whether it has said so of the press
+        /// the game has down, and since when it has said it's up (SDL_GetTicks; none: it hasn't).
+        /// </summary>
+        std::function<bool()> SystemCtrl;
+        bool SystemHadCtrl = false;
+        std::optional<uint64_t> CtrlUpSince;
         /// <summary>Port-only: whether the game draws its cursor, into the frame or over the window (SetDrawnCursor).</summary>
         bool DrawnCursor = false;
         /// <summary>Tests: the window taken as full screen and focused (TakeAsFullscreen).</summary>
@@ -852,6 +859,71 @@ namespace
 #endif
         return std::format("{:02}:{:02}:{:02}.{:03}", local.tm_hour, local.tm_min, local.tm_sec, ms);
     }
+
+    /// <summary>
+    /// Port-only (Redux HD; MCInput::SetSystemCtrl): whether the game holds a Ctrl down whose release never came: the
+    /// system said it was held, and has said it isn't for longer than a release takes to come. One the system never had (a
+    /// press another program made up) is left alone.
+    /// </summary>
+    bool CtrlReleaseLost()
+    {
+        /// <summary>The system has a key up before its release is read, by milliseconds: well past that.</summary>
+        constexpr uint64_t LostAfterMs = 100;
+        MCInputState& input = state();
+
+        // (Held, no key-up is taken: HoldInput let go of the keys as it began.)
+        if (!input.SystemCtrl || input.Held)
+        {
+            return false;
+        }
+
+        if (!input.Down[VK_CONTROL])
+        {
+            input.SystemHadCtrl = false;
+            input.CtrlUpSince.reset();
+            return false;
+        }
+
+        if (input.SystemCtrl())
+        {
+            input.SystemHadCtrl = true;
+            input.CtrlUpSince.reset();
+            return false;
+        }
+
+        const uint64_t now = SDL_GetTicks();
+
+        if (!input.CtrlUpSince)
+        {
+            input.CtrlUpSince = now;
+        }
+
+        return input.SystemHadCtrl && now - *input.CtrlUpSince >= LostAfterMs;
+    }
+
+    /// <summary>Port-only (Redux HD): the Ctrl the game holds down let go, by SDL first, then to the game as its release.</summary>
+    void LetGoOfCtrl()
+    {
+        SDL_Log("MCInput: Ctrl is up and its release never came: let go");
+        MCFrameLog::Note("Ctrl's release never came: let go");
+        SDL_ResetKeyboard();
+        SDL_Event event;
+
+        while (SDL_PollEvent(&event))
+        {
+            MCInput::HandleEvent(event);
+        }
+
+        // (SDL didn't have it down.)
+        if (state().Down[VK_CONTROL])
+        {
+            SDL_Event up{};
+            up.type = SDL_EVENT_KEY_UP;
+            up.key.scancode = SDL_SCANCODE_LCTRL;
+            up.key.key = SDLK_LCTRL;
+            MCInput::HandleEvent(up);
+        }
+    }
 }
 
 namespace MCInput
@@ -939,6 +1011,11 @@ namespace MCInput
         while (SDL_PollEvent(&event))
         {
             HandleEvent(event);
+        }
+
+        if (CtrlReleaseLost())
+        {
+            LetGoOfCtrl();
         }
 
         heldPump.Rethrow();
@@ -1245,6 +1322,13 @@ namespace MCInput
         return state().PressesInARow;
     }
 
+    void SetSystemCtrl(std::function<bool()> held)
+    {
+        state().SystemCtrl = std::move(held);
+        state().SystemHadCtrl = false;
+        state().CtrlUpSince.reset();
+    }
+
     bool KeyUpAfterFocusLost(const SDL_Event& event)
     {
         return event.type == SDL_EVENT_KEY_UP && state().Active && SDL_GetKeyboardFocus() == nullptr;
@@ -1465,6 +1549,8 @@ namespace MCInput
         input.LastClickTime = 0;
         input.LastClickPos = {};
         input.PressesInARow = 0;
+        input.SystemHadCtrl = false;
+        input.CtrlUpSince.reset();
         input.Held = false;
         input.HeldEscape = nullptr;
         input.Layer = nullptr;

@@ -21,6 +21,7 @@
 #include "engine/MCElementBuffer.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCUpdateDisplay.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
 #include "lib/MCSameMaths.h"
@@ -31,6 +32,7 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "main/MCPreviewMap.h"
+#include "main/MCTelemetry.h"
 #include "mission/MCEarthquake.h"
 #include "mission/MCEventsScript.h"
 #include "mission/MCCoopIds.h"
@@ -614,10 +616,23 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     }
 
     // Port-only: the ground goes up to the GPU here too, under the loading bar, once the cameras have their terrain
-    // windows, rather than in the mission's first frame.
-    if (const std::expected<void, std::string> uploaded = MCTerrainUploadGround(); !uploaded)
+    // windows, rather than in the mission's first frame. Port-only (Redux HD): refused there, it's tried again with room
+    // made; refused still, the load goes on to its end for its way back to say so, or the game closes saying so (a
+    // match, a mission named on the command line).
+    const MCGroundUpload ground = MCTerrainUploadGroundWithRetries();
+
+    if (!ground.Refused.empty())
     {
-        Fatal(-1, std::format("The ground can't go up to the GPU: {}", uploaded.error()));
+        MCTelemetry::LoadRefused({.Reason = MCTelemetry::MCLoadRefusal::Ground,
+                                  .Driver = MCTelemetry::DriverError(ground.Refused),
+                                  .Tries = ground.Tries,
+                                  .Up = ground.Up});
+    }
+
+    if (!ground.Up && !Mission()->TakeGroundRefused())
+    {
+        MCSayFatal(std::format("{}\n\n{}", MCMission::NoGraphicsMemoryText, ground.Refused));
+        std::exit(EXIT_FAILURE);
     }
 
     // Port-only (MCHdArt::FillGpu): the fill decides whether the mission fits on the GPU beside its ground.

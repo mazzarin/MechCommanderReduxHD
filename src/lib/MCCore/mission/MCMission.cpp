@@ -1298,6 +1298,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     std::string scenarioName(name);
     // The mission's own name, kept: a campaign's load reads its logistics' copy of the file ("bridge").
     const std::string missionName = scenarioName;
+    _GroundRefused = false;
 
     // Port-only: the last mission's held art let go of before this one's load reads (MCHdArt::StartHold); this one's,
     // held since its briefing (SPEC-memory.md's "From the briefing", MCHdArt::StartBriefingHold), kept for its load.
@@ -1481,6 +1482,13 @@ auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, 
     const std::string scenario = _Launch->Scenario;
     LoadScenario(scenario);
     _PutBack = false;
+
+    // Port-only (Redux HD): nothing to put the battle over: it's taken out unread (EnterSaved).
+    if (_GroundRefused)
+    {
+        return std::unexpected(MCSaveFailure{.Why = "the mission's ground isn't on the GPU"});
+    }
+
     return ReadBattle(battle);
 }
 
@@ -2220,7 +2228,7 @@ auto MCMission::IntoTheMission(const std::string& scenarioName) -> MCScreenChang
             {
                 if (*stopped)
                 {
-                    TellStartNotWritten();
+                    TellLaunchStopped(MCSaves::Game().HasRoom() ? StartNotWrittenText : DiskFullText);
                     return;
                 }
 
@@ -2287,9 +2295,14 @@ auto MCMission::WriteStart(const std::string& scenarioName) -> bool
     SDL_Log("Mission: %s's start wasn't all written (%d): the launch stops, its company put back at the briefing",
             scenarioName.c_str(), written);
     _StartWritten = false;
+    PutBackAtBriefing(*launch, scenarioName);
+    return false;
+}
 
+auto MCMission::PutBackAtBriefing(MCMissionLaunch& launch, const std::string& scenarioName) -> void
+{
     // The campaign as it was launched: the mission's own units that PrepareScenario added to the force are gone again.
-    if (const std::expected<void, std::string> back = launch->PutBackCampaign(); !back.has_value())
+    if (const std::expected<void, std::string> back = launch.PutBackCampaign(); !back.has_value())
     {
         SDL_Log("Mission: the campaign launched into %s can't be put back: %s", scenarioName.c_str(),
                 back.error().c_str());
@@ -2300,19 +2313,37 @@ auto MCMission::WriteStart(const std::string& scenarioName) -> bool
         SDL_Log("Mission: the briefing of %s isn't all set up again (%d)", scenarioName.c_str(), shown);
     }
 
-    MCDeploy::PutKeptDrop(launch->Drop);
+    MCDeploy::PutKeptDrop(launch.Drop);
 
     if (!MCDeploy::PutBackKept())
     {
         SDL_Log("Mission: the drop into %s didn't all go back in its slots", scenarioName.c_str());
     }
-
-    return false;
 }
 
-auto MCMission::TellStartNotWritten() -> void
+auto MCMission::TakeGroundRefused() -> bool
 {
-    MCRmlDialogs::Show({.Text = std::string(MCSaves::Game().HasRoom() ? StartNotWrittenText : DiskFullText),
+    if (MultiPlayer() != nullptr || !(_PutBack || (_GoesBack && _Launch != nullptr)))
+    {
+        return false;
+    }
+
+    SDL_Log("Mission: its ground isn't on the GPU: it goes back once loaded");
+    _GroundRefused = true;
+    return true;
+}
+
+auto MCMission::LeaveUndrawn(const std::string& scenarioName) -> void
+{
+    const std::unique_ptr<MCMissionLaunch> launch = std::move(_Launch);
+    IntoTheBattlefield();
+    LeaveMission();
+    PutBackAtBriefing(*launch, scenarioName);
+}
+
+auto MCMission::TellLaunchStopped(std::string_view text) -> void
+{
+    MCRmlDialogs::Show({.Text = std::string(text),
                         .Main = std::string(MCLogistics::SaveAgainWord),
                         .Other = std::string(MCMenuScreens::CancelWord),
                         .OnMain = []
@@ -2327,11 +2358,31 @@ auto MCMission::TellStartNotWritten() -> void
 
 auto MCMission::StartIntoTheBattle(const std::string& scenarioName) -> void
 {
-    const auto load = [this, scenarioName] { LoadScenario(scenarioName); };
-    const auto enter = [this]
+    const auto load = [this, scenarioName]
     {
+        _GoesBack = true;
+        LoadScenario(scenarioName);
+        _GoesBack = false;
+    };
+
+    const auto enter = [this, scenarioName]
+    {
+        if (_GroundRefused)
+        {
+            LeaveUndrawn(scenarioName);
+            return;
+        }
+
         IntoTheBattlefield();
         EnterScenario();
+    };
+
+    const auto then = [this]
+    {
+        if (_GroundRefused)
+        {
+            TellLaunchStopped(NoGraphicsMemoryText);
+        }
     };
 
     // Port-only (SPEC-menus.md's stage 8): a match's start waits behind the loading screen as designed, each player lit
@@ -2355,7 +2406,7 @@ auto MCMission::StartIntoTheBattle(const std::string& scenarioName) -> void
         return;
     }
 
-    IntoTheBattle(load, enter);
+    IntoTheBattle(load, enter, then);
 }
 
 auto MCMission::IntoTheBattle(std::function<void()> load, std::function<void()> enter, std::function<void()> then)

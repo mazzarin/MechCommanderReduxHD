@@ -288,6 +288,8 @@ namespace MCTelemetry
         Components,
         /// <summary>The mission's results (its .pkk), which a load after a mission applies, couldn't be opened.</summary>
         NoResults,
+        /// <summary>Port-only (Redux HD): the GPU's driver refused the mission's ground: the record's Driver says why.</summary>
+        Ground,
         /// <summary>A mission save (save/MCMissionSave.h): its fan campaign isn't installed.</summary>
         NeedsPackage,
         /// <summary>Its campaign, as it was at the launch, wouldn't load.</summary>
@@ -350,6 +352,11 @@ namespace MCTelemetry
         std::optional<int32_t> Entries;
         /// <summary>A battle's save's maker, and what part of its battle didn't read.</summary>
         MCSaveDetail Save = {};
+        /// <summary>The driver's own error (<see cref="DriverError"/>'s form), where it refused the load (Ground).</summary>
+        std::string Driver = {};
+        /// <summary>The tries its ground got, and whether the last put it up, so the mission plays (Ground).</summary>
+        std::optional<int32_t> Tries;
+        std::optional<bool> Up;
     };
 
     /// <summary>

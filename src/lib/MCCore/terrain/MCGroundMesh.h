@@ -197,3 +197,19 @@ MCTerrainMeshSteps MCTerrainScreenSteps(const MCCamera& camera);
 /// camera has a terrain window.
 /// </summary>
 std::expected<void, std::string> MCTerrainUploadGround();
+
+/// <summary>Port-only (Redux HD): how a load's ground went up (<see cref="MCTerrainUploadGroundWithRetries"/>).</summary>
+struct MCGroundUpload
+{
+    bool Up = false;
+    int32_t Tries = 1;
+    /// <summary>Why the last try that failed did; empty when the first put it up.</summary>
+    std::string Refused;
+};
+
+/// <summary>
+/// Port-only (Redux HD): <see cref="MCTerrainUploadGround"/> at a mission's load, tried again where the GPU's driver
+/// refuses it (no memory for it just then: the mission before's ground and HD art may still be there), the room it can
+/// make made first (MCRenderer::MakeRoom).
+/// </summary>
+MCGroundUpload MCTerrainUploadGroundWithRetries();

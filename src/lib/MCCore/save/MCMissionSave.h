@@ -80,6 +80,8 @@ namespace MCMissionSave
         NeedsPackage,
         /// <summary>The campaign it was launched from is whole, the battle isn't one to go on with: START MISSION's.</summary>
         BattleGone,
+        /// <summary>Port-only (Redux HD): the save is whole, but the GPU had no room for its mission: it may load yet.</summary>
+        NoGraphicsMemory,
     };
 
     struct MCRefused

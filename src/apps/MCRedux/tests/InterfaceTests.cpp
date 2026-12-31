@@ -456,6 +456,15 @@ TEST_CASE_ISOLATED("game: the LAPTOP keys aim, power, eject and force a run or a
     SendKey(0x23, 0, false);
     CHECK(!iface->ForcingOrder);
 
+    // Port fix (Redux HD): R let go with Shift pressed since still ends it; Shift let go meanwhile doesn't.
+    constexpr int16_t ShiftScanCode = 0x2a;
+    SendKey(0x13);
+    SendKey(ShiftScanCode, KeyShift);
+    SendKey(ShiftScanCode, 0, false);
+    CHECK(iface->ForcingOrder);
+    SendKey(0x13, KeyShift, false);
+    CHECK(!iface->ForcingOrder);
+
     iface->SetOrderSink(nullptr);
     MCKeyBindings::SetPlayer(MCKeyBindings::Defaults());
 }

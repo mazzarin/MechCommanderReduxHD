@@ -748,6 +748,27 @@ TEST_CASE("reports: a refused battle's save says the build that made it and the 
                 R"("field":"MoveOrders.GlobalPath.0.GoalDoor"}})"));
 }
 
+/// <summary>
+/// Port-only (Redux HD): a mission's ground the GPU's driver refused is reported as it happens, whether a later try put it
+/// up or none did.
+/// </summary>
+TEST_CASE(
+    "reports: a mission's ground the driver refused is reported, with its words, the tries and whether it went up")
+{
+    using MCTelemetry::MCLoadRefusal;
+    MCFakeReports reports;
+    StartReporting(reports);
+    MCTelemetry::LoadRefused(
+        {.Reason = MCLoadRefusal::Ground,
+         .Driver = MCTelemetry::DriverError("the uploads: vkQueueSubmit VK_ERROR_OUT_OF_DEVICE_MEMORY"),
+         .Tries = 2,
+         .Up = true});
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("load":{"reason":"ground","file":"","player":false,)"
+                R"("driver":"vkQueueSubmit VK_ERROR_OUT_OF_DEVICE_MEMORY","tries":2,"up":true}})"));
+}
+
 TEST_CASE("reports: a refused load is reported at once, saying why and what was read of it, and the black box notes it")
 {
     using MCTelemetry::MCLoadRefusal;

@@ -177,6 +177,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the headlights went off and on again.
 - **Redux HD.** Letting go of V leaves the order you're aiming as it was. Before, a jump picked on the command palette
   became a walk.
+- **Redux HD.** On Windows and the Mac, Ctrl no longer stays held in a mission after you let go of it, when another program
+  or the system takes its release. Every click added a waypoint until you pressed Ctrl again. And with LAPTOP's R or H,
+  letting go with Shift or Alt also held ends the forced order.
 - The system's input methods (an IME, or macOS's accent menu on a held letter) work in text fields only, so they no
   longer hold back or swallow mission keys.
 - The CONTROLS screen names keys as your keyboard types them: on a German keyboard the keys right of 0 show as ß and
@@ -542,6 +545,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A mission whose script has a mistake no longer ends the game as it loads. SOLO MISSIONS and a match's room
   say which script, which line and what's wrong, and don't start it. They compile the scripts as the mission's load does,
   so any mission that loads still starts.
+- **Redux HD.** The game no longer closes at once when the graphics driver has no memory for a mission's ground as it
+  loads. It lets go of the HD art and the last mission's ground and tries again, twice. If there's still no room, you're
+  back at the briefing with your company as it was, or in the battle you loaded a save from, and the game says so. A
+  match, or a mission started with `-mission`, says so and closes.
 
 ### Combat
 

@@ -125,6 +125,7 @@ public:
     /// copies queued with the frame being recorded.
     /// </summary>
     size_t PrepareHdPictures(std::span<const std::shared_ptr<const MCHdArt::Frame>> frames) override;
+    void MakeRoom() override;
 
     /// <summary>
     /// The colours the next <see cref="Execute"/> draws with: the palette as shown (gamma applied, 256 entries; empty

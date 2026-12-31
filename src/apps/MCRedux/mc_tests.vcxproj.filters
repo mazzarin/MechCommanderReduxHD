@@ -31,6 +31,7 @@
     <ClCompile Include="MCGameFolder.cpp" />
     <ClCompile Include="MCHttpGetWin.cpp" />
     <ClCompile Include="MCMemorySystemWin.cpp" />
+    <ClCompile Include="MCSystemKeys.cpp" />
     <ClCompile Include="MCSystemTrustWin.cpp" />
     <ClCompile Include="MCTelemetryWin.cpp" />
     <ClCompile Include="MCTouchpadWatchWin.cpp" />
@@ -695,6 +696,7 @@
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCMemorySystem.h" />
     <ClInclude Include="MCRunRefusal.h" />
+    <ClInclude Include="MCSystemKeys.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCTouchpadWatch.h" />

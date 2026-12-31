@@ -345,6 +345,16 @@ namespace MCInput
     void SetEventLayer(std::function<bool(const SDL_Event&)> layer, std::function<MCLayerShows()> shows = {});
 
     /// <summary>
+    /// Port-only (Redux HD): <paramref name="held"/> says whether the system has a Ctrl key held now, whatever messages
+    /// the game got (null: nothing says). <see cref="PumpMessages"/> asks it while the game holds Ctrl down: once the
+    /// system has said so of a press, and then says it's up for a tenth of a second, its release never came (another
+    /// program or an input method took it, as Ctrl+Space is some systems' key to switch languages). Ctrl then comes up as
+    /// with its release; it stayed down until pressed again, every click an order forced. The other keys held come up with
+    /// it (SDL lets go of all of them).
+    /// </summary>
+    void SetSystemCtrl(std::function<bool()> held);
+
+    /// <summary>
     /// Port-only (hotfix 0.8.1): whether <paramref name="event"/> is a key let go that SDL made up as the window lost the
     /// keyboard (Alt+Tab: SDL lets go of every held key before it says the focus went): one that comes while the game
     /// still has the focus as last told and SDL's keyboard focus is gone. It only lets the key go: no key-up reaches the

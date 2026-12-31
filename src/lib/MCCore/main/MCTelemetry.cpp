@@ -1899,6 +1899,8 @@ namespace
                 return "components";
             case MCLoadRefusal::NoResults:
                 return "noResults";
+            case MCLoadRefusal::Ground:
+                return "ground";
             case MCLoadRefusal::NeedsPackage:
                 return "needsPackage";
             case MCLoadRefusal::Campaign:
@@ -2864,6 +2866,14 @@ auto MCTelemetry::LoadRefused(const MCRefusedLoad& load) -> void
     text("fault", load.Save.Fault);
     text("section", load.Save.Section);
     text("field", load.Save.Field);
+    text("driver", load.Driver);
+    optional("tries", load.Tries);
+
+    if (load.Up.has_value())
+    {
+        json.Flag("up", *load.Up);
+    }
+
     SendReport(ReportStart("load", Machine.AppVersion).Raw("load", json.Close()).Close());
 }
 

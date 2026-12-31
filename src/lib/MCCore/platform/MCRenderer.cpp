@@ -841,6 +841,10 @@ size_t MCRenderer::PrepareHdPictures(std::span<const std::shared_ptr<const MCHdA
     return 0;
 }
 
+void MCRenderer::MakeRoom()
+{
+}
+
 void MCRenderer::Shadow(MCWindow& /*target*/, const MCShadowCommand& /*command*/)
 {
 }

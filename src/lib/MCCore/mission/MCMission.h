@@ -133,6 +133,8 @@ public:
     /// </summary>
     static constexpr std::string_view DiskFullText = "The disk is too full to start the mission.";
     static constexpr std::string_view StartNotWrittenText = "Couldn't start the mission.";
+    /// <summary>Port-only (Redux HD): what a load stopped by its ground refused says (<see cref="TakeGroundRefused"/>).</summary>
+    static constexpr std::string_view NoGraphicsMemoryText = "Not enough graphics memory to load the mission.";
 
     /// <summary>
     /// Reads the <c>GameSegment%d</c> block <paramref name="segment"/>: game state, movie, scenario and next state.
@@ -209,6 +211,18 @@ public:
     /// once it has faded in. At once where no change can run.
     /// </summary>
     static void IntoTheBattle(std::function<void()> load, std::function<void()> enter, std::function<void()> then = {});
+
+    /// <summary>
+    /// Port-only (Redux HD): the GPU refused the ground of the mission loading, tried again and all.
+    /// </summary>
+    /// <returns>
+    /// Whether the load has a way back, its briefing or its save's screen, and goes on to its end to take it
+    /// (<see cref="GroundRefused"/>); false: the game can only close.
+    /// </returns>
+    bool TakeGroundRefused();
+
+    /// <summary>Port-only (Redux HD): whether the last load's ground was refused: its mission can't be drawn, and doesn't play.</summary>
+    bool GroundRefused() const { return _GroundRefused; }
 
     /// <summary>Port-only: <see cref="StartScenario"/>'s last part: the scenario loaded plays (state Scenario) from the next frame.</summary>
     void EnterScenario();
@@ -485,8 +499,21 @@ private:
     /// (single player's): PrepareScenario's result.
     /// </summary>
     int32_t PrepareStart(const std::string& scenarioName);
-    /// <summary>Port-only (Redux HD 0.9.1): why <see cref="WriteStart"/> stopped the launch, over the briefing again.</summary>
-    static void TellStartNotWritten();
+    /// <summary>
+    /// Port-only (Redux HD): the company put back as <paramref name="launch"/> launched it into
+    /// <paramref name="scenarioName"/>, at its briefing with its drop in its slots.
+    /// </summary>
+    static void PutBackAtBriefing(MCMissionLaunch& launch, const std::string& scenarioName);
+    /// <summary>
+    /// Port-only (Redux HD): the mission loaded with its ground refused (<see cref="GroundRefused"/>) taken out, unplayed,
+    /// its company back at its briefing.
+    /// </summary>
+    void LeaveUndrawn(const std::string& scenarioName);
+    /// <summary>
+    /// Port-only (Redux HD 0.9.1): why a launch stopped (<paramref name="text"/>), over the briefing again; TRY AGAIN is
+    /// BEGIN MISSION.
+    /// </summary>
+    static void TellLaunchStopped(std::string_view text);
     /// <summary>
     /// Port-only: change "into the battle", the loading screen in: the save, the menus' teardown and the load behind it
     /// (<see cref="LoadScenario"/>), then it fades out live and, dark, the battlefield fades in from its first frame
@@ -552,6 +579,12 @@ private:
     bool _PutBack = false;
     /// <summary>Port-only (Redux HD 0.9.1): the mission's start written in the dark (<see cref="WriteStart"/>), not again as it loads.</summary>
     bool _StartWritten = false;
+    /// <summary>
+    /// Port-only (Redux HD): the mission loading goes back to its briefing if it can't play
+    /// (<see cref="StartIntoTheBattle"/>'s loads), and its ground refused (<see cref="TakeGroundRefused"/>).
+    /// </summary>
+    bool _GoesBack = false;
+    bool _GroundRefused = false;
     /// <summary>Port-only: the scripts' own before a saved battle was read, should it be refused.</summary>
     std::unique_ptr<MCScriptsAside> _ScriptsBefore;
     /// <summary>Port-only (Redux HD): what the results show, from their gathering to their screen.</summary>

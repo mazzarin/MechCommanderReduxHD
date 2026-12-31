@@ -1011,6 +1011,9 @@
     <ClCompile Include="MCSetupRunWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="MCSystemKeys.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCSystemTrustWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1045,6 +1048,7 @@
     <ClInclude Include="MCRestart.h" />
     <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSetupRun.h" />
+    <ClInclude Include="MCSystemKeys.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCTouchpadWatch.h" />

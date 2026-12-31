@@ -128,6 +128,10 @@ namespace
     /// <summary>The mesh's ring of off-map vertices is a grid's side and this many more wide.</summary>
     constexpr int32_t RingPastGrid = 2;
 
+    /// <summary>Port-only (MCTerrainUploadGroundWithRetries): the tries a load's ground gets, and the pause before each again.</summary>
+    constexpr int32_t GroundUploadTries = 3;
+    constexpr uint32_t GroundRetryPauseMs = 250;
+
     /// <summary>
     /// The tile MCTerrainBlock::Draw would draw for <paramref name="textureData"/> (not negative), as the ground mesh keeps
     /// it: up to its last row's end. None for a tile that can't be read or whose data doesn't fit its table (issue #25),
@@ -1226,6 +1230,35 @@ std::expected<void, std::string> MCTerrainUploadGround()
     }
 
     return {};
+}
+
+MCGroundUpload MCTerrainUploadGroundWithRetries()
+{
+    MCGroundUpload ground;
+
+    for (;; ++ground.Tries)
+    {
+        std::expected<void, std::string> uploaded = MCTerrainUploadGround();
+
+        if (uploaded)
+        {
+            ground.Up = true;
+            return ground;
+        }
+
+        ground.Refused = std::move(uploaded.error());
+        SDL_Log("The ground didn't go up to the GPU (try %d of %d): %s", ground.Tries, GroundUploadTries,
+                ground.Refused.c_str());
+
+        if (ground.Tries == GroundUploadTries)
+        {
+            return ground;
+        }
+
+        // (Only a renderer refuses it.)
+        MCRenderer::Hardware()->MakeRoom();
+        SDL_Delay(GroundRetryPauseMs);
+    }
 }
 
 void MCTerrainForgetMesh()

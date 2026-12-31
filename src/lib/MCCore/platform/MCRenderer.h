@@ -1324,6 +1324,13 @@ public:
     /// </summary>
     virtual size_t PrepareHdPictures(std::span<const std::shared_ptr<const MCHdArt::Frame>> frames);
 
+    /// <summary>
+    /// Port-only (Redux HD): makes all the room it can on the GPU, between frames, for an upload the driver refused (the
+    /// ground's at a load, MCTerrainUploadGround): the HD art's pictures and the ground go, once the GPU has done with
+    /// them; each goes up again as it's next drawn. A renderer that keeps nothing on the GPU does nothing.
+    /// </summary>
+    virtual void MakeRoom();
+
     // Shared state ----------------------------------------------------------------------------------------------
 
     /// <summary>

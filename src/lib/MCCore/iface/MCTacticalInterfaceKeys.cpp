@@ -107,6 +107,7 @@ namespace
     {
         iface.ForcingOrder = false;
         iface.ForcedOrder = MCForcedOrder::None;
+        iface.ForcingKey = 0;
         DrawOrderLines(iface, false, 0);
     }
 
@@ -280,6 +281,11 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             if (ForcedOrder == MCForcedOrder::None && !ForcingOrder)
             {
                 ForcedOrder = MCForcedOrder::Move;
+            }
+
+            if (!ForcingOrder)
+            {
+                ForcingKey = scanCode;
             }
 
             ForcingOrder = true;
@@ -654,7 +660,9 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
 
     key = WithModifiers(key, event);
 
-    if (IsForcedOrderKey(*this, scanCode, key))
+    // Port fix (Redux HD): or the key that began it, let go with other modifiers held than it went down with: LAPTOP's R
+    // with Shift pressed after it left every click an order forced, until Ctrl's next release.
+    if (IsForcedOrderKey(*this, scanCode, key) || (ForcingOrder && scanCode == ForcingKey))
     {
         StopForcing(*this);
     }

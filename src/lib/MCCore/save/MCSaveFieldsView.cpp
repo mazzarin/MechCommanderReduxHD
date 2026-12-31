@@ -228,6 +228,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTacticalInterface& o) -> void
     MC_NOT_NEEDED(RangeRingsOn, Hands);
     MC_REBUILT(FloatingTags, MadeByLoad);
     MC_NOT_NEEDED(ForcingOrder, Hands);
+    MC_NOT_NEEDED(ForcingKey, Hands);
     MC_NOT_NEEDED(ForcedOrder, Hands);
     MC_NOT_NEEDED(DragTarget, Hands);
     MC_SAVED_BELOW(_Battle);

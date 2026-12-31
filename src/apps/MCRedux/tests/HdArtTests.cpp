@@ -100,6 +100,7 @@
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCUploadSlots.h"
 #include "platform/MCVulkanRenderer.h"
 #include "sprite/MCArmAppearanceType.h"
 #include "sprite/MCElementalTree.h"
@@ -10921,6 +10922,57 @@ TEST_CASE_ISOLATED("game: the ground goes up to the GPU as the mission loads, an
     }
 
     std::filesystem::remove_all(scratch);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a load's ground the GPU refuses goes up again with room made for it: the HD pictures gone from the
+/// GPU, and back as the next frame draws them; refused at every try, it says why.
+/// </summary>
+TEST_CASE_ISOLATED("game: a ground the GPU refuses at a load is tried again, the HD pictures making room for it")
+{
+    std::optional<HdScene> scene = SetUpHdScene(MCGpuDrawing::On);
+
+    if (!scene.has_value())
+    {
+        return;
+    }
+
+    constexpr int32_t Tries = 3;
+
+    {
+        const MCHdArtOn hdArt(scene->Pack);
+        // (Standing as the pack has it.)
+        GamePaused = true;
+        MCTestGame::RunFrame(FrameSeconds);
+        const size_t drawn = scene->Renderer->HdPictureBytes();
+        REQUIRE(drawn > 0);
+
+        MCUploadBatch::RefuseGroundForTests(Tries - 1);
+        MCTerrainForgetMesh();
+        const MCGroundUpload up = MCTerrainUploadGroundWithRetries();
+        CHECK(up.Up);
+        CHECK_EQ(up.Tries, Tries);
+        CHECK_EQ(up.Refused.contains("vkQueueSubmit VK_ERROR_OUT_OF_DEVICE_MEMORY"), true);
+        CHECK_EQ(scene->Renderer->HdPictureBytes(), size_t{0});
+        MCTestGame::RunFrame(FrameSeconds);
+        CHECK_EQ(scene->Renderer->HdPictureBytes(), drawn);
+
+        MCUploadBatch::RefuseGroundForTests(Tries);
+        MCTerrainForgetMesh();
+        const MCGroundUpload refused = MCTerrainUploadGroundWithRetries();
+        CHECK(!refused.Up);
+        CHECK_EQ(refused.Tries, Tries);
+
+        // The next, with room, is the first try's.
+        const MCGroundUpload after = MCTerrainUploadGroundWithRetries();
+        CHECK(after.Up);
+        CHECK_EQ(after.Tries, 1);
+        CHECK(after.Refused.empty());
+        MCTestGame::RunFrame(FrameSeconds);
+        GamePaused = false;
+    }
+
+    std::filesystem::remove_all(scene->Scratch);
 }
 
 /// <summary>

@@ -448,6 +448,12 @@ public:
     /// <summary>Gives back everything staged, unsent (no copy of it will run), and lets go of what it carried.</summary>
     void Clear();
 
+    /// <summary>
+    /// Port-only, for the tests: the next <paramref name="count"/> submissions of the ground's uploads are refused, as a
+    /// driver with no memory for them refuses them.
+    /// </summary>
+    static void RefuseGroundForTests(int32_t count);
+
 private:
     /// <summary>A transfer buffer of its own (past the slots), mapped, its size and the bytes placed in it.</summary>
     struct MCOwn
