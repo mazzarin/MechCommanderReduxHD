@@ -1933,6 +1933,14 @@ TEST_CASE("reports: a well game its launcher closed is no crash; one that froze,
         reports.Log->Ending = {};
     }
 
+    // One that hung in its load, its launcher giving up on it; a load that was only slow is no fault.
+    for (const auto& [still, sent] : {std::pair(std::chrono::seconds(40), size_t{1}), {std::chrono::seconds(20), 0}})
+    {
+        MCTelemetry::PlayLoading("mc2mp_03", true);
+        playAndEnd(still);
+        CHECK_EQ(reports.Log->Requests.size(), sent);
+    }
+
     // The next run is the player's own.
     reports.Log->EndsWithStarter = false;
     reports.Restart();

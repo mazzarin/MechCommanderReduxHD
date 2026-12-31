@@ -687,6 +687,10 @@ namespace
     /// </summary>
     constexpr uint32_t FrozenSeconds = 5;
     constexpr uint32_t FrozenLoadSeconds = 60;
+    /// <summary>
+    /// The same for a launcher's game: MechCommander Online's gives a start 45 s in all, and then closes it.
+    /// </summary>
+    constexpr uint32_t FrozenLaunchedLoadSeconds = 30;
     /// <summary>The times the game went round (Tick), counted on its thread and looked at on the heartbeat's.</summary>
     std::atomic<uint32_t> Rounds = 0;
     /// <summary>Whether it waits for the player (MCTelemetry::MCRest).</summary>
@@ -2339,7 +2343,8 @@ namespace
         }
 
         const bool loading = run->Phase == MCPhase::Starting || run->Phase == MCPhase::Loading;
-        const bool frozen = run->StillSeconds >= (loading ? FrozenLoadSeconds : FrozenSeconds);
+        const uint32_t frozenLoad = run->Launched != 0 ? FrozenLaunchedLoadSeconds : FrozenLoadSeconds;
+        const bool frozen = run->StillSeconds >= (loading ? frozenLoad : FrozenSeconds);
 
         if (ending.Record.has_value())
         {
