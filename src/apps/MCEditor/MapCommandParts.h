@@ -387,3 +387,6 @@ MCOrderedJson modJson(const MCModPackage::MCFacts& facts);
 /// </summary>
 void addLeftOut(CommandReport& report, MCOrderedJson& json, const std::vector<MCModPackage::MCLeftOut>& leftOut,
                 std::string_view indent);
+/// <summary>The same of the mod's files without some of the game's values (<see cref="MCModRead::Lacking"/>).</summary>
+void addLacking(CommandReport& report, MCOrderedJson& json, const std::vector<MCModPackage::MCLeftOut>& lacking,
+                std::string_view indent);

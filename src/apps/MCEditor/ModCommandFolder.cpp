@@ -38,8 +38,9 @@ namespace
             return std::format("The mod's file must be a {} file, not {}.", ZIP_EXTENSION, pathText(to.filename()));
         }
 
-        // The next one would have this one in it.
-        if (const std::filesystem::path within = to.lexically_relative(folder);
+        // The next one would have this one in it. Wherever a link in either leads.
+        if (const std::filesystem::path within = std::filesystem::weakly_canonical(to, error).lexically_relative(
+                std::filesystem::weakly_canonical(folder, error));
             !within.empty() && *within.begin() != "..")
         {
             return "The mod's file can't be in the mod's folder. Name a file in another folder.";
@@ -273,6 +274,7 @@ CommandReport modPackCommand(const CommandOptions& options)
     // All that check tells of.
     const MCModRead read = MCModChanges::Read(packed->Mod, *base);
     addLeftOut(report, report.json, read.LeftOut, INDENT);
+    addLacking(report, report.json, read.Lacking, INDENT);
     report.end = read.LeftOut.empty() ? CommandEnd::Done : CommandEnd::Mistakes;
     report.text +=
         std::format("  Whoever gets it puts it in the {} folder of the game's folder.\n", MCModsFolder::Folder);

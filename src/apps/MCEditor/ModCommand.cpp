@@ -254,6 +254,7 @@ namespace
         report.text += modText(mod.Facts) + "\n";
         addChanges(report, json, mod, names);
         addLeftOut(report, json, mod.LeftOut, "");
+        addLacking(report, json, mod.Lacking, "");
         report.end = mod.LeftOut.empty() ? report.end : CommandEnd::Mistakes;
         report.text += '\n';
         report.json["mods"].push_back(std::move(json));
@@ -334,6 +335,20 @@ void addLeftOut(CommandReport& report, MCOrderedJson& json, const std::vector<MC
     {
         report.text += std::format("{}{}{}: {}\n", indent, INDENT, left.File, left.Why);
         json["leftOut"].push_back({{"file", left.File}, {"why", left.Why}});
+    }
+}
+
+void addLacking(CommandReport& report, MCOrderedJson& json, const std::vector<MCModPackage::MCLeftOut>& lacking,
+                std::string_view indent)
+{
+    json["lacking"] = MCOrderedJson::array();
+    report.text +=
+        lacking.empty() ? "" : std::format("{}The game's own values are used where a file hasn't them:\n", indent);
+
+    for (const MCModPackage::MCLeftOut& file : lacking)
+    {
+        report.text += std::format("{}{}{}: {}\n", indent, INDENT, file.File, file.Why);
+        json["lacking"].push_back({{"file", file.File}, {"what", file.Why}});
     }
 }
 

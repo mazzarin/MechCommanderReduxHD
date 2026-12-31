@@ -43,6 +43,12 @@ namespace MCModsFolder
         std::vector<std::string> Loose;
     };
 
+    /// <summary>
+    /// Whether <paramref name="game"/>'s Mods folder is a link to files of the game's own, or to a folder they're in: what's
+    /// taken out of it would be the game's.
+    /// </summary>
+    bool LeadsToGame(const std::filesystem::path& game);
+
     /// <summary>What's in <paramref name="game"/>'s Mods folder; nothing without one.</summary>
     MCHeld In(const std::filesystem::path& game);
 
@@ -67,6 +73,7 @@ namespace MCModsFolder
     {
         MCListed Listed;
         std::filesystem::path At;
+        /// <summary>What it is, without its files' bytes: a folder may hold many mods.</summary>
         MCModPackage::MCMod Mod;
         /// <summary>Why it can't be read; empty for one that can.</summary>
         std::string Why;
@@ -91,8 +98,8 @@ namespace MCModsFolder
 
     /// <summary>
     /// Puts a copy of the mod at <paramref name="from"/>, a folder or a zip, in <paramref name="game"/>'s Mods folder, off
-    /// and at the foot of <paramref name="user"/>'s list. It takes the place of an earlier version of the same mod, by its
-    /// id, and of nothing else; or why it isn't added, in sentences.
+    /// and at the foot of <paramref name="user"/>'s list. It takes the place of the same or an earlier version of that mod,
+    /// by its id, and of nothing else; or why it isn't added, in sentences.
     /// </summary>
     std::expected<MCAdded, std::string> Add(const std::filesystem::path& game, const std::filesystem::path& user,
                                             const std::filesystem::path& from, const MCModBase& base);

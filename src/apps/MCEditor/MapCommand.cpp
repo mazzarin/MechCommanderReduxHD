@@ -394,6 +394,7 @@ bool isEditorCommand(std::span<const std::string_view> words)
 MapCommandLine mapCommandLineOf(std::span<const std::string_view> words)
 {
     MapCommandLine line;
+    const bool isMod = std::ranges::contains(words, MOD_COMMAND_OPTION);
 
     for (size_t i = 0; i < words.size(); i++)
     {
@@ -402,9 +403,9 @@ MapCommandLine mapCommandLineOf(std::span<const std::string_view> words)
             const std::string_view folder = words[++i];
             line.folder = std::u8string(folder.begin(), folder.end());
         }
-        else if (words[i] != MAP_COMMAND_OPTION)
+        else if (words[i] != MAP_COMMAND_OPTION || isMod)
         {
-            // --mod stays: it tells the commands apart.
+            // --mod stays: it tells the commands apart. With both, --map is an option neither knows.
             line.arguments.emplace_back(words[i]);
         }
     }

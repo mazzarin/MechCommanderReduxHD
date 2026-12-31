@@ -197,7 +197,8 @@ a save removes it from both.
 The game can send short reports of how it runs, to make it run well on more computers. It tells you the first time it
 starts (or, where the law requires it, asks you first); REPORTS, in Preferences, turns them off.
 
-- **What:** the computer (its model, processor, graphics, memory and system version), the window and settings, how
+- **What:** the computer (its model, processor, graphics, memory and system version), the window and settings, how many
+  mods are on and a fingerprint of what each changes (never its name), how
   smoothly missions, matches and the menus ran, when in the clock's minute they froze and how busy the computer was
   meanwhile (never with what), and crashes with what led up to them. When a player can't join your match because
   their game data differs from yours, also which of the game's files differ. A frame log you make with ALT+L goes too,

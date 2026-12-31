@@ -114,6 +114,8 @@ namespace
         return gone == 0 || MCModsFolder::Write(user, list);
     }
 
+    constexpr std::string_view NotItsOwn = "Mods is a link to files of the game. Make it a folder of its own.";
+
     std::expected<void, std::string> ToTrash(const std::filesystem::path& mod)
     {
         const std::expected<void, std::string> trashed = MCTrash::Put(mod);
@@ -157,6 +159,15 @@ namespace
                                   std::filesystem::remove_all(folder, ignored);
                               });
     }
+}
+
+bool MCModsFolder::LeadsToGame(const std::filesystem::path& game)
+{
+    std::error_code error;
+    const std::filesystem::path mods = game / PathOf(Folder);
+    const std::filesystem::path leadsTo = std::filesystem::weakly_canonical(mods, error);
+    return error || IsWithin(game, mods) ||
+           (IsWithin(mods, game) && MCMapPackage::Lowered(NameOf(leadsTo)) != MCMapPackage::Lowered(Folder));
 }
 
 auto MCModsFolder::In(const std::filesystem::path& game) -> MCHeld
@@ -311,6 +322,7 @@ auto MCModsFolder::Look(const std::filesystem::path& game, const std::filesystem
         if (mod.has_value())
         {
             there.Mod = std::move(*mod);
+            there.Mod.Files.clear();
         }
         else
         {
@@ -328,6 +340,11 @@ auto MCModsFolder::Add(const std::filesystem::path& game, const std::filesystem:
     const std::string name = NameOf(from.has_filename() ? from : from.parent_path());
     std::error_code error;
     const bool isFolder = std::filesystem::is_directory(from, error);
+
+    if (LeadsToGame(game))
+    {
+        return std::unexpected(std::string(NotItsOwn));
+    }
 
     // It would be copied into itself.
     if (isFolder && IsWithin(folder, from))
@@ -349,6 +366,12 @@ auto MCModsFolder::Add(const std::filesystem::path& game, const std::filesystem:
 
     MCAdded added{.Mod = std::move(*mod), .At = folder / PathOf(name)};
     const MCModPackage::MCFacts& facts = added.Mod.Facts;
+    const auto hasItsFiles = [&added, &base](const std::filesystem::path& at)
+    {
+        const std::expected<MCModPackage::MCMod, std::string> there = MCModPackage::Read(at, base);
+        return there.has_value() && there->Files == added.Mod.Files;
+    };
+
     std::vector<std::string> replaced;
 
     for (const MCThere& there : Look(game, user, base))
@@ -362,7 +385,7 @@ auto MCModsFolder::Add(const std::filesystem::path& game, const std::filesystem:
             continue;
         }
 
-        if (there.Why.empty() && its == facts && there.Mod.Files == added.Mod.Files)
+        if (there.Why.empty() && its == facts && hasItsFiles(there.At))
         {
             return MCAdded{.Mod = std::move(added.Mod), .At = there.At, .WasThere = true, .Replaced = std::nullopt};
         }
@@ -425,8 +448,9 @@ auto MCModsFolder::Add(const std::filesystem::path& game, const std::filesystem:
     if (done.has_value())
     {
         std::filesystem::rename(unfinished, added.At, error);
-        done = error ? std::unexpected(
-                           std::format("{} can't be written: {}.", MCFileSystem::ToUtf8(added.At), error.message()))
+        done = error ? std::unexpected(std::format(
+                           "{} can't be written: {}.{}", MCFileSystem::ToUtf8(added.At), error.message(),
+                           replaced.empty() ? "" : std::format(" The one before is in the {}.", MCTrash::Name)))
                      : done;
     }
 
@@ -443,15 +467,21 @@ auto MCModsFolder::Add(const std::filesystem::path& game, const std::filesystem:
 auto MCModsFolder::Remove(const std::filesystem::path& game, const std::filesystem::path& user, std::string_view named,
                           const MCModBase& base) -> std::expected<MCThere, std::string>
 {
+    if (LeadsToGame(game))
+    {
+        return std::unexpected(std::string(NotItsOwn));
+    }
+
     std::vector<MCThere> mods = Look(game, user, base);
     const std::string wanted = MCMapPackage::Lowered(named);
-    // Its folder's or zip's own name first: two mods may call themselves the same.
-    const std::array<std::function<bool(const MCThere&)>, 3> ways = {
+    // Its folder's or zip's own name first: two mods may call themselves the same, or one as another's zip is called.
+    const std::array<std::function<bool(const MCThere&)>, 2> ways = {
         [&wanted](const MCThere& mod) { return MCMapPackage::Lowered(mod.Listed.Name) == wanted; },
         [&wanted](const MCThere& mod)
-        { return MCMapPackage::Lowered(mod.Listed.Name) == std::format("{}{}", wanted, ZipExtension); },
-        [&wanted](const MCThere& mod)
-        { return mod.Why.empty() && MCMapPackage::Lowered(mod.Mod.Facts.Name) == wanted; }};
+        {
+            return MCMapPackage::Lowered(mod.Listed.Name) == std::format("{}{}", wanted, ZipExtension) ||
+                   (mod.Why.empty() && MCMapPackage::Lowered(mod.Mod.Facts.Name) == wanted);
+        }};
 
     for (const std::function<bool(const MCThere&)>& isIt : ways)
     {

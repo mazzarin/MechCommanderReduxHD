@@ -230,6 +230,9 @@ TEST_CASE("Mod command: what it can't run is said, its exit code is 2, and nothi
     CHECK_EQ(refused({"check"}), "check needs a mod: its folder or zip.\n");
     CHECK_EQ(refused({"pack"}), "pack needs a mod's folder.\n");
     CHECK_EQ(refused({"list", "Guns"}), "list doesn't take \"Guns\".\n");
+    // Neither's: a map's name would be a mod's.
+    constexpr std::array<std::string_view, 4> both = {"--map", "remove", "Guns", "--mod"};
+    CHECK(refused(mapCommandLineOf(both).arguments).starts_with("Say what to do with the mod."));
     CHECK_EQ(refused({"pack", "Guns", "a.zip", "b.zip"}),
              "pack doesn't take \"b.zip\" as well. A name with a space goes in quotes.\n");
     CHECK_EQ(refused({"pack", "Guns", "--author"}), "--author needs a value after it.\n");
@@ -243,6 +246,9 @@ TEST_CASE("Mod command: what it can't run is said, its exit code is 2, and nothi
     CHECK_EQ(refused({"pack", "Guns", "--author", "a,b,c,d,e,f,g,h,i"}), authors);
     CHECK_EQ(refused({"pack", "Guns", "Guns.rar"}), "The mod's file must be a .zip file, not Guns.rar.\n");
     CHECK_EQ(refused({"pack", "Guns", "Guns/Guns.zip"}),
+             "The mod's file can't be in the mod's folder. Name a file in another folder.\n");
+    std::filesystem::create_directory_symlink(game.Author() / "Guns", game.Author() / "Alias");
+    CHECK_EQ(refused({"pack", "Guns", "Alias/Guns.zip"}),
              "The mod's file can't be in the mod's folder. Name a file in another folder.\n");
 
     // The zip it came in, or anybody else's: not this mod's last one.

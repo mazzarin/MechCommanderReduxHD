@@ -595,6 +595,12 @@ bool MCMods::Remove(std::string_view named)
         return false;
     }
 
+    if (MCModsFolder::LeadsToGame(Root()))
+    {
+        SDL_Log("Mods: %s stays: the Mods folder is a link to files of the game", key.c_str());
+        return false;
+    }
+
     const std::filesystem::path path =
         Root() / MCFileSystem::FromUtf8(MCModsFolder::Folder) / MCFileSystem::FromUtf8(key);
 

@@ -543,7 +543,9 @@ TEST_CASE("mods: a value a mod's file hasn't stays the game's, and is told")
     text.erase(text.find(paint), paint.size());
     const std::array mods = {ReadOf(Unit, text)};
     CHECK_EQ(mods[0].Changes.size(), size_t{1});
-    CHECK_EQ(mods[0].LeftOut.size(), size_t{1});
+    CHECK(mods[0].LeftOut.empty());
+    CHECK_EQ(mods[0].Lacking,
+             (std::vector<MCModPackage::MCLeftOut>{{std::string(Unit), "1 value, [General] Paint first."}}));
     CHECK_EQ(MCFitText(JoinedText(mods, Unit)).Number("General", "Paint"), std::optional(3.0));
 }
 
@@ -697,6 +699,78 @@ TEST_CASE("mods: a mod is packed with its facts written, and its zip reads back 
              "It has none of the game's files in it."s);
 }
 
+TEST_CASE("mods: one mod.json says whose a mod is, and its author's saved games aren't packed")
+{
+    constexpr std::string_view Alpha = R"({"format": 1, "id": "alpha", "name": "Alpha"})";
+    constexpr std::string_view Beta = R"({"format": 1, "id": "beta", "version": "9"})";
+    constexpr std::string_view OneFacts = "A mod has one mod.json, at its top.";
+    const std::pair unit(std::string(Unit), BytesOf(UnitText("24.0")));
+
+    // The one at the top, whatever others say.
+    const MCMod top = ModOf({unit, {"mod.json", BytesOf(Alpha)}, {"z/mod.json", BytesOf(Beta)}});
+    CHECK_EQ(top.Facts.Id, "alpha"s);
+    CHECK(top.Facts.Version.empty());
+    CHECK_EQ(top.LeftOut, (std::vector<MCModPackage::MCLeftOut>{{"z/mod.json", std::string(OneFacts)}}));
+
+    // Its one folder's; of two folders', neither.
+    CHECK_EQ(ModOf({{"My mod/pv1.fit", unit.second}, unit, {"My mod/mod.json", BytesOf(Alpha)}}).Facts.Id, "alpha"s);
+    const MCMod two = ModOf({unit, {"a/mod.json", BytesOf(Alpha)}, {"b/mod.json", BytesOf(Beta)}});
+    CHECK(two.Facts.Id.empty());
+    CHECK_EQ(two.Facts.Name, "A mod"s);
+    CHECK_EQ(two.LeftOut.size(), size_t{2});
+
+    // A hidden folder's isn't its own: it gets one. A campaign of the author's stays with them.
+    const MCModFolders folders("one-facts");
+    const std::filesystem::path folder = folders.Author / "Faster";
+    WriteFaster(folder, "24.0");
+    WriteFile(folder / ".backup" / "mod.json", BytesOf(Alpha));
+    WriteFile(folder / "data" / "savegame" / "mine.pkk", BytesOf("a save"));
+    const auto packed = MCModPackage::Pack(folder, "1", {}, Game());
+    REQUIRE(packed.has_value());
+    CHECK(!packed->Facts.empty());
+    CHECK(packed->Mod.Facts.Id.starts_with("faster-"));
+    CHECK_EQ(packed->Mod.LeftOut,
+             (std::vector<MCModPackage::MCLeftOut>{{"data/savegame/mine.pkk", "A mod's saved games are never used."}}));
+    MCPackedFiles::MCZipIn zip(packed->Zip, 10, {.NotOne = "no", .TooLarge = "no"});
+    CHECK(!zip.Look().has_value());
+    CHECK_EQ(zip.Names(), (std::vector<std::string>{std::string(Unit), "mod.json"}));
+}
+
+TEST_CASE("mods: a Mods folder that's a link to the game's files is left alone")
+{
+    const MCModFolders folders("mods-link");
+    WriteFaster(folders.Author / "Faster", "20.0");
+    WriteFile(folders.Install / std::filesystem::path(Picture), BytesOf("1998's picture"));
+    const std::filesystem::path mods = folders.Install / "Mods";
+    const std::string refusal = "Mods is a link to files of the game. Make it a folder of its own.";
+    CHECK(!MCModsFolder::LeadsToGame(folders.Install));
+
+    for (const std::filesystem::path& to : {folders.Install / "data", folders.Install, folders.Scratch.Path()})
+    {
+        std::error_code error;
+        std::filesystem::create_directory_symlink(to, mods, error);
+
+        // Windows makes links only for administrators or in developer mode.
+        if (error)
+        {
+            return;
+        }
+
+        CHECK(MCModsFolder::LeadsToGame(folders.Install));
+        CHECK_EQ(folders.Refusal(folders.Author / "Faster"), refusal);
+        CHECK_EQ(MCModsFolder::Remove(folders.Install, folders.User, "art", Game()).error(), refusal);
+        CHECK(std::filesystem::exists(folders.Install / std::filesystem::path(Picture)));
+        std::filesystem::remove(mods);
+    }
+
+    // The player's own folder for them, on another disk say, is as good as one there.
+    const std::filesystem::path elsewhere = folders.Scratch.Path() / "elsewhere";
+    std::filesystem::create_directories(elsewhere);
+    std::filesystem::create_directory_symlink(elsewhere, mods);
+    CHECK(folders.Add(folders.Author / "Faster").has_value());
+    CHECK(std::filesystem::exists(elsewhere / "Faster"));
+}
+
 TEST_CASE("mods: a mod added is a copy, off, and takes the place of its earlier version alone")
 {
     const MCModFolders folders("added");
@@ -821,6 +895,12 @@ TEST_CASE("mods: a mod is taken out by its folder's or zip's name or its own, to
     };
 
     CHECK_EQ(remove("Two Alike"), "Mods has more than one mod called Two Alike. Give the name of its folder or zip."s);
+    // One mod's zip, and what another calls itself.
+    WriteFile(mods / "Scout.zip", MCModPackage::Pack(mods / "slower", "1", {}, Game())->Zip);
+    WriteFaster(mods / "other", "7.0", R"({"format": 1, "name": "Scout"})");
+    CHECK_EQ(remove("Scout"), "Mods has more than one mod called Scout. Give the name of its folder or zip."s);
+    CHECK_EQ(remove("scout.zip"), "Scout.zip"s);
+    CHECK_EQ(remove("Scout"), "other"s);
     CHECK_EQ(remove("../player"), "No mod called ../player is added."s);
     CHECK_EQ(remove(""), "No mod called  is added."s);
     CHECK_EQ(remove("faster maxim"), "faster"s);

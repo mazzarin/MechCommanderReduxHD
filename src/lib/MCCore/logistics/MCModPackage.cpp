@@ -52,6 +52,8 @@ namespace
     constexpr std::array<std::string_view, 7> Notes = {".txt", ".md", ".pdf", ".doc", ".docx", ".rtf", ".html"};
     /// <summary>What a computer or a program leaves in folders by itself.</summary>
     constexpr std::array<std::string_view, 3> Litter = {"thumbs.db", "desktop.ini", "__macosx"};
+    /// <summary>The type of a file of packets: a campaign's start, or somebody's save.</summary>
+    constexpr std::string_view PacketsType = ".pkk";
     /// <summary>The files a new campaign of the game's starts from: any other there is a map or somebody's save.</summary>
     constexpr std::array<std::string_view, 2> Starts = {"data/savegame/start0.pkk", "data/savegame/xstart0.pkk"};
 
@@ -94,12 +96,6 @@ namespace
         }
 
         return !error;
-    }
-
-    /// <summary>Whether the file at <paramref name="path"/> in a mod is its facts: at its top or in its one folder.</summary>
-    bool IsFacts(std::string_view path)
-    {
-        return Lowered(NameOf(path)) == FactsName && std::ranges::count(path, Separator) <= 1;
     }
 
     /// <summary>The paths of the files in a mod's folder, and of those whose names the game can't use.</summary>
@@ -325,8 +321,8 @@ namespace
 
             if (place.starts_with(SaveFolder) && !std::ranges::contains(Starts, place))
             {
-                Leave(shown, TypeOf(place) == ".pkk" ? "A mod's saved games are never used."
-                                                     : "A map goes in the Maps folder.");
+                Leave(shown, TypeOf(place) == PacketsType ? "A mod's saved games are never used."
+                                                          : "A map goes in the Maps folder.");
                 return;
             }
 
@@ -337,6 +333,34 @@ namespace
         MCMod _Mod;
         std::set<std::string, std::less<>> _Placed;
     };
+
+    bool IsCalledFacts(std::string_view path)
+    {
+        return Lowered(NameOf(path)) == FactsName;
+    }
+
+    /// <summary>
+    /// Which of <paramref name="paths"/>, a mod's, is its facts: the one at its top, else the one a folder in it has. None
+    /// when several folders have one: whose mod it is can't be told.
+    /// </summary>
+    std::optional<std::string> FactsIn(std::span<const std::string> paths)
+    {
+        std::vector<std::string> found;
+        std::ranges::copy_if(paths, std::back_inserter(found),
+                             [](const std::string& path)
+                             {
+                                 return IsCalledFacts(path) && std::ranges::count(path, Separator) <= 1 &&
+                                        !MCGathering::IsLitter(Lowered(path));
+                             });
+        const auto top = std::ranges::find_if(found, [](const std::string& path) { return !path.contains(Separator); });
+
+        if (top != found.end())
+        {
+            return *top;
+        }
+
+        return found.size() == 1 ? std::optional(found.front()) : std::nullopt;
+    }
 
     /// <summary>What <paramref name="text"/>, a mod.json's, says, over what's in <paramref name="facts"/>; or what's wrong.</summary>
     std::expected<MCFacts, std::string> FactsOf(std::string_view text, MCFacts facts)
@@ -456,6 +480,7 @@ namespace
         MCRoom room{.Files = MostFiles, .Bytes = MostBytes};
         std::vector<std::string> archives;
         std::ranges::sort(source.Paths, {}, [](const std::string& path) { return MCSafePath::Folded(path); });
+        const std::optional<std::string> itsFacts = FactsIn(source.Paths);
 
         for (const std::string& path : unnamed)
         {
@@ -467,10 +492,16 @@ namespace
 
         for (const std::string& path : source.Paths)
         {
-            const bool isFacts = IsFacts(path);
+            const bool isFacts = path == itsFacts;
 
             if (!isFacts && !mod.Wants(path))
             {
+                continue;
+            }
+
+            if (!isFacts && IsCalledFacts(path))
+            {
+                mod.Leave(path, std::format("A mod has one {}, at its top.", FactsName));
                 continue;
             }
 
@@ -741,7 +772,9 @@ std::expected<MCPacked, std::string> MCModPackage::Pack(const std::filesystem::p
     std::vector<MCPackedFile> files;
     std::ranges::sort(paths->Used);
 
-    if (std::ranges::none_of(paths->Used, IsFacts))
+    const std::optional<std::string> itsFacts = FactsIn(paths->Used);
+
+    if (!itsFacts.has_value())
     {
         packed.Facts = FactsText({.Id = NewId(mod->Facts.Name),
                                   .Name = mod->Facts.Name,
@@ -753,7 +786,11 @@ std::expected<MCPacked, std::string> MCModPackage::Pack(const std::filesystem::p
 
     for (const std::string& path : paths->Used)
     {
-        if (MCGathering::IsLitter(Lowered(path)) || MCGathering::IsProgram(Lowered(path)))
+        // The author's own saved games are nobody else's: any packet file the game leaves out.
+        const bool isSave =
+            TypeOf(Lowered(path)) == PacketsType && std::ranges::contains(mod->LeftOut, Shown(path), &MCLeftOut::File);
+
+        if (MCGathering::IsLitter(Lowered(path)) || MCGathering::IsProgram(Lowered(path)) || isSave)
         {
             continue;
         }
@@ -775,6 +812,12 @@ std::expected<MCPacked, std::string> MCModPackage::Pack(const std::filesystem::p
         return std::unexpected(std::string(MCPackedFiles::NoMemory));
     }
 
+    // As much as the game reads of one.
+    if (zip->size() > MostBytes)
+    {
+        return std::unexpected(std::string(ZipWords.TooLarge));
+    }
+
     std::expected<MCMod, std::string> back = FromZip(*zip, mod->Facts.Name, base);
 
     if (!back.has_value())
@@ -784,7 +827,7 @@ std::expected<MCPacked, std::string> MCModPackage::Pack(const std::filesystem::p
 
     // A mod plays without its facts; its author wants them right before it's sent.
     if (const auto wrong =
-            std::ranges::find_if(back->LeftOut, [](const MCLeftOut& left) { return IsFacts(left.File); });
+            std::ranges::find(back->LeftOut, Shown(itsFacts.value_or(std::string(FactsName))), &MCLeftOut::File);
         wrong != back->LeftOut.end())
     {
         return std::unexpected(std::format("Its {} can't be used. {}", FactsName, wrong->Why));

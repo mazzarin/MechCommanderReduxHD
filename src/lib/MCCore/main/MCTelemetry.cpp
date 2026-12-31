@@ -536,6 +536,12 @@ namespace
         /// <summary>Port-only: the load's end, when it came before the play's start (PlayLoaded).</summary>
         std::optional<Clock::time_point> LoadEnd;
         double SincePower = 0.0;
+        /// <summary>
+        /// The mods it began with (MCBlackBox's Mods and ModPrints): the next one's data, its own mods with them, come before
+        /// this one's end when a save is loaded over it.
+        /// </summary>
+        uint32_t Mods = 0;
+        std::string ModPrints;
         MCTally Tally;
     };
 
@@ -1479,17 +1485,14 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): adds the mods <paramref name="box"/>'s run played with to <paramref name="report"/> as its
-    /// "mods": how many, and their fingerprints; nothing with none.
+    /// Port-only (Redux HD): adds the mods played with to <paramref name="report"/> as its "mods": how many, and their
+    /// fingerprints, a line each; nothing with none.
     /// </summary>
-    void AddMods(MCJsonObject& report, const MCBlackBox& box)
+    void AddMods(MCJsonObject& report, uint32_t on, std::string_view prints)
     {
-        if (box.Mods != 0)
+        if (on != 0)
         {
-            report.Raw("mods", MCJsonObject()
-                                   .Integer("on", box.Mods)
-                                   .Raw("prints", JsonArray(LinesOf(FieldText(box.ModPrints))))
-                                   .Close());
+            report.Raw("mods", MCJsonObject().Integer("on", on).Raw("prints", JsonArray(LinesOf(prints))).Close());
         }
     }
 
@@ -1725,7 +1728,7 @@ namespace
 
         if (isThisRuns)
         {
-            AddMods(report, Box.get());
+            AddMods(report, Play.Mods, Play.ModPrints);
         }
 
         AddMenus(report, menus);
@@ -1865,7 +1868,7 @@ namespace
                                                    .Integer("playersLost", Play.PlayersLost)
                                                    .Integer("coopDrifts", Play.CoopDrifts)
                                                    .Close());
-        AddMods(report, Box.get());
+        AddMods(report, Play.Mods, Play.ModPrints);
         AddNetwork(report, Play.Network);
         AddMenus(report, menus);
         SendReport(report.Close(),
@@ -2104,7 +2107,7 @@ namespace
 
         MCJsonObject report = ReportStart("crash", FieldText(box.App));
         report.Raw("crash", ended.Close()).Raw("state", state.Close()).Raw("events", JsonArray(EventLines(box)));
-        AddMods(report, box);
+        AddMods(report, box.Mods, FieldText(box.ModPrints));
         SDL_Log("Reports: the last run ended badly (%s): sending its report", crash.What.c_str());
         SendReport(report.Close());
     }
@@ -2694,6 +2697,8 @@ auto MCTelemetry::PlayStarted(int32_t players, bool server) -> void
     Play.Running = true;
     Play.Players = players;
     Play.Server = server;
+    Play.Mods = Box.get().Mods;
+    Play.ModPrints = FieldText(Box.get().ModPrints);
     Play.Tally.Count = 1;
     Play.Tally.LoadSeconds =
         std::chrono::duration<double>(Play.LoadEnd.value_or(Clock::now()) - Play.LoadStart).count();
@@ -2934,7 +2939,7 @@ auto MCTelemetry::LoadRefused(const MCRefusedLoad& load) -> void
 
     MCJsonObject report = ReportStart("load", Machine.AppVersion);
     report.Raw("load", json.Close());
-    AddMods(report, Box.get());
+    AddMods(report, Box.get().Mods, FieldText(Box.get().ModPrints));
     SendReport(report.Close());
 }
 

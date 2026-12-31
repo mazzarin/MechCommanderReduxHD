@@ -1000,6 +1000,8 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
     const MCTestGame::KeepPrefs keptPrefs;
     GRenderer = static_cast<int>(MCRendererKind::Software);
     REQUIRE(MCTestGame::StartLogistics());
+    // The install's mods, those on in the test's user folder.
+    MCMods::Game().Start();
     const std::shared_ptr<MCDisplay> display = MCInput::Display();
     REQUIRE(display != nullptr);
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, shotWidth, shotHeight));

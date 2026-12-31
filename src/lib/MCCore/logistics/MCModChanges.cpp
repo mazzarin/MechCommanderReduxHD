@@ -1174,8 +1174,9 @@ namespace
 
             if (count > 0)
             {
-                Leave(path, std::format("It hasn't {} of the game's values, {} first. The game's own are used.", count,
-                                        first));
+                _Read.Lacking.push_back(
+                    {.File = path,
+                     .Why = std::format("{} {}, {} first.", count, count == 1 ? "value" : "values", first)});
             }
         }
 

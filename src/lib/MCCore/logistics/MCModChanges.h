@@ -66,6 +66,8 @@ struct MCModRead
     std::vector<MCModChange> Changes;
     /// <summary>What isn't used of it: files, and values that would stop a mission.</summary>
     std::vector<MCModPackage::MCLeftOut> LeftOut;
+    /// <summary>Its files without some of the game's values, which stay the game's: an author is told, nothing is lost.</summary>
+    std::vector<MCModPackage::MCLeftOut> Lacking;
     /// <summary>Its files that changes of the kinds File and Company are of, by their paths.</summary>
     std::map<std::string, std::vector<uint8_t>, std::less<>> Files;
 };

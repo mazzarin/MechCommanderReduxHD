@@ -48,10 +48,13 @@ MechCommander Redux HD
 If files are in `Mods` without a folder of their own, the game does not use them. **MODS** then shows a row with their
 names.
 
+If the game cannot make the folder `Mods`, Windows protects the folder of the game. Make the folder `Mods` yourself.
+
 ### Two or More Mods
 
 You can use more than one mod at the same time. If two mods change the same value, the game uses the mod that is higher
-in the list. The page of the mod shows these values. Click **USE THIS MOD'S** to use the value of that mod.
+in the list. The page of the mod shows these values. To use the values of the mod on the page,
+click **USE THIS MOD'S**. This moves the mod above the other one in the list.
 
 To move a mod in the list, drag it. You can also hold Shift and press Up or Down.
 
@@ -60,9 +63,12 @@ To move a mod in the list, drag it. You can also hold Shift and press Up or Down
 - A saved campaign keeps the changes of its mods. You can turn off or remove a mod, and the campaign continues with the
   same values.
 - Pictures, sounds and movies are not in the save. If you remove the mod, the game shows its own.
-- If the mods that are on now are different from those of the save, **LOAD GAME** asks you which mods to use.
-- When you add a mod to a campaign in progress, its new weapons and units come into the shop. The money of your company
-  stays the same.
+- A save cannot keep more than 2 MB of scripts and other files that the game uses in full. If a mod has more, the save
+  needs the mod. Do not remove it.
+- If the mods that are on now are different from those of the save, **LOAD GAME** asks you which mods to use. A save from
+  a battle always uses its own mods.
+- When you add a mod to a campaign in progress, its new weapons and units come into the shop. Your company does not get
+  the money, units and pilots with which the mod starts a new campaign.
 
 ## What a Mod Can Change
 
@@ -95,8 +101,8 @@ Make the changes in a copy of the file from the game. Most of these files are in
 `MISSION.FST`, `SHAPES.FST` and `TERRAIN.FST` in the folder of the game. To take a file out of an archive, you must
 have a different program. Redux HD does not contain one.
 
-For a `.fit` file, you can also write a new file with only the values that you change. The game uses its own values for
-all the others. The [example](#an-example) shows this.
+For the `.fit` file of a 'Mech, a vehicle or a pilot, you can also write a new file with only the values that you change.
+The game uses its own values for all the others. The [example](#an-example) shows this. For a shop, use the full file.
 
 ### The Files of a Mod
 
@@ -105,8 +111,11 @@ all the others. The [example](#an-example) shows this.
 - **Archives**: a mod can also contain `.fst` archives. If the mod has a file in an archive and also outside it, the
   game uses the file that is outside.
 - **Text files**: a mod can contain a `Read me.txt` for the player. The game ignores it.
+- **Private files**: all the files in the folder go into the zip, but not programs and saved games. Do not keep other
+  private files in it.
 - **Programs and saved games**: the game does not use them. **MODS** shows the files that the game leaves out, with the
   cause.
+- **Names**: use only English letters, digits and usual marks in the names of the files.
 - **Limits**: a mod can have 5,000 files and 512 MB.
 
 ### mod.json
@@ -130,13 +139,14 @@ not have one, `--mod pack` writes it for you.
 | Name | Text |
 |---|---|
 | `format` | Always `1`. It is necessary. |
-| `id` | The mark of the mod. It has small letters `a` to `z`, digits and hyphens, and a maximum of 48 of them. Do not change it when you make a new version. |
+| `id` | The mark of the mod. It has small letters `a` to `z`, digits and hyphens, and a maximum of 48 of them. Do not change it when you make a new version. Without it, `--mod pack` does not replace the last zip of the mod. |
 | `name` | The name that **MODS** shows. Without it, the game uses the name of the folder or the zip. |
-| `version` | Numbers, with periods between them, such as `1` or `1.2`. |
+| `version` | One to four numbers, with periods between them, such as `1` or `1.2`. |
 | `authors` | A list of a maximum of 8 names. |
 | `summary` | One or two sentences about the mod, with a maximum of 400 characters. |
 
-Only `format` is necessary. If two mods in `Mods` have the same `id`, the game uses the one with the higher version.
+Only `format` is necessary. If two mods that are on have the same `id`, the game uses the one with the higher version. A mod
+has only one `mod.json`.
 
 ### How Mods Join
 
@@ -168,13 +178,14 @@ MCRedux.exe --mod <what> <mod> [options] [--data <game folder>] [--json]
 
 A Command Prompt does not wait for the game. With `| more`, the text comes before the next prompt.
 
-On a Mac, type the command in a Terminal:
+On a Mac, type the command in a Terminal. The folder of the game is `MechCommander Gold`, adjacent to the app:
 
 ```
-"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MechCommander Redux" --mod check "Fast Carrier" --data "/Applications/MechCommander Redux HD"
+"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MechCommander Redux" --mod check "Fast Carrier" --data "/Applications/MechCommander Redux HD/MechCommander Gold"
 ```
 
-If you are in the folder of the game, `--data` is not necessary. If a name has a space, put it in quotation marks.
+If you are in the folder of the game, `--data` is not necessary. If a name has a space, put it in quotation marks. Close
+the game before you use `add` or `remove`.
 
 | Command | Function |
 |---|---|
@@ -182,8 +193,8 @@ If you are in the folder of the game, `--data` is not necessary. If a name has a
 | `check MOD MOD` | Does this for two or more mods, and shows their clashes. The first mod is the higher one. |
 | `pack FOLDER` | Makes one zip of the mod in the current folder. If the mod does not have a `mod.json`, the command writes one. |
 | `pack FOLDER FILE.zip` | Does this with a different name for the zip. |
-| `add MOD` | Puts a copy of the mod in `Mods`. The mod is off. If `Mods` has an earlier version of the mod, the command puts the earlier one in the Recycle Bin or the Trash. |
-| `list` | Shows the mods in `Mods`, and which are on. If the game cannot use one, it shows the cause. |
+| `add MOD` | Puts a copy of the mod in `Mods`. The mod is off. If `Mods` has the same version or an earlier version of the mod, the command puts that one in the Recycle Bin or the Trash. |
+| `list` | Shows the mods in `Mods`, and which are on. If the game cannot read one, it shows the cause. To see what the game leaves out of a mod, use `check`. |
 | `remove MOD` | Puts the mod in the Recycle Bin or the Trash. `MOD` is the name of the mod, of its folder or of its zip. |
 
 | Option | Commands | Function |
@@ -219,7 +230,8 @@ FITend
 
 3. Save it as `pv20400.fit` in the folder. This is the name of the file of the Elemental Carrier in the game. If the
    text editor adds `.txt` to the name, remove it.
-4. Examine the mod:
+4. Examine the mod. This example shows only the end of each command. Type the full command, as in
+   [The Mod Command](#the-mod-command):
 
 ```
 > --mod check "Fast Carrier"
@@ -227,23 +239,23 @@ Fast Carrier
 It changes:
   Elem. Carrier (pv20400)
     Engine MaxMoveSpeed: 24, was 15
-The game leaves out:
-  data/missions/profiles/pv20400.fit: It hasn't 42 of the game's values, [Header] FileType first. The game's own are used.
+The game's own values are used where a file hasn't them:
+  data/missions/profiles/pv20400.fit: 42 values, [Header] FileType first.
 ```
 
-The speed is now 24, and it was 15. The file does not have the other 42 values of the game, and the game uses its own
-for them. This is correct for this mod.
+The speed is now 24, and it was 15. The file does not have the other 42 values, and the game uses its own for them. This
+is correct for this mod.
 
 5. Pack the mod:
 
 ```
 > --mod pack "Fast Carrier" --author "Your name"
-C:\My Mods\Fast Carrier.zip
+C:/My Mods/Fast Carrier.zip
   Fast Carrier 1, by Your name, 2 files, 1 KB
-  C:\My Mods\Fast Carrier\mod.json
+  C:/My Mods/Fast Carrier/mod.json
   It's new: it says the mod's name, version and authors. Change it as you like, but not its id.
-  The game leaves out:
-    data/missions/profiles/pv20400.fit: It hasn't 42 of the game's values, [Header] FileType first. The game's own are used.
+  The game's own values are used where a file hasn't them:
+    data/missions/profiles/pv20400.fit: 42 values, [Header] FileType first.
   Whoever gets it puts it in the Mods folder of the game's folder.
 ```
 
@@ -252,7 +264,7 @@ C:\My Mods\Fast Carrier.zip
 ```
 > --mod add "Fast Carrier.zip"
 Added Fast Carrier 1, by Your name
-  C:\Games\MechCommander Redux HD\Mods\Fast Carrier.zip
+  C:/Games/MechCommander Redux HD/Mods/Fast Carrier.zip
   It's off. Turn it on in MODS, in the game's main menu.
 ```
 
@@ -274,15 +286,15 @@ Fast Carrier 1, by Your name
 It changes:
   Elem. Carrier (pv20400)
     Engine MaxMoveSpeed: 24, was 15
-The game leaves out:
-  data/missions/profiles/pv20400.fit: It hasn't 42 of the game's values, [Header] FileType first. The game's own are used.
+The game's own values are used where a file hasn't them:
+  data/missions/profiles/pv20400.fit: 42 values, [Header] FileType first.
 
 Slow Carrier
 It changes:
   Elem. Carrier (pv20400)
     Engine MaxMoveSpeed: 10, was 15
-The game leaves out:
-  data/missions/profiles/pv20400.fit: It hasn't 42 of the game's values, [Header] FileType first. The game's own are used.
+The game's own values are used where a file hasn't them:
+  data/missions/profiles/pv20400.fit: 42 values, [Header] FileType first.
 
 Two mods change the same thing here. The first one in the list is used:
   Elem. Carrier (pv20400) [Engine]: MaxMoveSpeed. Fast Carrier is used, not Slow Carrier.

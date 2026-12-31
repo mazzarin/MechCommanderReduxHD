@@ -1677,6 +1677,15 @@ TEST_CASE("reports: the mods on are counted and told by their fingerprints alone
     MCTelemetry::ModsPlayed({});
     CHECK(!Holds(mission(), R"("mods")"));
 
+    // A save loaded over a mission: its data, without mods, come before the mission's end.
+    MCTelemetry::ModsPlayed(two);
+    MCTelemetry::PlayLoading("mis0101", false);
+    MCTelemetry::PlayStarted(1, false);
+    Play(longEnough);
+    MCTelemetry::ModsPlayed({});
+    MCTelemetry::PlayEnded();
+    CHECK(Holds(reports.Log->Requests.back().second, sent));
+
     // A crash's, in the very load that lays them, with no frame after it: the run after says them, once.
     reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
     const auto crash = [&reports]
