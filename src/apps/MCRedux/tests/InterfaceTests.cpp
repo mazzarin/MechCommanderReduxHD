@@ -4,7 +4,9 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "abl/MCAblEffects.h"
+#include "ai/MCMoveGeometry.h"
 #include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
@@ -33,6 +35,7 @@
 #include "terrain/MCTerrain.h"
 
 #include <numbers>
+#include <set>
 
 // The tactical interface (iface/): the command parser's subject limits, the mover ranking, and, on a booted mission,
 // the key bindings, the click orders, the selection and the cursor the mouse state picks.
@@ -1696,6 +1699,28 @@ namespace
             ClickInView(spot, queued);
         }
 
+        /// <summary>
+        /// The orders a jump queued to <paramref name="spot"/> gives with <paramref name="under"/> under the mouse, given to
+        /// nobody.
+        /// </summary>
+        std::vector<MCRecordedOrder> QueuedOver(const MCVector3D& spot,
+                                                const std::shared_ptr<MCGameObject>& under) const
+        {
+            const auto sink = std::make_shared<MCRecordingOrderSink>();
+            LookAt(spot);
+            const auto [x, y] = OnScreen(spot);
+            SendKey(ForceJumpKey);
+            MCScreenInput::SendMouse(7, x, y, false);
+            REQUIRE(Iface->ForcedOrder == MCForcedOrder::Jump);
+            Iface->MouseObject = under;
+            Iface->SetOrderSink(sink);
+            MCScreenInput::SendMouse(1, x, y, true);
+            Iface->SetOrderSink(nullptr);
+            MCScreenInput::SendMouse(4, x, y, false);
+            SendKey(ForceJumpKey, 0, false);
+            return sink->Orders;
+        }
+
         /// <summary><see cref="Click"/>, the view on <paramref name="spot"/> already.</summary>
         static void ClickInView(const MCVector3D& spot, bool queued)
         {
@@ -2062,4 +2087,174 @@ TEST_CASE_ISOLATED(
     {
         CHECK_EQ(mech->GetPilot()->GetTacOrderQueueSize(), 0);
     }
+}
+
+namespace
+{
+    /// <summary>The map cell <paramref name="at"/> is in.</summary>
+    std::pair<int32_t, int32_t> CellOf(const MCVector3D& at)
+    {
+        int32_t tileR = 0;
+        int32_t tileC = 0;
+        int32_t cellR = 0;
+        int32_t cellC = 0;
+        MCScenarioMap::WorldToMapPos(at, tileR, tileC, cellR, cellC);
+        return {tileR * MapCellDim + cellR, tileC * MapCellDim + cellC};
+    }
+
+    /// <summary>The armor and structure <paramref name="unit"/> has left.</summary>
+    int32_t LeftOf(const MCMover& unit)
+    {
+        int32_t left = 0;
+
+        for (const auto& armor : unit.Armor)
+        {
+            left += armor.CurArmor;
+        }
+
+        for (const auto& part : unit.Body)
+        {
+            left += static_cast<int32_t>(part.CurInternalStructure);
+        }
+
+        return left;
+    }
+}
+
+/// <summary>
+/// OB-329 (fixed): 'Mechs given a jump way point together each land on a spot of their own around it, unhurt, as they do
+/// for a jump now. Red before: every one was sent to the point clicked, and each hurt those it came down on.
+/// </summary>
+TEST_CASE_ISOLATED("game: 'Mechs given a jump way point together land on spots of their own, unhurt (OB-329)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t MostTurns = 900;
+    const JumpingLances battle;
+    const std::vector<std::shared_ptr<MCMover>> lance(battle.Mechs.begin(), battle.Mechs.begin() + 3);
+    MCVector3D second = OpenPointAway(lance[0]->GetPosition(), SideBySide * battle.Reach);
+    MCVector3D third = OpenPointAway(lance[0]->GetPosition(), SideBySide * battle.Reach,
+                                     [&](const MCVector3D& at) { return CellOf(at) != CellOf(second); });
+    lance[1]->SetPosition(second);
+    lance[2]->SetPosition(third);
+    battle.Make(0, lance);
+    const MCVector3D spot = battle.Spot(lance[0]->GetPosition());
+    REQUIRE(battle.Takes(spot, true));
+
+    // The orders: a cell each, the first's the one clicked, the same in the packed order a match's players are sent.
+    const std::vector<MCRecordedOrder> orders = battle.Orders(spot, true);
+    REQUIRE_EQ(orders.size(), lance.size());
+    std::set<std::pair<int32_t, int32_t>> cells;
+
+    for (const MCRecordedOrder& given : orders)
+    {
+        CHECK(given.Queued);
+        const std::pair<int32_t, int32_t> cell = CellOf(given.Order.GetWayPoint(0));
+        cells.insert(cell);
+        MCTacticalOrder sent;
+        sent.Reset();
+        sent.Data[0] = given.Order.Data[0];
+        sent.Data[1] = given.Order.Data[1];
+        sent.Unpack();
+        CHECK((CellOf(sent.GetWayPoint(0)) == cell));
+    }
+
+    CHECK_EQ(cells.size(), lance.size());
+    const std::pair<int32_t, int32_t> first = CellOf(orders[0].Order.GetWayPoint(0));
+    CHECK((first == CellOf(spot)));
+
+    // Played: they jump, land apart, and none is hurt.
+    std::vector<int32_t> before;
+
+    for (const std::shared_ptr<MCMover>& mech : lance)
+    {
+        before.push_back(LeftOf(*mech));
+    }
+
+    battle.Click(spot, true);
+    std::set<const MCMover*> jumped;
+    const auto landed = [&]
+    {
+        return jumped.size() == lance.size() &&
+               std::ranges::all_of(lance, [](const std::shared_ptr<MCMover>& mech)
+                                   { return mech->IsJumping() == 0 && mech->GetPilot()->GetTacOrderQueueSize() == 0; });
+    };
+
+    for (int32_t turn = 0; turn < MostTurns && !landed(); turn++)
+    {
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+
+        for (const std::shared_ptr<MCMover>& mech : lance)
+        {
+            if (mech->IsJumping() != 0)
+            {
+                jumped.insert(mech.get());
+            }
+        }
+    }
+
+    REQUIRE(landed());
+    std::set<std::pair<int32_t, int32_t>> stood;
+
+    for (size_t i = 0; i < lance.size(); i++)
+    {
+        stood.insert(CellOf(lance[i]->GetPosition()));
+        CHECK_EQ(LeftOf(*lance[i]), before[i]);
+    }
+
+    CHECK_EQ(stood.size(), lance.size());
+}
+
+/// <summary>
+/// OB-329's fix keeps a jump onto an enemy: with one under the mouse, the first unit's way point is the enemy's own spot
+/// and the others' are around it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a jump way point on an enemy still lands the first 'Mech on it (OB-329)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const JumpingLances battle;
+    const std::vector<std::shared_ptr<MCMover>> pair(battle.Mechs.begin(), battle.Mechs.begin() + 2);
+    MCVector3D second = OpenPointAway(pair[0]->GetPosition(), SideBySide * battle.Reach);
+    pair[1]->SetPosition(second);
+    battle.Make(0, pair);
+    const MCVector3D spot = battle.Spot(pair[0]->GetPosition());
+    std::shared_ptr<MCGameObject> enemy;
+
+    for (const std::shared_ptr<MCBaseObject>& object : *ClanMechList())
+    {
+        if (auto mech = std::static_pointer_cast<MCGameObject>(object); mech->IsDisabled() == 0)
+        {
+            enemy = std::move(mech);
+            break;
+        }
+    }
+
+    REQUIRE(enemy != nullptr);
+    MCVector3D at = spot;
+    enemy->SetPosition(at);
+    const auto cellsWith = [&](const std::shared_ptr<MCGameObject>& under)
+    {
+        std::vector<std::pair<int32_t, int32_t>> cells;
+
+        for (const MCRecordedOrder& given : battle.QueuedOver(spot, under))
+        {
+            cells.push_back(CellOf(given.Order.GetWayPoint(0)));
+        }
+
+        REQUIRE_EQ(cells.size(), pair.size());
+        CHECK((cells[0] != cells[1]));
+        return cells;
+    };
+
+    CHECK((cellsWith(enemy)[0] == CellOf(spot)));
+
+    // Not under the mouse: a spot beside it, as a jump now to the ground there.
+    CHECK((cellsWith(nullptr)[0] != CellOf(spot)));
 }

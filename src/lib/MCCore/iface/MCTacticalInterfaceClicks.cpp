@@ -142,8 +142,40 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
         sink.SendToServer(order, false, moverParts, {}, true);
     }
 
-    for (const std::shared_ptr<MCMover>& member : movers)
+    // OB-329 (fixed): a queued jump lands each unit on a spot of its own around the point, as a jump now does
+    // (MCCommandParser::SendTacOrder), and as the host gives a guest's (HandlePlayerOrder). The original sent them all to
+    // the one point in single player and for the host's own, where each hurt those it landed on. An enemy under the mouse
+    // is still landed on, by the first of them.
+    const bool landsApart =
+        order.Code == MCTacticalOrderCode::JumpToPoint && (MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0);
+    const MCVector3D point = order.GetWayPoint(0);
+    std::vector<MCVector3D> landings(landsApart ? movers.size() : 0);
+    size_t placed = 0;
+
+    if (landsApart)
     {
+        auto under = std::dynamic_pointer_cast<MCGameObject>(LockObject(MouseObject));
+
+        if (under != nullptr && under->GetAlignment() == HomeTeam()->Alignment)
+        {
+            under = nullptr;
+        }
+
+        placed = static_cast<size_t>(
+            CalcJumpGoals(point, static_cast<int32_t>(landings.size()), landings, std::move(under)));
+    }
+
+    for (size_t i = 0; i < movers.size(); i++)
+    {
+        const std::shared_ptr<MCMover>& member = movers[i];
+
+        if (landsApart)
+        {
+            // (Those past the last open cell, CalcJumpGoals' last, keep the point.)
+            order.SetWayPoint(0, i < placed ? landings[i] : point);
+            order.Pack();
+        }
+
         if (MultiPlayer() != nullptr)
         {
             order.Id = 0;
