@@ -26,4 +26,7 @@ namespace MCTrash
     /// </summary>
     std::expected<void, std::string> PutInto(const std::filesystem::path& path, const std::filesystem::path& home,
                                              const std::filesystem::path& onItsDisk);
+
+    /// <summary>Has <see cref="Put"/> use such a Trash in <paramref name="home"/>, a test's own; the system's again with none.</summary>
+    void SetForTests(const std::filesystem::path& home);
 }

@@ -10,12 +10,6 @@
 #include "network/MCMatchFeatures.h"
 #include "platform/MCSafePath.h"
 
-// miniz is built without stdio or time (MCCore.vcxproj, MCEditor.vcxproj, src/cmake/libraries.cmake); its header is
-// read the same.
-#define MINIZ_NO_STDIO
-#define MINIZ_NO_TIME
-#include "miniz.h"
-
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -24,7 +18,6 @@
 #include <fstream>
 #include <iterator>
 #include <map>
-#include <memory>
 #include <random>
 #include <ranges>
 #include <set>
@@ -880,38 +873,21 @@ MCResult<std::vector<uint8_t>> MCMapPackage::Zip(const MCFacts& facts, std::vect
 {
     std::ranges::sort(files, {}, &MCMapFile::Path);
     const std::string text = TextOf(ListFor(facts, files, false));
-    mz_zip_archive zip{};
-    void* data = nullptr;
-    size_t size = 0;
-    bool made = mz_zip_writer_init_heap(&zip, 0, 0) != MZ_FALSE &&
-                mz_zip_writer_add_mem(&zip, std::string(ListName).c_str(), text.data(), text.size(),
-                                      MZ_DEFAULT_LEVEL) != MZ_FALSE;
+    // Its list first.
+    files.insert(files.begin(), {.Path = std::string(ListName), .Bytes = {text.begin(), text.end()}});
+    std::optional<std::vector<uint8_t>> bytes = MCPackedFiles::ZipOf(files);
 
-    for (const MCMapFile& file : files)
+    if (!bytes.has_value())
     {
-        made = made && mz_zip_writer_add_mem(&zip, file.Path.c_str(), file.Bytes.data(), file.Bytes.size(),
-                                             MZ_DEFAULT_LEVEL) != MZ_FALSE;
+        return std::unexpected(std::string(MCPackedFiles::NoMemory));
     }
 
-    made = made && mz_zip_writer_finalize_heap_archive(&zip, &data, &size) != MZ_FALSE;
-    // Finalized, the archive's memory is the caller's, freed once copied.
-    const std::unique_ptr<void, decltype(&mz_free)> owned(data, &mz_free);
-    mz_zip_writer_end(&zip);
-
-    if (!made)
-    {
-        return std::unexpected("There isn't enough memory to pack it.");
-    }
-
-    const auto* const first = static_cast<const uint8_t*>(owned.get());
-    std::vector<uint8_t> bytes(first, first + size);
-
-    if (const MCResult<MCPackage> back = FromZip(bytes); !back.has_value())
+    if (const MCResult<MCPackage> back = FromZip(*bytes); !back.has_value())
     {
         return std::unexpected(back.error());
     }
 
-    return bytes;
+    return std::move(*bytes);
 }
 
 std::string MCMapPackage::TextOf(const MCList& list)
@@ -1118,4 +1094,24 @@ bool MCMapPackage::WriteBytes(const std::filesystem::path& path, std::span<const
     file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     file.close();
     return !file.fail();
+}
+
+bool MCMapPackage::ReplaceBytes(const std::filesystem::path& path, std::span<const uint8_t> bytes)
+{
+    std::filesystem::path unfinished = path;
+    unfinished += std::format(".{:08x}.new", std::random_device{}());
+    std::error_code error;
+
+    if (WriteBytes(unfinished, bytes))
+    {
+        std::filesystem::rename(unfinished, path, error);
+
+        if (!error)
+        {
+            return true;
+        }
+    }
+
+    std::filesystem::remove(unfinished, error);
+    return false;
 }

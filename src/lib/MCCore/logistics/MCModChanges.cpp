@@ -1839,6 +1839,30 @@ namespace
         {{"strength", false, 0, INT16_MAX}, {"range", false, 0, LongestRange}}};
 }
 
+std::string MCModChanges::Fingerprint(const MCModRead& mod)
+{
+    std::string all;
+
+    // Each text after its length: no two lists of changes read as one.
+    for (const MCModChange& change : mod.Changes)
+    {
+        all += std::format("{}\n", static_cast<uint32_t>(change.Kind));
+
+        for (const std::string* const text : {&change.Path, &change.Item, &change.Name, &change.Type})
+        {
+            all += std::format("{}:{}", text->size(), *text);
+        }
+
+        for (const std::optional<std::string>& value : {change.Was, change.Now})
+        {
+            all += value.has_value() ? std::format("{}:{}", value->size(), *value) : "-";
+        }
+    }
+
+    return MCSha256::Hex(MCSha256::Of(std::span(reinterpret_cast<const uint8_t*>(all.data()), all.size())))
+        .substr(0, FingerprintDigits);
+}
+
 bool MCModChanges::SaysSame(std::string_view a, std::string_view b)
 {
     const std::vector<std::string_view> one = WordsOf(a);

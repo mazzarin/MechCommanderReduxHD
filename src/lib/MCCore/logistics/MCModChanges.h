@@ -120,6 +120,15 @@ namespace MCModChanges
     /// </summary>
     bool IsWhole(const MCModChange& change);
 
+    /// <summary>The hex digits of a <see cref="Fingerprint"/>.</summary>
+    inline constexpr size_t FingerprintDigits = 16;
+
+    /// <summary>
+    /// What tells one mod from another by what it changes alone, never its name, its authors or its folder: a report says it
+    /// (MCTelemetry). A folder, its zip and a save's record of it have one.
+    /// </summary>
+    std::string Fingerprint(const MCModRead& mod);
+
     /// <summary>
     /// Whether two values say the same: "15" and "15.0", "T" and "true", whatever blanks they're written with.
     /// </summary>

@@ -27,6 +27,12 @@
 
 namespace
 {
+    std::filesystem::path& TestsHome()
+    {
+        static std::filesystem::path home;
+        return home;
+    }
+
     /// <summary>A path as a .trashinfo has it: the bytes a URL can't hold as their numbers.</summary>
     std::string Escaped(std::string_view path)
     {
@@ -116,7 +122,7 @@ std::expected<void, std::string> MCTrash::PutInto(const std::filesystem::path& p
 
 #if defined(_WIN32)
 
-std::expected<void, std::string> MCTrash::Put(const std::filesystem::path& path)
+static std::expected<void, std::string> PutInSystems(const std::filesystem::path& path)
 {
     std::error_code error;
     // The list of what goes ends in a second null.
@@ -139,7 +145,7 @@ std::expected<void, std::string> MCTrash::Put(const std::filesystem::path& path)
 
 #elif defined(__APPLE__)
 
-std::expected<void, std::string> MCTrash::Put(const std::filesystem::path& path)
+static std::expected<void, std::string> PutInSystems(const std::filesystem::path& path)
 {
     // Foundation's NSFileManager trashItemAtURL, asked through the Objective-C runtime so this file is every system's.
     const std::string text = path.string();
@@ -164,7 +170,7 @@ std::expected<void, std::string> MCTrash::Put(const std::filesystem::path& path)
 
 #else
 
-std::expected<void, std::string> MCTrash::Put(const std::filesystem::path& path)
+static std::expected<void, std::string> PutInSystems(const std::filesystem::path& path)
 {
     const char* const data = std::getenv("XDG_DATA_HOME");
     const char* const user = std::getenv("HOME");
@@ -193,7 +199,17 @@ std::expected<void, std::string> MCTrash::Put(const std::filesystem::path& path)
         top = top.parent_path();
     }
 
-    return PutInto(path, home, top / std::format(".Trash-{}", getuid()));
+    return MCTrash::PutInto(path, home, top / std::format(".Trash-{}", getuid()));
 }
 
 #endif
+
+std::expected<void, std::string> MCTrash::Put(const std::filesystem::path& path)
+{
+    return TestsHome().empty() ? PutInSystems(path) : PutInto(path, TestsHome(), TestsHome());
+}
+
+void MCTrash::SetForTests(const std::filesystem::path& home)
+{
+    TestsHome() = home;
+}

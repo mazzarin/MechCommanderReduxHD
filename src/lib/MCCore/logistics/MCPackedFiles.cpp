@@ -207,6 +207,33 @@ std::optional<std::vector<uint8_t>> MCZipIn::Unpack(std::string_view name, uint6
                : std::nullopt;
 }
 
+std::optional<std::vector<uint8_t>> MCPackedFiles::ZipOf(std::span<const MCPackedFile> files)
+{
+    mz_zip_archive zip{};
+    void* data = nullptr;
+    size_t size = 0;
+    bool made = mz_zip_writer_init_heap(&zip, 0, 0) != MZ_FALSE;
+
+    for (const MCPackedFile& file : files)
+    {
+        made = made && mz_zip_writer_add_mem(&zip, file.Path.c_str(), file.Bytes.data(), file.Bytes.size(),
+                                             MZ_DEFAULT_LEVEL) != MZ_FALSE;
+    }
+
+    made = made && mz_zip_writer_finalize_heap_archive(&zip, &data, &size) != MZ_FALSE;
+    // Finalized, the archive's memory is the caller's, freed once copied.
+    const std::unique_ptr<void, decltype(&mz_free)> owned(data, &mz_free);
+    mz_zip_writer_end(&zip);
+
+    if (!made)
+    {
+        return std::nullopt;
+    }
+
+    const auto* const first = static_cast<const uint8_t*>(owned.get());
+    return std::vector<uint8_t>(first, first + size);
+}
+
 std::optional<std::vector<MCEntry>> MCPackedFiles::DirectoryIn(std::span<const uint8_t> start, uint64_t whole)
 {
     int32_t count = 0;

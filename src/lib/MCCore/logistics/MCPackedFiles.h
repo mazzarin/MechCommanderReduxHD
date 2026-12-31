@@ -36,6 +36,8 @@ namespace MCPackedFiles
     };
 
     inline constexpr std::string_view Damaged = "It's damaged.";
+    /// <summary>Why <see cref="ZipOf"/> made none.</summary>
+    inline constexpr std::string_view NoMemory = "There isn't enough memory to pack it.";
 
     /// <summary>What a package may still hold, unpacked.</summary>
     struct MCRoom
@@ -86,6 +88,9 @@ namespace MCPackedFiles
         MCWords _Words;
         std::map<std::string, MCPlace, std::less<>> _Files;
     };
+
+    /// <summary>A zip of <paramref name="files"/>, in their order; none when there isn't the memory for it.</summary>
+    std::optional<std::vector<uint8_t>> ZipOf(std::span<const MCPackedFile> files);
 
 #pragma pack(push, 1)
     /// <summary>An entry of the directory an archive starts with, after the number of them.</summary>

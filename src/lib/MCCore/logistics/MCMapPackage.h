@@ -190,4 +190,6 @@ namespace MCMapPackage
     /// <summary>Writes <paramref name="bytes"/> to <paramref name="path"/>, over what's there.</summary>
     /// <returns>Whether they were all written.</returns>
     bool WriteBytes(const std::filesystem::path& path, std::span<const uint8_t> bytes);
+    /// <summary>The same, written beside it first: what was there stays until it's whole.</summary>
+    bool ReplaceBytes(const std::filesystem::path& path, std::span<const uint8_t> bytes);
 }

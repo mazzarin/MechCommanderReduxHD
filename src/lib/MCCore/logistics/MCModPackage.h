@@ -57,6 +57,7 @@ namespace MCModPackage
     /// <summary>The most files a mod has, those in its archives with them, and bytes unpacked.</summary>
     inline constexpr size_t MostFiles = 5000;
     inline constexpr uint64_t MostBytes = 512ull << 20;
+    inline constexpr size_t MostAuthors = 8;
 
     struct MCFacts
     {
@@ -89,6 +90,28 @@ namespace MCModPackage
         size_t Same = 0;
         std::vector<MCLeftOut> LeftOut;
     };
+
+    /// <summary>A mod's folder as the one file its author sends.</summary>
+    struct MCPacked
+    {
+        std::vector<uint8_t> Zip;
+        size_t Files = 0;
+        /// <summary>The mod as the game reads it back from the zip.</summary>
+        MCMod Mod;
+        /// <summary>The text of the <see cref="FactsName"/> it was given; empty for one that had its own.</summary>
+        std::string Facts;
+    };
+
+    /// <summary>What a mod's <see cref="FactsName"/> says, as its text.</summary>
+    std::string FactsText(const MCFacts& facts);
+
+    /// <summary>
+    /// The mod's folder <paramref name="folder"/> as a zip of its files, read back to check it: all but programs and what a
+    /// computer leaves in folders by itself. One without a <see cref="FactsName"/> gets one, which says its folder's name,
+    /// <paramref name="version"/> and <paramref name="authors"/>, and an id of its own.
+    /// </summary>
+    std::expected<MCPacked, std::string> Pack(const std::filesystem::path& folder, const std::string& version,
+                                              const std::vector<std::string>& authors, const MCModBase& base);
 
     /// <summary>The mod at <paramref name="path"/>, a folder or a zip; or why it can't be read, in sentences.</summary>
     std::expected<MCMod, std::string> Read(const std::filesystem::path& path, const MCModBase& base);

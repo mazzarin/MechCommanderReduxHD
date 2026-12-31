@@ -6,10 +6,14 @@
 #include "lib/MCFitText.h"
 #include "logistics/MCMapPackage.h"
 #include "logistics/MCModChanges.h"
+#include "logistics/MCModsFolder.h"
+#include "logistics/MCModsSave.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCTrash.h"
 
 // Port-only (Redux HD; the workspace's SPEC-mods.md): a mod read against the game and mods joined
-// (logistics/MCModPackage.h, logistics/MCModChanges.h), on a game of a few made-up files. No player's mod is among them:
+// (logistics/MCModPackage.h, logistics/MCModChanges.h), one packed, put in the Mods folder and taken out
+// (logistics/MCModsFolder.h), on a game of a few made-up files. No player's mod is among them:
 // the last test takes a folder of real ones.
 
 namespace
@@ -164,6 +168,66 @@ namespace
         const std::array mods = {MCModChanges::Read(mod, base)};
         return MCModChanges::Read(mod, base.With(MCModChanges::Join(mods, base).Files)).Changes;
     }
+
+    void WriteFile(const std::filesystem::path& path, const std::vector<uint8_t>& bytes)
+    {
+        std::filesystem::create_directories(path.parent_path());
+        CHECK(MCMapPackage::WriteBytes(path, bytes));
+    }
+
+    /// <summary>A mod's folder, <paramref name="folder"/>: a unit made faster, and the mod.json its author wrote, if any.</summary>
+    void WriteFaster(const std::filesystem::path& folder, std::string_view speed, std::string_view facts = {})
+    {
+        WriteFile(folder / std::filesystem::path(Unit), BytesOf(UnitText(speed)));
+
+        if (!facts.empty())
+        {
+            WriteFile(folder / "mod.json", BytesOf(facts));
+        }
+    }
+
+    /// <summary>For its length, a game's folder and a player's of the test's own, and a Trash.</summary>
+    struct MCModFolders
+    {
+        explicit MCModFolders(std::string_view name) : Scratch(Group, name) { MCTrash::SetForTests(Trash); }
+        ~MCModFolders() { MCTrash::SetForTests({}); }
+        MCModFolders(const MCModFolders&) = delete;
+        MCModFolders& operator=(const MCModFolders&) = delete;
+
+        std::expected<MCModsFolder::MCAdded, std::string> Add(const std::filesystem::path& from) const
+        {
+            return MCModsFolder::Add(Install, User, from, Game());
+        }
+
+        std::string Refusal(const std::filesystem::path& from) const
+        {
+            const std::expected<MCModsFolder::MCAdded, std::string> added = Add(from);
+            return added.has_value() ? std::string("it was added") : added.error();
+        }
+
+        /// <summary>Sets what's on, as MODS does.</summary>
+        void SetList(const std::vector<MCModsFolder::MCListed>& list) const { CHECK(MCModsFolder::Write(User, list)); }
+
+        std::vector<MCModsFolder::MCListed> List() const
+        {
+            return MCModsFolder::Ordered(MCModsFolder::Read(User), MCModsFolder::In(Install).Mods);
+        }
+
+        bool IsTrashed(std::string_view name) const { return std::filesystem::exists(Trash / "files" / name); }
+
+        MCScratchFolder Scratch;
+        std::filesystem::path Install = Scratch.Path() / "game";
+        std::filesystem::path User = Made(Scratch.Path() / "player");
+        std::filesystem::path Author = Scratch.Path() / "author";
+        std::filesystem::path Trash = Scratch.Path() / "trash";
+
+    private:
+        static std::filesystem::path Made(std::filesystem::path folder)
+        {
+            std::filesystem::create_directories(folder);
+            return folder;
+        }
+    };
 }
 
 TEST_CASE("mods: a mod's files are found wherever its author put them")
@@ -588,6 +652,205 @@ TEST_CASE("mods: a mod in a folder reads as its zip does, and a link in it isn't
     CHECK(!MCModPackage::Read(scratch.Path() / "none", Game()).has_value());
     // As a shell completes it.
     CHECK_EQ(MCModPackage::Read(folder / "", Game())->Facts.Name, "Big Guns"s);
+}
+
+TEST_CASE("mods: a mod is packed with its facts written, and its zip reads back as its folder does")
+{
+    const MCModFolders folders("packed");
+    const std::filesystem::path folder = folders.Author / "Faster & Maxim";
+    WriteFaster(folder, "24.0");
+    WriteFile(folder / "Read me.txt", BytesOf("How it was made"));
+    WriteFile(folder / "Setup.exe", BytesOf("MZ"));
+    WriteFile(folder / ".DS_Store", BytesOf("x"));
+    const auto packed = MCModPackage::Pack(folder, "1.2", {"Wren", "Alder"}, Game());
+    REQUIRE(packed.has_value());
+    CHECK_EQ(packed->Files, size_t{3});
+    const MCModPackage::MCFacts& facts = packed->Mod.Facts;
+    CHECK_EQ(facts.Name, "Faster & Maxim"s);
+    CHECK_EQ(facts.Version, "1.2"s);
+    CHECK_EQ(facts.Authors, (std::vector<std::string>{"Wren", "Alder"}));
+    // Its own for good: the name's letters and a number.
+    CHECK(facts.Id.starts_with("faster-maxim-"));
+    CHECK_EQ(facts.Id.size(), "faster-maxim-"s.size() + 8);
+    CHECK_EQ(packed->Mod.LeftOut,
+             (std::vector<MCModPackage::MCLeftOut>{{"Setup.exe", "A mod's programs are never used."}}));
+
+    // The zip has all but the program and the litter.
+    MCPackedFiles::MCZipIn zip(packed->Zip, 10, {.NotOne = "no", .TooLarge = "no"});
+    CHECK(!zip.Look().has_value());
+    CHECK_EQ(zip.Names(), (std::vector<std::string>{"Read me.txt", std::string(Unit), "mod.json"}));
+
+    // With those facts in its folder, as the command writes them, the next zip is the same mod's.
+    WriteFile(folder / "mod.json", BytesOf(packed->Facts));
+    const auto again = MCModPackage::Pack(folder, "9", {"Nobody"}, Game());
+    REQUIRE(again.has_value());
+    CHECK(again->Facts.empty());
+    CHECK(again->Mod.Facts == facts);
+    CHECK(again->Mod.Files == packed->Mod.Files);
+
+    // A mistake in them stops it; the mod itself would play.
+    WriteFile(folder / "mod.json", BytesOf("{\"format\": 1, \"version\": \"new\"}"));
+    CHECK_EQ(MCModPackage::Pack(folder, "1", {}, Game()).error(),
+             "Its mod.json can't be used. Its \"version\" is wrong."s);
+    WriteFile(folders.Author / "Empty" / "notes.txt", BytesOf("x"));
+    CHECK_EQ(MCModPackage::Pack(folders.Author / "Empty", "1", {}, Game()).error(),
+             "It has none of the game's files in it."s);
+}
+
+TEST_CASE("mods: a mod added is a copy, off, and takes the place of its earlier version alone")
+{
+    const MCModFolders folders("added");
+    const std::filesystem::path folder = folders.Author / "Faster";
+    constexpr std::string_view First = R"({"format": 1, "id": "faster", "version": "1"})";
+    constexpr std::string_view Second = R"({"format": 1, "id": "faster", "version": "1.1"})";
+    WriteFaster(folder, "20.0", First);
+    // One of its name was on, and is gone from the folder since.
+    folders.SetList({{"Faster", true}, {"Other", true}});
+    const auto added = folders.Add(folder / "");
+    REQUIRE(added.has_value());
+    CHECK(!added->WasThere);
+    CHECK(added->At == folders.Install / "Mods" / "Faster");
+    CHECK_EQ(folders.List(), (std::vector<MCModsFolder::MCListed>{{"Faster", false}}));
+    CHECK(std::filesystem::exists(added->At / std::filesystem::path(Unit)));
+    CHECK(std::filesystem::exists(folder / "mod.json"));
+
+    // The same again: nothing changes, on or off.
+    folders.SetList({{"Faster", true}});
+    const auto same = folders.Add(folder);
+    REQUIRE(same.has_value());
+    CHECK(same->WasThere);
+    CHECK_EQ(folders.List(), (std::vector<MCModsFolder::MCListed>{{"Faster", true}}));
+
+    // Its next version, in a zip of another name: the one before goes to the Trash, and this one is off.
+    const std::filesystem::path zip = folders.Author / "Faster 1.1.zip";
+    WriteFaster(folder, "24.0", Second);
+    WriteFile(zip, MCModPackage::Pack(folder, "1", {}, Game())->Zip);
+    const auto next = folders.Add(zip);
+    REQUIRE(next.has_value());
+    CHECK_EQ(next->Replaced, std::optional("1"s));
+    CHECK_EQ(folders.List(), (std::vector<MCModsFolder::MCListed>{{"Faster 1.1.zip", false}}));
+    CHECK(folders.IsTrashed("Faster"));
+
+    // Back to the first isn't an update.
+    WriteFaster(folder, "20.0", First);
+    CHECK_EQ(folders.Refusal(folder), "The game has version 1.1 of it already, a newer one: Faster 1.1.zip."s);
+
+    // Another mod of the same name stays, whatever its letters' case.
+    WriteFaster(folders.Author / "other" / "FASTER 1.1.zip", "30.0");
+    CHECK_EQ(folders.Refusal(folders.Author / "other" / "FASTER 1.1.zip"),
+             "Mods has another Faster 1.1.zip already. Give this one another name."s);
+    CHECK_EQ(folders.List().size(), size_t{1});
+
+    // Two copies of it there, and the later one added again: neither goes.
+    WriteFaster(folders.Install / "Mods" / "Faster", "20.0", First);
+    folders.SetList({{"Faster", false}, {"Faster 1.1.zip", true}});
+    const auto later = folders.Add(zip);
+    REQUIRE(later.has_value());
+    CHECK(later->WasThere);
+    CHECK(!later->Replaced.has_value());
+    CHECK_EQ(folders.List(), (std::vector<MCModsFolder::MCListed>{{"Faster", false}, {"Faster 1.1.zip", true}}));
+    std::filesystem::remove_all(folders.Install / "Mods" / "Faster");
+
+    // Nothing unfinished is left there.
+    CHECK_EQ(std::ranges::distance(std::filesystem::directory_iterator(folders.Install / "Mods")), 1);
+}
+
+TEST_CASE("mods: a link to a mod adds what it leads to, and a name the disk takes for another's replaces nothing")
+{
+    const MCModFolders folders("linked");
+    WriteFaster(folders.Install / "Mods" / "Faster", "20.0", R"({"format": 1, "id": "faster", "version": "1"})");
+    WriteFaster(folders.Author / "work", "24.0", R"({"format": 1, "id": "faster", "version": "2"})");
+    const std::filesystem::path link = folders.Author / "Faster";
+    std::error_code error;
+    std::filesystem::create_directory_symlink(folders.Author / "work", link, error);
+
+    // Windows makes links only for administrators or in developer mode.
+    if (!error)
+    {
+        const auto added = folders.Add(link);
+        REQUIRE(added.has_value());
+        CHECK_EQ(added->Replaced, std::optional("1"s));
+        CHECK(!std::filesystem::is_symlink(added->At));
+        CHECK(MCMapPackage::BytesOf(added->At / std::filesystem::path(Unit)) == BytesOf(UnitText("24.0")));
+        CHECK(folders.IsTrashed("Faster"));
+    }
+
+    const std::filesystem::path mods = folders.Install / "Mods";
+    WriteFaster(mods / u8"\u00dcber", "10.0");
+    WriteFaster(folders.Author / u8"\u00fcber", "12.0");
+
+    // Most disks of Windows and the Mac do.
+    if (std::filesystem::exists(mods / u8"\u00fcber"))
+    {
+        CHECK_EQ(folders.Refusal(folders.Author / u8"\u00fcber"),
+                 "Mods has another \u00fcber already. Give this one another name."s);
+        CHECK(MCMapPackage::BytesOf(mods / u8"\u00dcber" / std::filesystem::path(Unit)) == BytesOf(UnitText("10.0")));
+    }
+}
+
+TEST_CASE("mods: what isn't a mod isn't added, nor a folder that the game is in")
+{
+    const MCModFolders folders("not-added");
+    CHECK_EQ(folders.Refusal(folders.Author / "none"), "There's no such file."s);
+    WriteFile(folders.Author / "Notes" / "a.txt", BytesOf("x"));
+    CHECK_EQ(folders.Refusal(folders.Author / "Notes"), "It has none of the game's files in it."s);
+    WriteFaster(folders.Author / "Faster", "20.0");
+    WriteFile(folders.Author / "Faster.mod", MCModPackage::Pack(folders.Author / "Faster", "1", {}, Game())->Zip);
+    CHECK_EQ(folders.Refusal(folders.Author / "Faster.mod"), "A mod is a folder or a .zip file."s);
+    WriteFaster(folders.Install, "20.0");
+    const std::string inIt = "The game's Mods folder is in it. Name the mod's own folder.";
+    CHECK_EQ(folders.Refusal(folders.Install), inIt);
+    CHECK_EQ(folders.Refusal(folders.Scratch.Path()), inIt);
+    CHECK_EQ(folders.Refusal(folders.Install / "."), inIt);
+    CHECK(MCModsFolder::In(folders.Install).Mods.empty());
+}
+
+TEST_CASE("mods: a mod is taken out by its folder's or zip's name or its own, to the Trash, and nothing else is")
+{
+    const MCModFolders folders("removed");
+    const std::filesystem::path mods = folders.Install / "Mods";
+    WriteFaster(mods / "faster", "20.0", R"({"format": 1, "name": "Faster Maxim"})");
+    WriteFaster(mods / "slower", "10.0", R"({"format": 1, "name": "Two Alike"})");
+    WriteFaster(mods / "slowest", "5.0", R"({"format": 1, "name": "Two Alike"})");
+    WriteFile(mods / "broken.zip", BytesOf("x"));
+    folders.SetList({{"faster", true}, {"slower", true}});
+    const auto remove = [&folders](std::string_view name)
+    {
+        const auto removed = MCModsFolder::Remove(folders.Install, folders.User, name, Game());
+        return removed.has_value() ? removed->Listed.Name : removed.error();
+    };
+
+    CHECK_EQ(remove("Two Alike"), "Mods has more than one mod called Two Alike. Give the name of its folder or zip."s);
+    CHECK_EQ(remove("../player"), "No mod called ../player is added."s);
+    CHECK_EQ(remove(""), "No mod called  is added."s);
+    CHECK_EQ(remove("faster maxim"), "faster"s);
+    CHECK_EQ(MCModsFolder::Read(folders.User), (std::vector<MCModsFolder::MCListed>{{"slower", true}}));
+    // One that can't be read, without its .zip.
+    CHECK_EQ(remove("Broken"), "broken.zip"s);
+    CHECK_EQ(remove("SLOWEST"), "slowest"s);
+    CHECK(folders.IsTrashed("faster"));
+    CHECK(folders.IsTrashed("broken.zip"));
+    CHECK_EQ(folders.List(), (std::vector<MCModsFolder::MCListed>{{"slower", true}}));
+}
+
+TEST_CASE("mods: a mod's fingerprint is what it changes, whatever it's called, and a save's own mods have it too")
+{
+    const MCModRead mod = ReadOf(Unit, UnitText("24.0"), "Faster");
+    const std::string print = MCModChanges::Fingerprint(mod);
+    CHECK_EQ(print.size(), MCModChanges::FingerprintDigits);
+    CHECK(std::ranges::all_of(print, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }));
+    CHECK_EQ(MCModChanges::Fingerprint(ReadOf(Unit, UnitText("24.0"), "Another name")), print);
+    CHECK(MCModChanges::Fingerprint(ReadOf(Unit, UnitText("25.0"), "Faster")) != print);
+    // A value gone isn't one that's empty.
+    MCModRead changed = mod;
+    changed.Changes.front().Now.reset();
+    const std::string gone = MCModChanges::Fingerprint(changed);
+    changed.Changes.front().Now = "";
+    CHECK(MCModChanges::Fingerprint(changed) != gone);
+    const auto saved = MCModsSave::Unpacked(MCModsSave::Packed(std::span(&mod, 1)));
+    REQUIRE(saved.has_value());
+    REQUIRE_EQ(saved->size(), size_t{1});
+    CHECK_EQ(MCModChanges::Fingerprint(saved->front()), print);
 }
 
 TEST_CASE("tool: --mods reads each mod in the folder it names and makes it again as its author made it")

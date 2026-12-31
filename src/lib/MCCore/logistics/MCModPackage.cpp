@@ -37,7 +37,6 @@ namespace
     /// <summary>The format of <see cref="FactsName"/> there is so far.</summary>
     constexpr uint64_t Format = 1;
     constexpr uint64_t MostFactsBytes = 64 << 10;
-    constexpr size_t MostAuthors = 8;
     constexpr size_t LongestSummary = 400;
     constexpr size_t LongestId = 48;
 
@@ -97,6 +96,47 @@ namespace
         return !error;
     }
 
+    /// <summary>Whether the file at <paramref name="path"/> in a mod is its facts: at its top or in its one folder.</summary>
+    bool IsFacts(std::string_view path)
+    {
+        return Lowered(NameOf(path)) == FactsName && std::ranges::count(path, Separator) <= 1;
+    }
+
+    /// <summary>The paths of the files in a mod's folder, and of those whose names the game can't use.</summary>
+    struct MCPaths
+    {
+        std::vector<std::string> Used;
+        std::vector<std::string> Unnamed;
+    };
+
+    /// <summary>Those of <paramref name="folder"/>; none when it can't be looked through, or holds more than a mod can.</summary>
+    std::optional<MCPaths> PathsIn(const std::filesystem::path& folder)
+    {
+        MCPaths paths;
+        const bool isWhole = EachFileIn(folder,
+                                        [&paths](const std::filesystem::path&, const std::string& file)
+                                        {
+                                            const bool isSafe = MCSafePath::Problem(file).empty();
+                                            (isSafe ? paths.Used : paths.Unnamed).push_back(file);
+                                            return paths.Used.size() + paths.Unnamed.size() <= 2 * MostFiles;
+                                        });
+        return isWhole ? std::optional(std::move(paths)) : std::nullopt;
+    }
+
+    constexpr std::string_view NotLookedThrough =
+        "Its folder can't be looked through, or it holds more than a mod can.";
+
+    std::filesystem::path PlaceIn(const std::filesystem::path& folder, const std::string& file)
+    {
+        return folder / std::u8string(file.begin(), file.end());
+    }
+
+    /// <summary>The name of the folder at <paramref name="path"/>, whether or not it ends in a slash.</summary>
+    std::string FolderName(const std::filesystem::path& path)
+    {
+        return TextOf((path.has_filename() ? path : path.parent_path()).filename());
+    }
+
     /// <summary>A mod being gathered: its files as they come, each to its place in the game.</summary>
     class MCGathering
     {
@@ -114,7 +154,7 @@ namespace
                 return false;
             }
 
-            if (std::ranges::contains(Programs, type))
+            if (IsProgram(lowered))
             {
                 Leave(path, "A mod's programs are never used.");
                 return false;
@@ -192,6 +232,8 @@ namespace
                                                   std::ranges::contains(Litter, name);
                                        });
         }
+
+        static bool IsProgram(std::string_view path) { return std::ranges::contains(Programs, TypeOf(path)); }
 
         void Leave(std::string_view file, std::string_view why)
         {
@@ -379,6 +421,25 @@ namespace
         return facts;
     }
 
+    /// <summary>A new id for a mod called <paramref name="name"/>: its letters and digits, and a number no other has.</summary>
+    std::string NewId(std::string_view name)
+    {
+        std::string word;
+
+        for (const char letter : Lowered(name))
+        {
+            const bool isKept = (letter >= 'a' && letter <= 'z') || (letter >= '0' && letter <= '9');
+
+            if (isKept || (!word.empty() && !word.ends_with('-')))
+            {
+                word += isKept ? letter : '-';
+            }
+        }
+
+        word.resize(word.ends_with('-') ? word.size() - 1 : word.size());
+        return MCMapPackage::NewId(word.empty() ? "mod" : word);
+    }
+
     /// <summary>A mod's files wherever they are: by their paths in it, each read when it's asked for.</summary>
     struct MCSource
     {
@@ -406,8 +467,7 @@ namespace
 
         for (const std::string& path : source.Paths)
         {
-            // At its top or in its one folder.
-            const bool isFacts = Lowered(NameOf(path)) == FactsName && std::ranges::count(path, Separator) <= 1;
+            const bool isFacts = IsFacts(path);
 
             if (!isFacts && !mod.Wants(path))
             {
@@ -633,23 +693,15 @@ std::expected<MCMod, std::string> MCModPackage::Read(const std::filesystem::path
                                  : std::unexpected("It can't be read, or it's too large.");
     }
 
-    std::vector<std::string> paths;
-    std::vector<std::string> unnamed;
-    const bool isWhole = EachFileIn(path,
-                                    [&](const std::filesystem::path&, const std::string& file)
-                                    {
-                                        const bool isSafe = MCSafePath::Problem(file).empty();
-                                        (isSafe ? paths : unnamed).push_back(file);
-                                        return paths.size() + unnamed.size() <= 2 * MostFiles;
-                                    });
+    std::optional<MCPaths> paths = PathsIn(path);
 
-    if (!isWhole)
+    if (!paths.has_value())
     {
-        return std::unexpected("Its folder can't be looked through, or it holds more than a mod can.");
+        return std::unexpected(std::string(NotLookedThrough));
     }
 
-    const auto placeOf = [&path](const std::string& file) { return path / std::u8string(file.begin(), file.end()); };
-    return Gather({.Paths = std::move(paths),
+    const auto placeOf = [&path](const std::string& file) { return PlaceIn(path, file); };
+    return Gather({.Paths = std::move(paths->Used),
                    .SizeOf =
                        [placeOf](const std::string& file)
                    {
@@ -658,5 +710,95 @@ std::expected<MCMod, std::string> MCModPackage::Read(const std::filesystem::path
                        return failed ? 0 : static_cast<uint64_t>(size);
                    },
                    .Read = [placeOf](const std::string& file, uint64_t most) { return BytesOf(placeOf(file), most); }},
-                  TextOf((path.has_filename() ? path : path.parent_path()).filename()), base, std::move(unnamed));
+                  FolderName(path), base, std::move(paths->Unnamed));
+}
+
+std::string MCModPackage::FactsText(const MCFacts& facts)
+{
+    constexpr int32_t Indent = 2;
+    return MCOrderedJson({{"format", Format},
+                          {"id", facts.Id},
+                          {"name", facts.Name},
+                          {"version", facts.Version},
+                          {"authors", facts.Authors},
+                          {"summary", facts.Summary}})
+               .dump(Indent, ' ', false, MCOrderedJson::error_handler_t::replace) +
+           "\n";
+}
+
+std::expected<MCPacked, std::string> MCModPackage::Pack(const std::filesystem::path& folder, const std::string& version,
+                                                        const std::vector<std::string>& authors, const MCModBase& base)
+{
+    std::expected<MCMod, std::string> mod = Read(folder, base);
+    std::optional<MCPaths> paths = PathsIn(folder);
+
+    if (!mod.has_value() || !paths.has_value())
+    {
+        return std::unexpected(mod.has_value() ? std::string(NotLookedThrough) : mod.error());
+    }
+
+    MCPacked packed;
+    std::vector<MCPackedFile> files;
+    std::ranges::sort(paths->Used);
+
+    if (std::ranges::none_of(paths->Used, IsFacts))
+    {
+        packed.Facts = FactsText({.Id = NewId(mod->Facts.Name),
+                                  .Name = mod->Facts.Name,
+                                  .Version = version,
+                                  .Authors = authors,
+                                  .Summary = {}});
+        files.push_back({.Path = std::string(FactsName), .Bytes = {packed.Facts.begin(), packed.Facts.end()}});
+    }
+
+    for (const std::string& path : paths->Used)
+    {
+        if (MCGathering::IsLitter(Lowered(path)) || MCGathering::IsProgram(Lowered(path)))
+        {
+            continue;
+        }
+
+        std::optional<std::vector<uint8_t>> bytes = BytesOf(PlaceIn(folder, path), MostBytes);
+
+        if (!bytes.has_value())
+        {
+            return std::unexpected(std::format("Its {} can't be read.", Shown(path)));
+        }
+
+        files.push_back({.Path = path, .Bytes = std::move(*bytes)});
+    }
+
+    std::optional<std::vector<uint8_t>> zip = MCPackedFiles::ZipOf(files);
+
+    if (!zip.has_value())
+    {
+        return std::unexpected(std::string(MCPackedFiles::NoMemory));
+    }
+
+    std::expected<MCMod, std::string> back = FromZip(*zip, mod->Facts.Name, base);
+
+    if (!back.has_value())
+    {
+        return std::unexpected(back.error());
+    }
+
+    // A mod plays without its facts; its author wants them right before it's sent.
+    if (const auto wrong =
+            std::ranges::find_if(back->LeftOut, [](const MCLeftOut& left) { return IsFacts(left.File); });
+        wrong != back->LeftOut.end())
+    {
+        return std::unexpected(std::format("Its {} can't be used. {}", FactsName, wrong->Why));
+    }
+
+    if (back->Files != mod->Files)
+    {
+        return std::unexpected("Its folder changed while it was packed. Pack it again.");
+    }
+
+    packed.Zip = std::move(*zip);
+    packed.Files = files.size();
+    packed.Mod = std::move(*back);
+    // What only the folder has, its programs, is told too.
+    packed.Mod.LeftOut = std::move(mod->LeftOut);
+    return packed;
 }

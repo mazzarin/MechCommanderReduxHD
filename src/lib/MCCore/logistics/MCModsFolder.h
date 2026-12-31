@@ -2,15 +2,17 @@
 
 // Port-only (Redux HD; the workspace's SPEC-mods.md, "The folder"): the Mods folder in the game's folder, each mod in it a
 // folder or a zip, and what the player keeps of them: which are on, in what order, and the files the mods on make of the
-// game's, laid over them from the disk. Only the standard library and other files as plain: mc_tests tests it on every
-// platform.
+// game's, laid over them from the disk. Only the standard library and other files as plain: the map editor builds it
+// (MCEditor.vcxproj), and mc_tests tests it on every platform.
 
 #include "logistics/MCModChanges.h"
+#include "logistics/MCModPackage.h"
 
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -59,6 +61,48 @@ namespace MCModsFolder
     /// a mod just added overrides none.
     /// </summary>
     std::vector<MCListed> Ordered(std::span<const MCListed> list, std::span<const std::string> mods);
+
+    /// <summary>A mod of the Mods folder, read.</summary>
+    struct MCThere
+    {
+        MCListed Listed;
+        std::filesystem::path At;
+        MCModPackage::MCMod Mod;
+        /// <summary>Why it can't be read; empty for one that can.</summary>
+        std::string Why;
+    };
+
+    /// <summary>
+    /// The mods in <paramref name="game"/>'s Mods folder, in the order of the list in <paramref name="user"/>, the player's
+    /// folder; empty when it isn't known, and then none is on.
+    /// </summary>
+    std::vector<MCThere> Look(const std::filesystem::path& game, const std::filesystem::path& user,
+                              const MCModBase& base);
+
+    struct MCAdded
+    {
+        MCModPackage::MCMod Mod;
+        std::filesystem::path At;
+        /// <summary>Whether it was there already, the same: nothing is changed then.</summary>
+        bool WasThere = false;
+        /// <summary>The version it took the place of, which is in the Trash (platform/MCTrash.h).</summary>
+        std::optional<std::string> Replaced;
+    };
+
+    /// <summary>
+    /// Puts a copy of the mod at <paramref name="from"/>, a folder or a zip, in <paramref name="game"/>'s Mods folder, off
+    /// and at the foot of <paramref name="user"/>'s list. It takes the place of an earlier version of the same mod, by its
+    /// id, and of nothing else; or why it isn't added, in sentences.
+    /// </summary>
+    std::expected<MCAdded, std::string> Add(const std::filesystem::path& game, const std::filesystem::path& user,
+                                            const std::filesystem::path& from, const MCModBase& base);
+
+    /// <summary>
+    /// Puts the mod called <paramref name="named"/>, by its folder or zip or by what it calls itself, in the Trash and takes
+    /// it out of the list: the mod; or why it's still there, in sentences.
+    /// </summary>
+    std::expected<MCThere, std::string> Remove(const std::filesystem::path& game, const std::filesystem::path& user,
+                                               std::string_view named, const MCModBase& base);
 
     /// <summary>
     /// What tells a mod's folder or zip from what it was: its files' sizes and times. Empty when it can't be looked through.
