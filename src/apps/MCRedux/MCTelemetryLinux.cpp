@@ -460,8 +460,8 @@ namespace
             struct stat status{};
 
             // Port fix (Redux HD): another copy of the game running has the box: this one's lives in memory, as on Windows.
-            // The lock goes with the file, as it closes.
-            if (_File >= 0 && flock(_File, LOCK_EX | LOCK_NB) != 0)
+            // The lock goes with the file, as it closes. A file system that has no locks goes without.
+            if (_File >= 0 && flock(_File, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
             {
                 SDL_Log("Reports: another copy of the game has the black box: this one's lives in memory");
                 close(_File);

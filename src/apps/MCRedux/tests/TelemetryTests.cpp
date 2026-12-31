@@ -1813,6 +1813,31 @@ TEST_CASE(
     CHECK(Holds(sent(), R"("what":"No crash record: frozen")"));
     reports.Log->Ending = {};
 
+    // Waiting for the player, another window in front, is no freeze, however long.
+    MCTelemetry::Beat();
+    {
+        const MCTelemetry::MCRest rest;
+        reports.Log->Awake += std::chrono::hours(1);
+        MCTelemetry::Beat();
+    }
+
+    reports.Restart();
+    MCTelemetry::Start();
+    MCTelemetry::Frame(16.0);
+    CHECK(Holds(sent(), R"("what":"No crash record: ended at once")"));
+    CHECK(Holds(sent(), R"("still":0)"));
+
+    // Nor is a long load.
+    MCTelemetry::PlayLoading("mc2mp_03", true);
+    MCTelemetry::Beat();
+    reports.Log->Awake += frozenFor;
+    MCTelemetry::Beat();
+    reports.Restart();
+    MCTelemetry::Start();
+    MCTelemetry::Frame(16.0);
+    CHECK(Holds(sent(), R"("what":"No crash record: ended at once")"));
+    CHECK(Holds(sent(), R"("still":42)"));
+
     // A crash with its record is that crash alone, and the system isn't asked.
     reports.Log->EndingsAsked.clear();
     reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};

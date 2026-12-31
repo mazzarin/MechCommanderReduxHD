@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCInput.h"
+#include "main/MCTelemetry.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCWindows1252.h"
@@ -1058,8 +1059,14 @@ namespace MCInput
     {
         applyTextInput();
         SDL_Event event;
+        bool came = false;
 
-        if (SDL_WaitEventTimeout(&event, timeoutMs))
+        {
+            const MCTelemetry::MCRest rest;
+            came = SDL_WaitEventTimeout(&event, timeoutMs);
+        }
+
+        if (came)
         {
             HandleEvent(event);
         }

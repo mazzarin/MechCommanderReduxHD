@@ -448,6 +448,19 @@ namespace MCTelemetry
     void Beat();
 
     /// <summary>
+    /// Port-only (Redux HD): while one lives the game waits for the player (another window is in front) and stands still
+    /// for that alone: the heartbeat doesn't take it for frozen. On the game's thread, one at a time.
+    /// </summary>
+    class MCRest
+    {
+    public:
+        MCRest();
+        ~MCRest();
+        MCRest(const MCRest&) = delete;
+        MCRest& operator=(const MCRest&) = delete;
+    };
+
+    /// <summary>
     /// Port-only (Redux HD): sends the crash the last run ended in, once, if reports go: as soon as the settings are read,
     /// before the archives and the display open, as a copy that crashes there never reaches <see cref="Start"/>. After a
     /// crash that came before the main menu, waits a moment for the report to be in, as this start may end the same way.

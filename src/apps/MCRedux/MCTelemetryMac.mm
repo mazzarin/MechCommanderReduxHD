@@ -32,6 +32,7 @@
 #include <span>
 #include <stop_token>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -295,6 +296,39 @@ namespace
         return crash;
     }
 
+    /// <summary>How often the system's late report of a crash is looked for, and the wait between.</summary>
+    constexpr int LateReportLooks = 10;
+    constexpr std::chrono::seconds LateReportLook{1};
+
+    /// <summary>The newest of the system's reports of this app's crashes written since <paramref name="started"/>, if any.</summary>
+    std::optional<MCTelemetry::MCCrash> CrashSince(int64_t started)
+    {
+        NSString* folder = [NSHomeDirectory() stringByAppendingPathComponent:CrashFolder];
+        NSString* prefix = [NSProcessInfo.processInfo.processName stringByAppendingString:@"-"];
+        NSString* newest = nil;
+        NSDate* newestDate = [NSDate dateWithTimeIntervalSince1970:static_cast<NSTimeInterval>(started)];
+
+        // The newest of this app's reports written since the run started.
+        for (NSString* name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil])
+        {
+            if (![name hasPrefix:prefix] || ![name.pathExtension isEqualToString:CrashExtension])
+            {
+                continue;
+            }
+
+            NSString* path = [folder stringByAppendingPathComponent:name];
+            NSDate* modified = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileModificationDate;
+
+            if (modified != nil && [modified compare:newestDate] != NSOrderedAscending)
+            {
+                newest = path;
+                newestDate = modified;
+            }
+        }
+
+        return newest != nil ? ReadCrash(newest) : std::nullopt;
+    }
+
     /// <summary>The reports' backend on the Mac.</summary>
     class MCMacBackend final : public MCTelemetry::MCBackend
     {
@@ -457,8 +491,8 @@ namespace
             struct stat status{};
 
             // Port fix (Redux HD): another copy of the game running has the box: this one's lives in memory, as on Windows.
-            // The lock goes with the file, as it closes.
-            if (_File >= 0 && flock(_File, LOCK_EX | LOCK_NB) != 0)
+            // The lock goes with the file, as it closes. A file system that has no locks goes without.
+            if (_File >= 0 && flock(_File, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
             {
                 SDL_Log("Reports: another copy of the game has the black box: this one's lives in memory");
                 close(_File);
@@ -487,40 +521,28 @@ namespace
             return {static_cast<std::byte*>(_Map), size};
         }
 
-        std::optional<MCTelemetry::MCCrash> Crash(int64_t started) override
-        {
-            NSString* folder = [NSHomeDirectory() stringByAppendingPathComponent:CrashFolder];
-            NSString* prefix = [NSProcessInfo.processInfo.processName stringByAppendingString:@"-"];
-            NSString* newest = nil;
-            NSDate* newestDate = [NSDate dateWithTimeIntervalSince1970:static_cast<NSTimeInterval>(started)];
-
-            // The newest of this app's reports written since the run started.
-            for (NSString* name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil])
-            {
-                if (![name hasPrefix:prefix] || ![name.pathExtension isEqualToString:CrashExtension])
-                {
-                    continue;
-                }
-
-                NSString* path = [folder stringByAppendingPathComponent:name];
-                NSDate* modified = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileModificationDate;
-
-                if (modified != nil && [modified compare:newestDate] != NSOrderedAscending)
-                {
-                    newest = path;
-                    newestDate = modified;
-                }
-            }
-
-            return newest != nil ? ReadCrash(newest) : std::nullopt;
-        }
+        std::optional<MCTelemetry::MCCrash> Crash(int64_t started) override { return CrashSince(started); }
 
         uint32_t Process() override { return static_cast<uint32_t>(getpid()); }
 
         void LastEnding(const MCTelemetry::MCRunEnd& run, std::function<void(MCTelemetry::MCEnding)> done) override
         {
-            // The system keeps no word of a run it was told to end, but one it has started since may have ended with it.
-            done({.ComputerEnded = StartedAt() > run.Alive});
+            // The system's report of a crash can come some seconds after it: looked for a while, off the game's thread.
+            // It keeps no word of a run it was told to end, but one it has started since may have ended with it.
+            auto reply = std::make_shared<std::function<void(MCTelemetry::MCEnding)>>(std::move(done));
+            // A copy of its own: a block keeps a reference as one.
+            const MCTelemetry::MCRunEnd ended = run;
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+              std::optional<MCTelemetry::MCCrash> crash = CrashSince(ended.Started);
+
+              for (int look = 0; !crash.has_value() && look < LateReportLooks; look++)
+              {
+                  std::this_thread::sleep_for(LateReportLook);
+                  crash = CrashSince(ended.Started);
+              }
+
+              (*reply)({.Record = std::move(crash), .ComputerEnded = StartedAt() > ended.Alive});
+            });
         }
 
         std::vector<std::string> Stack() override

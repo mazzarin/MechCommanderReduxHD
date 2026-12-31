@@ -19,6 +19,8 @@
 #include "sprite/MCHdArt.h"
 #include "update/MCInstalled.h"
 
+#include <condition_variable>
+
 int GReports = 0;
 
 namespace
@@ -675,10 +677,16 @@ namespace
 
     /// <summary>How often the heartbeat looks.</summary>
     constexpr std::chrono::seconds HeartbeatPeriod{1};
-    /// <summary>A run that had not gone round for this long at its end was frozen.</summary>
+    /// <summary>
+    /// A run that had not gone round for this long at its end was frozen: starting or loading, which go round only once
+    /// done, longer than the slowest takes.
+    /// </summary>
     constexpr uint32_t FrozenSeconds = 5;
+    constexpr uint32_t FrozenLoadSeconds = 60;
     /// <summary>The times the game went round (Tick), counted on its thread and looked at on the heartbeat's.</summary>
     std::atomic<uint32_t> Rounds = 0;
+    /// <summary>Whether it waits for the player (MCTelemetry::MCRest).</summary>
+    std::atomic<bool> Resting = false;
 
     /// <summary>What the heartbeat last saw: the rounds, and when they last changed (by the time awake).</summary>
     struct MCHeartbeatSeen
@@ -2320,7 +2328,8 @@ namespace
             return;
         }
 
-        const bool frozen = run->StillSeconds >= FrozenSeconds;
+        const bool loading = run->Phase == MCPhase::Starting || run->Phase == MCPhase::Loading;
+        const bool frozen = run->StillSeconds >= (loading ? FrozenLoadSeconds : FrozenSeconds);
 
         // The crash's own record can have come meanwhile.
         if (const std::optional<MCCrash> crash = CrashOf(*run); crash.has_value())
@@ -2505,7 +2514,7 @@ auto MCTelemetry::Beat() -> void
     const std::chrono::nanoseconds now = Backend->Awake();
     const uint32_t rounds = Rounds.load(std::memory_order_relaxed);
 
-    if (!HeartbeatSeen.has_value() || HeartbeatSeen->Rounds != rounds)
+    if (!HeartbeatSeen.has_value() || HeartbeatSeen->Rounds != rounds || Resting.load(std::memory_order_relaxed))
     {
         HeartbeatSeen = MCHeartbeatSeen{.Rounds = rounds, .Changed = now};
     }
@@ -2513,6 +2522,16 @@ auto MCTelemetry::Beat() -> void
     Box.get().StillSeconds =
         static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::seconds>(now - HeartbeatSeen->Changed).count());
     Box.get().Alive = Backend->Now();
+}
+
+MCTelemetry::MCRest::MCRest()
+{
+    Resting.store(true, std::memory_order_relaxed);
+}
+
+MCTelemetry::MCRest::~MCRest()
+{
+    Resting.store(false, std::memory_order_relaxed);
 }
 
 auto MCTelemetry::StartHeartbeat() -> void
