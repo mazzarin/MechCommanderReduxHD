@@ -12,6 +12,7 @@
 #include "logistics/MCSoloMissions.h"
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
+#include "main/MCTelemetry.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCServices.h"
@@ -168,6 +169,9 @@ namespace
 
         MCFileSystem::SetAddedFiles(files);
         state.Data.Mods = mods;
+        // Before any of it is read: a load the mods crash says them.
+        MCTelemetry::ModsPlayed(mods != nullptr ? std::span<const std::string>(mods->Fingerprints)
+                                                : std::span<const std::string>());
     }
 
     /// <summary>What the updater is doing to a package's files, as the end of a sentence naming it.</summary>

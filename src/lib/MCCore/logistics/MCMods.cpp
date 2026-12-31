@@ -75,6 +75,7 @@ namespace
         {
             set->Names.push_back(mod.Facts.Name);
             set->Versions.push_back(mod.Facts.Version);
+            set->Fingerprints.push_back(MCModChanges::Fingerprint(mod));
         }
 
         set->Print = MCModsSave::PrintOf(mods);
@@ -812,6 +813,8 @@ void MCModsOpening::Start()
             }
 
             const std::vector<uint8_t> ownPacked = MCModsSave::Packed(*own);
+            std::vector<std::string> ownFingerprints;
+            std::ranges::transform(*own, std::back_inserter(ownFingerprints), MCModChanges::Fingerprint);
             const auto changes = [&own]
             {
                 size_t count = 0;
@@ -857,6 +860,7 @@ void MCModsOpening::Start()
                     auto same = std::make_shared<MCModSet>(**set);
                     same->Print = ownPrint;
                     same->Packed = ownPacked;
+                    same->Fingerprints = ownFingerprints;
                     same->Lacks = lacks;
                     Set = std::move(same);
                 }

@@ -131,7 +131,9 @@ namespace
     /// next start sends it with the crash). Plain data in a fixed layout.
     /// </summary>
     constexpr uint32_t BlackBoxMagic = 0x4242434d;
-    constexpr uint32_t BlackBoxLayout = 3;
+    constexpr uint32_t BlackBoxLayout = 4;
+    /// <summary>The layout before the mods were noted, which ends with the error box's calls: still read, without them.</summary>
+    constexpr uint32_t BlackBoxNoModsLayout = 3;
     /// <summary>The layout of 0.9.4 and 0.9.5, which ends with the error box's place: still read, as far as it goes.</summary>
     constexpr uint32_t BlackBoxNoPlaceLayout = 2;
     /// <summary>The layout up to 0.9.3, the same but for the error box's fields: still read, without them.</summary>
@@ -139,6 +141,9 @@ namespace
     constexpr size_t BlackBoxEvents = 128;
     /// <summary>A repeat of one of the last events this many back adds to it instead of taking a slot.</summary>
     constexpr uint32_t CoalesceEvents = 4;
+
+    /// <summary>The most mods a report tells by their fingerprints, the top of the player's list first.</summary>
+    constexpr size_t MostModPrints = 16;
 
     /// <summary>
     /// Where the run is: menus, a scenario loading, a mission or a match running, its results, or starting (before the
@@ -225,6 +230,11 @@ namespace
         std::array<char, 80> StopDriver;
         /// <summary>The calls that led to the error box (MCBackend::Stack), the innermost first, a line each.</summary>
         std::array<char, 4096> StopStack;
+        // Layout 4's, below.
+        /// <summary>How many mods the game's data are played with (ModsPlayed).</summary>
+        uint32_t Mods;
+        /// <summary>The fingerprints of the first <see cref="MostModPrints"/>, a line each.</summary>
+        std::array<char, 280> ModPrints;
     };
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
@@ -1450,6 +1460,39 @@ namespace
         return report;
     }
 
+    /// <summary>What parts the lines of a text in the black box: its stack's calls, its mods.</summary>
+    constexpr char BoxLineEnd = '\n';
+
+    std::vector<std::string> LinesOf(std::string_view text)
+    {
+        std::vector<std::string> lines;
+
+        for (const auto line : std::views::split(text, BoxLineEnd))
+        {
+            if (!line.empty())
+            {
+                lines.emplace_back(std::string_view(line));
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): adds the mods <paramref name="box"/>'s run played with to <paramref name="report"/> as its
+    /// "mods": how many, and their fingerprints; nothing with none.
+    /// </summary>
+    void AddMods(MCJsonObject& report, const MCBlackBox& box)
+    {
+        if (box.Mods != 0)
+        {
+            report.Raw("mods", MCJsonObject()
+                                   .Integer("on", box.Mods)
+                                   .Raw("prints", JsonArray(LinesOf(FieldText(box.ModPrints))))
+                                   .Close());
+        }
+    }
+
     /// <summary>A full report also includes the computer and any known installed content.</summary>
     MCJsonObject ReportStart(std::string_view kind, std::string_view app)
     {
@@ -1671,12 +1714,20 @@ namespace
         }
 
         WriteState();
-        // Port-only (Redux HD): the menus' frames go with this run's version's play only.
-        const std::shared_ptr<const MCTally> menus = app == Machine.AppVersion ? TakeMenus() : nullptr;
+        // Port-only (Redux HD): the menus' frames, and the mods of the mission just played, go with this run's version's
+        // play only.
+        const bool isThisRuns = app == Machine.AppVersion;
+        const std::shared_ptr<const MCTally> menus = isThisRuns ? TakeMenus() : nullptr;
         MCJsonObject report = ReportStart("missions", app)
                                   .Raw("display", DisplayJson())
                                   .Raw("settings", SettingsJson())
                                   .Raw("play", PlayJson(*missions).Close());
+
+        if (isThisRuns)
+        {
+            AddMods(report, Box.get());
+        }
+
         AddMenus(report, menus);
         SendReport(report.Close(),
                    [missions = std::move(missions), menus, app = std::move(app)](bool sent)
@@ -1814,6 +1865,7 @@ namespace
                                                    .Integer("playersLost", Play.PlayersLost)
                                                    .Integer("coopDrifts", Play.CoopDrifts)
                                                    .Close());
+        AddMods(report, Box.get());
         AddNetwork(report, Play.Network);
         AddMenus(report, menus);
         SendReport(report.Close(),
@@ -1995,9 +2047,6 @@ namespace
         return lines;
     }
 
-    /// <summary>What parts the calls in the black box's stack.</summary>
-    constexpr char StackLineEnd = '\n';
-
     /// <summary>
     /// Port-only (Redux HD): the campaign the black box holds as a report says it: a package's id only when the release
     /// lists it, as a folder the player made can be named for anything.
@@ -2053,13 +2102,11 @@ namespace
             ended.Text("driver", driver);
         }
 
-        const std::string report = ReportStart("crash", FieldText(box.App))
-                                       .Raw("crash", ended.Close())
-                                       .Raw("state", state.Close())
-                                       .Raw("events", JsonArray(EventLines(box)))
-                                       .Close();
+        MCJsonObject report = ReportStart("crash", FieldText(box.App));
+        report.Raw("crash", ended.Close()).Raw("state", state.Close()).Raw("events", JsonArray(EventLines(box)));
+        AddMods(report, box);
         SDL_Log("Reports: the last run ended badly (%s): sending its report", crash.What.c_str());
-        SendReport(report);
+        SendReport(report.Close());
     }
 
     /// <summary>
@@ -2078,16 +2125,7 @@ namespace
         MCCrash crash{.What = box.StopCode == 0 ? std::string("The game's own error box")
                                                 : std::format("The game's own error box (code {:08X})", box.StopCode),
                       .Frames = {std::string(site)},
-                      .Calls = {}};
-
-        for (const auto call : std::views::split(FieldText(box.StopStack), StackLineEnd))
-        {
-            if (!call.empty())
-            {
-                crash.Calls.emplace_back(std::string_view(call));
-            }
-        }
-
+                      .Calls = LinesOf(FieldText(box.StopStack))};
         return crash;
     }
 
@@ -2141,6 +2179,7 @@ namespace
             // An earlier version's, which may have written over a box of this one's: what its layout lacks isn't its own.
             const bool noStop = previous.Layout == BlackBoxNoStopLayout;
             const bool noPlace = noStop || previous.Layout == BlackBoxNoPlaceLayout;
+            const bool noMods = noPlace || previous.Layout == BlackBoxNoModsLayout;
 
             if (noStop)
             {
@@ -2156,7 +2195,13 @@ namespace
                 previous.StopStack = {};
             }
 
-            if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noPlace) &&
+            if (noMods)
+            {
+                previous.Mods = 0;
+                previous.ModPrints = {};
+            }
+
+            if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noMods) &&
                 (previous.Running != 0 || !FieldText(previous.StopSite).empty()))
             {
                 last = previous;
@@ -2410,7 +2455,7 @@ auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where, 
         }
 
         stack += sent;
-        stack += StackLineEnd;
+        stack += BoxLineEnd;
     }
 
     SetField(box.StopStack, stack);
@@ -2615,6 +2660,19 @@ auto MCTelemetry::PlayLoading(std::string_view mission, bool match) -> void
     Box.get().PlayersLost = 0;
     Box.get().PlaySeconds = 0.0f;
     SetPhase(MCPhase::Loading);
+}
+
+auto MCTelemetry::ModsPlayed(std::span<const std::string> fingerprints) -> void
+{
+    std::string prints;
+
+    for (const std::string& fingerprint : fingerprints.first(std::min(fingerprints.size(), MostModPrints)))
+    {
+        prints += fingerprint + BoxLineEnd;
+    }
+
+    Box.get().Mods = static_cast<uint32_t>(fingerprints.size());
+    SetField(Box.get().ModPrints, prints);
 }
 
 auto MCTelemetry::PlayLoaded() -> void
@@ -2874,7 +2932,10 @@ auto MCTelemetry::LoadRefused(const MCRefusedLoad& load) -> void
         json.Flag("up", *load.Up);
     }
 
-    SendReport(ReportStart("load", Machine.AppVersion).Raw("load", json.Close()).Close());
+    MCJsonObject report = ReportStart("load", Machine.AppVersion);
+    report.Raw("load", json.Close());
+    AddMods(report, Box.get());
+    SendReport(report.Close());
 }
 
 auto MCTelemetry::DataRefused(const MCDataRefusal& refusal) -> void

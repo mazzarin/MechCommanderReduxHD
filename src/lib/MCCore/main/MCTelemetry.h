@@ -505,6 +505,13 @@ namespace MCTelemetry
     void PlayLoading(std::string_view mission, bool match);
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-mods.md, "Reports"): the game's data are now played with the mods of
+    /// <paramref name="fingerprints"/> (MCModChanges::Fingerprint), none for its own alone: the reports from here on, and a
+    /// crash's, say how many and which, never a name.
+    /// </summary>
+    void ModsPlayed(std::span<const std::string> fingerprints);
+
+    /// <summary>
     /// Port-only: the scenario's load is done, its play not started yet (a fade into the battle comes between them,
     /// SPEC-menus.md's stage 1): the load's time ends here. Without it, at <see cref="PlayStarted"/>.
     /// </summary>

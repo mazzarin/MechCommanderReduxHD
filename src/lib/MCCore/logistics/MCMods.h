@@ -29,6 +29,8 @@ struct MCModSet
     /// <summary>Their names and versions, the top of the list first.</summary>
     std::vector<std::string> Names;
     std::vector<std::string> Versions;
+    /// <summary>What each changes, in a report's words (MCModChanges::Fingerprint), in the same order.</summary>
+    std::vector<std::string> Fingerprints;
     /// <summary>What tells it from another set (MCModsSave::PrintOf).</summary>
     std::string Print;
     /// <summary>A save's own, some of whose files are gone with the mod: Print is what it was saved with.</summary>

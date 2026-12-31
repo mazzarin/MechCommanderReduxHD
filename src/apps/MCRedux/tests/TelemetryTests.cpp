@@ -1635,6 +1635,82 @@ TEST_CASE("reports: a crash says its campaign, a package only by an id the relea
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-mods.md, "Reports"): the mods the game's data are played with, as
+/// MCFanCampaign says them: how many and their fingerprints, in each report of play and a crash's.
+/// </summary>
+TEST_CASE("reports: the mods on are counted and told by their fingerprints alone, in each report of play and a crash's")
+{
+    constexpr size_t layoutAt = 4;
+    constexpr uint32_t noModsLayout = 3;
+    constexpr size_t most = 16;
+    constexpr double longEnough = 130.0;
+    constexpr std::string_view sent = R"("mods":{"on":2,"prints":["00c1f05e9ab34d72","ffee000011112222"]})";
+    const std::vector<std::string> two = {"00c1f05e9ab34d72", "ffee000011112222"};
+
+    struct MCNoModsAfter
+    {
+        ~MCNoModsAfter() { MCTelemetry::ModsPlayed({}); }
+    };
+
+    MCFakeReports reports;
+    const MCNoModsAfter after;
+    StartReporting(reports);
+    const auto mission = [&reports, longEnough](bool isMatch = false)
+    {
+        MCTelemetry::PlayLoading("mis0101", isMatch);
+        MCTelemetry::PlayStarted(1, isMatch);
+        Play(longEnough);
+        MCTelemetry::PlayEnded();
+        REQUIRE(!reports.Log->Requests.empty());
+        return reports.Log->Requests.back().second;
+    };
+
+    CHECK(!Holds(mission(), R"("mods")"));
+    MCTelemetry::ModsPlayed(two);
+    CHECK(Holds(mission(), sent));
+    const std::string match = mission(true);
+    CHECK(Holds(match, R"("kind":"match")"));
+    CHECK(Holds(match, sent));
+    MCTelemetry::LoadRefused({.Reason = MCTelemetry::MCLoadRefusal::Unopened, .Kind = "sav", .Player = true});
+    CHECK(Holds(reports.Log->Requests.back().second, R"("kind":"load")"));
+    CHECK(Holds(reports.Log->Requests.back().second, sent));
+    MCTelemetry::ModsPlayed({});
+    CHECK(!Holds(mission(), R"("mods")"));
+
+    // A crash's, in the very load that lays them, with no frame after it: the run after says them, once.
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    const auto crash = [&reports]
+    {
+        reports.Restart();
+        MCTelemetry::Start();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        return reports.Log->Requests[0].second;
+    };
+
+    MCTelemetry::ModsPlayed(two);
+    CHECK(Holds(crash(), sent));
+    CHECK(!Holds(crash(), R"("mods")"));
+
+    // More than a report tells: all counted, the top of the list told.
+    MCTelemetry::ModsPlayed(std::vector<std::string>(40, two.front()));
+    const std::string many = crash();
+    CHECK(Holds(many, R"("mods":{"on":40,"prints":[)"));
+    size_t told = 0;
+
+    for (size_t at = many.find(two.front()); at != std::string::npos; at = many.find(two.front(), at + 1))
+    {
+        told++;
+    }
+
+    CHECK_EQ(told, most);
+
+    // The version before's box, over one of this version's: it didn't say.
+    MCTelemetry::ModsPlayed(two);
+    std::memcpy(reports.Log->BlackBox->data() + layoutAt, &noModsLayout, sizeof(noModsLayout));
+    CHECK(!Holds(crash(), R"("mods")"));
+}
+
+/// <summary>
 /// Port-only (Redux HD): menus no frame can draw say so and quit as a game the player closes does (gui/MCUpdateDisplay):
 /// that end is reported too.
 /// </summary>
