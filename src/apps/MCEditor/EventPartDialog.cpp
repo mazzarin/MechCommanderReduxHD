@@ -50,7 +50,7 @@ namespace
     // The check boxes are this box's: a list that didn't share them would take them with it when the settings change.
     constexpr DWORD LIST_STYLE = CONTROL_STYLE | WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_NOCOLUMNHEADER |
                                  LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | LVS_SHAREIMAGELISTS;
-    constexpr SearchList::Column NAME_COLUMNS[] = {
+    constexpr SearchList::Column LIST_COLUMNS[] = {
         {.title = 0, .share = 5}, {.title = 0, .share = 4}, {.title = 0, .share = 2}};
     constexpr SearchList::Column AMONG_COLUMNS[] = {{.title = 0, .share = 1}};
 
@@ -197,7 +197,7 @@ void EventPartDialog::placeNames(size_t index, const EventSettingPlace& place)
 {
     const EventSetting& setting = _settings[index];
     SearchList& list = addList(index, place);
-    list.start(NAME_COLUMNS);
+    list.start(LIST_COLUMNS);
     list.SetExtendedStyle(list.GetExtendedStyle() | LVS_EX_CHECKBOXES);
 
     if (CImageList* const own = list.SetImageList(&_checkBoxes, LVSIL_STATE); own != nullptr)

@@ -58,7 +58,7 @@ namespace MCMissionFields
     inline constexpr std::array<std::string_view, 1> PlainWord = {"plain"};
     inline constexpr std::array<int32_t, 1> PlainNumber = {-1};
     /// <summary>For a number that is written whatever it is: no value starts so.</summary>
-    inline constexpr int32_t NoStart = std::numeric_limits<int32_t>::min();
+    inline constexpr int32_t NoStart = (std::numeric_limits<int32_t>::min)();
 
     inline MCWords ForcesOf(MCMissionKind kind)
     {
