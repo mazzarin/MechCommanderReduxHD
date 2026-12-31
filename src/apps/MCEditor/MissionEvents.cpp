@@ -472,6 +472,7 @@ namespace
                             .Compare = source.Compare,
                             .Loss = source.Loss,
                             .IsAwake = source.IsAwake,
+                            .IsAnyState = source.IsAnyState,
                             .IsDone = source.IsDone};
             std::ranges::transform(source.Among, std::back_inserter(ask.Among),
                                    [this](const MCEventCondition& one) { return condition(one); });

@@ -1708,6 +1708,18 @@ namespace
                     const std::optional<ScriptedUnit> found = unit(number);
                     return found.has_value() && !found->isAwake;
                 },
+                .isThere =
+                    [unit = things.unit](int32_t number)
+                {
+                    const std::optional<ScriptedUnit> found = unit(number);
+                    return found.has_value() && MCUnitExistsAtStart(found->unit->entryTime);
+                },
+                .isGate =
+                    [this](int32_t number)
+                {
+                    const EditorObject* const building = buildingSaid(std::to_string(number));
+                    return building != nullptr && objectIdClass(building->id) == OBJECT_CLASS_GATE;
+                },
                 .place = [this](double x, double y) { return eventPlaceAt(_map, x, y); },
                 .isPastEveryCorner = [this](double x, double y, double within)
                 { return isPastEveryCorner(_map, within, x, y); },
@@ -1737,7 +1749,13 @@ namespace
                 .hasTimeLimit = MCReadMission(MCMissionText(missionOf(_map))).Mission.TimeLimit > 0,
                 .hasOneJoining =
                     std::ranges::count_if(_map.movers, [](const EditorObject* object)
-                                          { return static_cast<const MoverObject&>(*object).joinsPlayer; }) == 1};
+                                          { return static_cast<const MoverObject&>(*object).joinsPlayer; }) == 1 &&
+                    std::ranges::any_of(_map.movers,
+                                        [](const EditorObject* object)
+                                        {
+                                            const auto& unit = static_cast<const MoverObject&>(*object);
+                                            return unit.joinsPlayer && !MCUnitIsAwake(unit.entryTime);
+                                        })};
             std::ranges::transform(
                 _map.objectives, std::back_inserter(world.objectives), [](const Objective* objective)
                 { return ScriptWorld::Objective{.isPrimary = objective->primary, .counts = objective->primary}; });
@@ -1747,7 +1765,8 @@ namespace
                 const auto& unit = static_cast<const MoverObject&>(*object);
                 const auto force = static_cast<size_t>(forceOf(unit));
                 world.strength[force]++;
-                world.hasArrivals[force] = world.hasArrivals[force] || unit.entryTime > 0;
+                world.hasArrivals[force] = world.hasArrivals[force] || !MCUnitExistsAtStart(unit.entryTime);
+                world.hasSleepers[force] = world.hasSleepers[force] || !MCUnitIsAwake(unit.entryTime);
             }
 
             return world;
@@ -2072,8 +2091,9 @@ namespace
                         return ask.Ask == MCEventAsk::Near &&
                                (ask.Force.has_value()
                                     ? std::ranges::any_of(_map.movers, isOfForce)
-                                    : std::ranges::any_of(ask.Units, [&mine](const std::string& unit)
-                                                          { return std::ranges::contains(mine.Units, unit); }));
+                                    : !ask.IsAnyState &&
+                                          std::ranges::any_of(ask.Units, [&mine](const std::string& unit)
+                                                              { return std::ranges::contains(mine.Units, unit); }));
                     };
 
                     if (rouses(mine) &&

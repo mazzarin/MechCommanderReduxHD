@@ -894,6 +894,13 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
             if (isNear)
             {
                 addHowMany(settings, isNamed ? (std::max)(units().size(), size_t{1}) : 0);
+
+                if (!isMatch() && (isNamed || ask().Number == 1))
+                {
+                    settings.push_back(choiceSetting(EventSettingId::Awake, "Count",
+                                                     {"Units that are awake", "Units in any state"},
+                                                     ask().IsAnyState ? 1 : 0));
+                }
             }
             else
             {
@@ -1580,7 +1587,7 @@ void EventPartEdit::setSoloValue(EventSettingId id, int32_t chosen)
             act().Team = chosen == 1 ? std::optional(MCEventForce::Second) : std::nullopt;
             break;
         case EventSettingId::Awake:
-            ask().IsAwake = chosen == 1;
+            (ask().Ask == MCEventAsk::Near ? ask().IsAnyState : ask().IsAwake) = chosen == 1;
             break;
         case EventSettingId::Contact:
         {
@@ -1998,6 +2005,12 @@ EventPart EventPartEdit::part() const
     if (asked.Force.has_value() || asked.Train > 0)
     {
         asked.Units.clear();
+    }
+
+    // Nor in any state where that isn't asked.
+    if (asked.Train > 0 || (asked.Force.has_value() && asked.Number != 1))
+    {
+        asked.IsAnyState = false;
     }
 
     // Nor about what else it could be about.

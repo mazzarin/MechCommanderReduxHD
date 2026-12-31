@@ -687,6 +687,65 @@ TEST_CASE_ISOLATED("Map editor: a solo mission's objective that waited has the v
     CHECK_EQ(Stand(), "WW.");
 }
 
+/// <summary>
+/// Where a unit is, an event can ask in any state, asleep too, or only of those that are awake. And a gate in ruins stands
+/// open.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "Map editor: a solo mission's events know where a unit is that sleeps, and that a gate in ruins is open")
+{
+    if (!MCEditorTestGame::HasEditor() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    static constexpr std::string_view States = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "States",
+  "drop zones": [[170, 290]],
+  "buildings": { "gate": { "type": "Gate", "at": [150, 240] } },
+  "units": {
+    "sleeper": { "type": "Bulldog", "at": [140, 110], "side": "enemy", "comes in at": "asleep" },
+    "foe": { "type": "Sedan", "at": [250, 100], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "events": {
+    "anyone there": {
+      "when": { "near": [140, 112], "within": 60, "who": ["sleeper"], "any state": true },
+      "do": { "objective": 1, "is": "done" }
+    },
+    "awake there": {
+      "when": { "near": [140, 112], "within": 60, "who": ["sleeper"] },
+      "do": { "objective": 2, "is": "done" }
+    },
+    "one of them there": {
+      "when": { "near": [140, 112], "within": 60, "who": "enemy", "any state": true },
+      "do": { "objective": 2, "is": "failed" }
+    },
+    "open": { "when": { "gate": "gate", "is": "open" }, "do": { "objective": 3, "is": "done" } },
+    "breaks": { "when": { "time": "0:05" }, "do": { "destroy": "gate" } }
+  },
+  "objectives": [
+    { "do": "decided by events" },
+    { "do": "decided by events" },
+    { "do": "decided by events" },
+    { "do": "destroy all enemies" }
+  ]
+}
+)";
+    const PlayedMission played = GiveMap(States);
+    const MCScratchFolder campaign("mc_editor", "states");
+    WriteBytes(campaign.Path() / "Missions" / FirstMissionFile,
+               WithPlayersUnit(Written(std::format("{}.FIT", PlayedMap))));
+    const GivenFiles asFirstMission(campaign.Path());
+    REQUIRE(MCTestGame::StartMission(FirstMission));
+    GamePaused = false;
+    Play(2);
+    CHECK_EQ(Stand(), "W...");
+    Play(6);
+    CHECK_EQ(Stand(), "W.W.");
+}
+
 /// <summary>An event runs the train it names, no other, and another stops it.</summary>
 TEST_CASE_ISOLATED("Map editor: a solo mission's events run a train and stop it")
 {

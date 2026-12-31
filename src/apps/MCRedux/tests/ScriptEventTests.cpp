@@ -30,6 +30,11 @@ namespace
     constexpr int32_t FirstBuilding = 0x1000;
     constexpr int32_t FirstUnit = 512;
     constexpr int32_t Sleeper = 900;
+    // One of the enemy's fourth group that a script brings in.
+    constexpr int32_t Reserve = 934;
+    constexpr int32_t Gate = 4400;
+    // One of the player's own, whoever that is.
+    constexpr int32_t PlayersOwn = 530;
 
     /// <summary>A mission with two objectives, whose buildings all are there, but for number 5000.</summary>
     ScriptWorld World()
@@ -54,10 +59,13 @@ namespace
             .unit =
                 [](int32_t number)
             {
-                return number >= FirstUnit && number < FirstBuilding ? std::optional(std::format("Unit {}", number))
-                                                                     : std::nullopt;
+                return number >= FirstUnit && number < FirstBuilding && number != PlayersOwn
+                           ? std::optional(std::format("Unit {}", number))
+                           : std::nullopt;
             },
             .isAsleep = [](int32_t number) { return number == Sleeper; },
+            .isThere = [](int32_t number) { return number != Reserve; },
+            .isGate = [](int32_t number) { return number == Gate; },
             .place = [](double x, double y) -> std::optional<MCEventThing>
             {
                 constexpr double Cell = 128.0 / 3.0;
@@ -186,12 +194,12 @@ TEST_CASE("script events: what a script does once is an event, without the switc
            "if (distanceToObject(512,4200) < 500) then\nif (not Near) then\nplayBetty(23);\nNear = TRUE;\nendif;\n"
            "else\nNear = FALSE;\nendif;",
            "Each time\n"
-           "  when Unit 512 is within 500 m of #4200\n"
+           "  when Unit 512 is within 500 m of #4200, in any state\n"
            "  when The switch \"Near\" is off\n"
            "  - The computer's voice: Sensor probe available\n"
            "  - Turn the switch \"Near\" on\n"
            "Each time\n"
-           "  when Unit 512 isn't within 500 m of #4200\n"
+           "  when Unit 512 isn't within 500 m of #4200, in any state\n"
            "  - Turn the switch \"Near\" off\n"});
     Check({"what stays so", "static integer Unused;", "if (isDead(4200)) then\nsetObjectActive(4208,FALSE);\nendif;",
            "Once\n"
@@ -209,7 +217,7 @@ TEST_CASE("script events: a variable that a script does not keep starts each pas
                                       "if (isDead(4208) and Near) then\nobjectCreate(520);\nendif;";
     Check({"kept", "static boolean Near;", Pass,
            "Once\n"
-           "  when Unit 512 is within 500 m of #4200\n"
+           "  when Unit 512 is within 500 m of #4200, in any state\n"
            "  - Turn the switch \"Near\" on\n"
            "Once\n"
            "  when #4208 is destroyed\n"
@@ -220,7 +228,7 @@ TEST_CASE("script events: a variable that a script does not keep starts each pas
            "  when The mission begins\n"
            "  - Turn the switch \"Near\" off\n"
            "All the while\n"
-           "  when Unit 512 is within 500 m of #4200\n"
+           "  when Unit 512 is within 500 m of #4200, in any state\n"
            "  - Turn the switch \"Near\" on\n"
            "Once\n"
            "  when #4208 is destroyed\n"
@@ -239,13 +247,13 @@ TEST_CASE("script events: what a script asks at one moment is asked then alone")
            "if (isDead(4200) and (Side <> -2)) then\n"
            "if (isGateOpen(4208)) then\nLockGateOpen(4208);\nSide = -2;\n"
            "else\nLockGateClosed(4208);\nobjectChangeSides(4208,INNER_SPHERE);\nSide = -2;\nendif;\nendif;",
-           "Each time\n"
+           "All the while\n"
            "  when #4200 is destroyed\n"
            "  when The counter \"Side\" isn't -2\n"
            "  when #4208 is open\n"
            "  - Keep #4208 open\n"
            "  - Set the counter \"Side\" to -2\n"
-           "Each time\n"
+           "All the while\n"
            "  when #4200 is destroyed\n"
            "  when The counter \"Side\" isn't -2\n"
            "  when #4208 isn't open\n"
@@ -553,7 +561,7 @@ TEST_CASE("script events: what a script keeps under a name is followed")
            "numforce = getUnitMates(PLAYER_FORCE,force);\nfor z = 0 to (numforce - 2) do\n"
            "if (distanceToObject(force[z],4200) < 500) then\nobjectCreate(520);\nendif;\nendfor;",
            "Once\n"
-           "  when One of the player's units is within 500 m of #4200\n"
+           "  when One of the player's units is within 500 m of #4200, in any state\n"
            "  - Bring in Unit 520\n"});
 }
 
@@ -654,7 +662,8 @@ TEST_CASE("script events: what an event would do in another way stays a script")
            "no rules: line 4: (isdead(4200) and (getstrikes(0,1) < 5))"});
     Check({"a voice again and again", "static integer A;", "if (isDead(4200)) then\nplayBetty(23);\nendif;",
            "no events: what is said, called or given again and again"});
-    Check({"strikes again and again", "static integer A;", "if (isDead(4200)) then\naddStrikes(0,1,1);\nendif;",
+    Check({"strikes again and again", "static integer A;",
+           "if (isDead(4200) and (getStrikes(0,1) < 5)) then\naddStrikes(0,1,1);\nendif;",
            "no events: what is said, called or given again and again"});
 }
 
@@ -863,11 +872,13 @@ TEST_CASE("script events: what was read as something else is read as it is, or n
            "no rules: line 5: (random(1000) == 0)"});
     Check({"how far a unit that sleeps is", "", "if (distanceToObject(900,520) < 30) then\nobjectCreate(521);\nendif;",
            "Once\n"
-           "  when Unit 520 is within 30 m of Unit 900\n"
+           "  when Unit 900 is within 30 m of Unit 520, in any state\n"
            "  - Bring in Unit 521\n"});
     Check({"how far a unit that sleeps is from a place", "",
            "if (distanceToObject(900,4200) < 30) then\nobjectCreate(521);\nendif;",
-           "no rules: line 3: (distancetoobject(900,4200) < 30)"});
+           "Once\n"
+           "  when Unit 900 is within 30 m of #4200, in any state\n"
+           "  - Bring in Unit 521\n"});
     Check({"an objective's voice is another's", "eternal boolean Objective_1_Decided;",
            "if (isDead(4200) and (not Objective_1_Decided)) then\nSetObjectiveStatus(1,FAILED);\nplayBetty(3);\n"
            "Objective_1_Decided = TRUE;\nendif;",
@@ -946,7 +957,7 @@ TEST_CASE("script events: what ends what it waits for happens each time, not all
            "Once\n"
            "  when The mission begins\n"
            "  - Start the timer \"Timer 2\" at 60 seconds\n"
-           "Each time\n"
+           "All the while\n"
            "  when The timer \"Timer 2\" has run out\n"
            "  when The counter \"Zone\" is 1\n"
            "  when One of the player's units is within 300 m of the place at [100, 100]\n"
@@ -964,7 +975,13 @@ TEST_CASE("script events: what ends what it waits for happens each time, not all
     Check({"a strike while its number stays", "static integer Zone;",
            "if ((Zone == 0) and inHotSpot(PLAYER_FORCE,0.0,0.0,300)) then\n"
            "callStrikeEx(507,-1,0.0,0.0,0.0,TRUE,3.0);\nendif;\nif (isDead(4200)) then\nZone = Zone + 1;\nendif;",
-           "no events: what is said, called or given again and again"});
+           "All the while\n"
+           "  when The counter \"Zone\" is 0\n"
+           "  when One of the player's units is within 300 m of the place at [100, 100]\n"
+           "  - Have the enemy call a large artillery strike on the place at [100, 100]\n"
+           "All the while\n"
+           "  when #4200 is destroyed\n"
+           "  - Add 1 to the counter \"Zone\"\n"});
     Check({"a timer that starts again as it runs out", "static boolean Turn;\nstatic integer Picture;",
            "if ((checkTimer(scenario_timer_2) == 0.0) and isDead(4200)) then\nTurn = TRUE;\nPicture = Picture + 1;\n"
            "if (Picture == 3) then\nPicture = 1;\nendif;\nendif;\n"
@@ -1036,7 +1053,7 @@ TEST_CASE("script events: the game's own ways of saying things are read")
            "There[2] = 0.0;\nendif;\n"
            "if (distanceToPosition(PLAYER_FORCE,There) < 75) then\nobjectCreate(520);\nendif;",
            "Once\n"
-           "  when One of the player's units is within 75 m of the place at [90, 90]\n"
+           "  when One of the player's units is within 75 m of the place at [90, 90], in any state\n"
            "  - Bring in Unit 520\n"});
     Check({"nobody is nearer than 0", "static integer A;",
            "if (distanceToObject(CLAN_FORCE,4200) < 0) then\nobjectCreate(520);\nendif;", ""});
@@ -1065,6 +1082,159 @@ TEST_CASE("script events: the game's own ways of saying things are read")
            "if (isDead(4200) and (not Objective_0_Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nplayBetty(4);\n"
            "playDigitalMusic(3);\nVictoryLevel = VictoryLevel + 1;\nObjective_0_Decided = TRUE;\nendif;",
            "no rules: line 7: music as the mission is won"});
+}
+
+/// <summary>
+/// The game knows how far away a unit is in any state, and counts one that a lance lost, or that sleeps, in its own way for
+/// each question.
+/// </summary>
+TEST_CASE("script events: each question is of the units that the game asks it of")
+{
+    Check({"how far one is", "", "if (distanceToObject(900,4200) < 500) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when Unit 900 is within 500 m of #4200, in any state\n"
+           "  - Raise a silent alarm\n"});
+    Check({"how far a group is, whose units are all there", "",
+           "if (distanceToObject(166,4200) < 500) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when Unit 908, Unit 909, Unit 910, Unit 911 or 8 more is within 500 m of #4200, in any state\n"
+           "  - Raise a silent alarm\n"});
+    Check({"how far a group is, of which one sleeps", "",
+           "if (distanceToObject(165,4200) < 500) then\nGeneralAlarm = TRUE;\nendif;",
+           "no rules: line 3: (distancetoobject(165,4200) < 500)"});
+    Check({"near by the units that fight", "",
+           "if (inHotSpot(900,1000.0,-1000.0,50.0)) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when Unit 900 is within 50 m of the place at [123, 123]\n"
+           "  - Raise a silent alarm\n"});
+    Check({"a lance that is all there, but for those it lost", "real[3] aPoint;",
+           "aPoint[0] = 1000.0;\naPoint[1] = -1000.0;\naPoint[2] = 0.0;\n"
+           "if (inArea(166,aPoint,50.0,-1)) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when Any of these: Unit 908 is within 50 m of the place at [123, 123]; Unit 908 is destroyed or gone\n"
+           "  when Any of these: Unit 909 is within 50 m of the place at [123, 123]; Unit 909 is destroyed or gone\n"
+           "  when Any of these: Unit 910 is within 50 m of the place at [123, 123]; Unit 910 is destroyed or gone\n"
+           "  when Any of these: Unit 911 is within 50 m of the place at [123, 123]; Unit 911 is destroyed or gone\n"
+           "  when Any of these: Unit 912 is within 50 m of the place at [123, 123]; Unit 912 is destroyed or gone\n"
+           "  when Any of these: Unit 913 is within 50 m of the place at [123, 123]; Unit 913 is destroyed or gone\n"
+           "  when Any of these: Unit 914 is within 50 m of the place at [123, 123]; Unit 914 is destroyed or gone\n"
+           "  when Any of these: Unit 915 is within 50 m of the place at [123, 123]; Unit 915 is destroyed or gone\n"
+           "  when Any of these: Unit 916 is within 50 m of the place at [123, 123]; Unit 916 is destroyed or gone\n"
+           "  when Any of these: Unit 917 is within 50 m of the place at [123, 123]; Unit 917 is destroyed or gone\n"
+           "  when Any of these: Unit 918 is within 50 m of the place at [123, 123]; Unit 918 is destroyed or gone\n"
+           "  when Any of these: Unit 919 is within 50 m of the place at [123, 123]; Unit 919 is destroyed or gone\n"
+           "  when Not all of these units are destroyed: Unit 908, Unit 909, Unit 910, Unit 911 and 8 more\n"
+           "  - Raise a silent alarm\n"});
+    Check({"none of them, which the game answers in its own way", "real[3] aPoint;",
+           "aPoint[0] = 1000.0;\naPoint[1] = -1000.0;\naPoint[2] = 0.0;\n"
+           "if (inArea(166,aPoint,50.0,0)) then\nGeneralAlarm = TRUE;\nendif;",
+           "no rules: line 7: inarea(166,apoint,50,0)"});
+    Check({"one by its number, never counted as gone", "",
+           "if (NumWithdrawn(896) == 1) then\nGeneralAlarm = TRUE;\nendif;", ""});
+    Check({"one by its number, destroyed or gone", "",
+           "if (NumDeadorFled(896) == 1) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when Unit 896 is destroyed\n"
+           "  - Raise a silent alarm\n"});
+    Check({"a building among the lost", "", "if (NumDead(4200) == 1) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Raise a silent alarm\n"});
+    Check({"one of the player's lost", "", "if (NumDead(530) == 1) then\nGeneralAlarm = TRUE;\nendif;",
+           "no rules: line 3: how many are lost of a unit that the player brings"});
+}
+
+/// <summary>A gate in ruins stands open, a script can't damage one, and its damage isn't told as that of others.</summary>
+TEST_CASE("script events: a gate is asked and damaged as the game does it")
+{
+    Check({"open, in ruins too", "", "if (isGateOpen(4400)) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when #4400 is open\n"
+           "  - Raise a silent alarm\n"});
+    Check({"damaged", "", "if (isDead(4200)) then\nsetObjectDamage(4400,100);\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Raise a silent alarm\n"});
+    Check({"asked for its damage", "", "if (getObjectDamage(4400) > 50) then\nGeneralAlarm = TRUE;\nendif;",
+           "no rules: line 3: (getobjectdamage(4400) > 50)"});
+}
+
+/// <summary>What the game does to a group, to a unit's side or to a stopped train isn't what it does to one unit.</summary>
+TEST_CASE("script events: what the game doesn't do, no event does")
+{
+    Check({"a group brought in by its number", "",
+           "if (isDead(4200)) then\nobjectCreate(168);\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Raise a silent alarm\n"});
+    Check({"a group woken", "", "if (isDead(4200)) then\nsetObjectActive(165,TRUE);\nendif;",
+           "no rules: line 4: setobjectactive(165,true)"});
+    Check({"a unit's side as it is taken", "",
+           "if ((isCaptured(896) == 1) and (objectSide(896) == inner_sphere)) then\nGeneralAlarm = TRUE;\nendif;",
+           "no rules: line 3: (objectside(896) == 1)"});
+    Check({"a contact of another kind", "", "if (isDead(4200)) then\nsetPotentialContact(4208,3);\nendif;",
+           "no rules: line 4: setpotentialcontact(4208,3)"});
+    Check({"a timer of next to no time", "", "if (isDead(4200)) then\nsetTimer(scenario_timer_1,0.3);\nendif;",
+           "no rules: line 4: settimer(7,0.3)"});
+    Check({"by its commander's number, and from 1", "",
+           "if (isDead(getVehicleID(1,1,0)) and isDead(VehicleID(165,1,1))) then\nGeneralAlarm = TRUE;\nendif;",
+           "Once\n"
+           "  when Unit 908 is destroyed\n"
+           "  when Unit 896 is destroyed\n"
+           "  - Raise a silent alarm\n"});
+}
+
+/// <summary>
+/// A script that goes by a counter calls its strikes as fast as the game draws, which an event does that happens all the
+/// while; one that is given to the enemy each time that the player takes it happens each time.
+/// </summary>
+TEST_CASE("script events: what comes again as soon as it may isn't held back")
+{
+    Check({"strikes by a counter", "static integer Turn;",
+           "Turn = Turn + 1;\nif ((inHotSpot(player_force,1000.0,-1000.0,50.0)) and (Turn == 5)) then\n"
+           "callStrikeEx(508,-1,1000.0,-1000.0,0.0,TRUE,8.0);\nendif;\nif (Turn == 40) then\nTurn = 0;\nendif;",
+           "All the while\n"
+           "  when The mission begins\n"
+           "  - Add 1 to the counter \"Turn\"\n"
+           "All the while\n"
+           "  when One of the player's units is within 50 m of the place at [123, 123]\n"
+           "  when The counter \"Turn\" is 5\n"
+           "  - Have the enemy call a small artillery strike on the place at [123, 123], in 8 seconds\n"
+           "All the while\n"
+           "  when The counter \"Turn\" is 40\n"
+           "  - Set the counter \"Turn\" to 0\n"});
+    Check({"strikes that nothing holds back", "",
+           "if (inHotSpot(player_force,1000.0,-1000.0,50.0)) then\n"
+           "callStrikeEx(508,-1,1000.0,-1000.0,0.0,TRUE,8.0);\nendif;",
+           "no events: what is said, called or given again and again"});
+}
+
+/// <summary>An event decides an objective once. A script that gives it another end later stays a script.</summary>
+TEST_CASE("script events: an objective that gets another end stays in the script")
+{
+    constexpr std::string_view Done =
+        "if (isDead(4200) and (checkObjectiveStatus(0) == 0)) then\nSetObjectiveStatus(0,SUCCESS);\nendif;\n";
+    Check({"another end later", "",
+           std::format("{}if (isDead(4208)) then\nSetObjectiveStatus(0,FAILED);\nendif;", Done),
+           "no rules: line 7: objective 1 gets another end"});
+    Check({"only while it has none", "",
+           std::format("{}if (isDead(4208) and (checkObjectiveStatus(0) == 0)) then\n"
+                       "SetObjectiveStatus(0,FAILED);\nendif;",
+                       Done),
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Mark objective 1 (destroy all enemies) as done, without a voice or music\n"
+           "Once\n"
+           "  when #4208 is destroyed\n"
+           "  - Mark objective 1 (destroy all enemies) as failed, without a voice or music\n"});
+    Check({"as the player has nobody left", "",
+           std::format("{}if (PlayerForceDead) then\nSetObjectiveStatus(0,FAILED);\nendif;", Done),
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Mark objective 1 (destroy all enemies) as done, without a voice or music\n"
+           "All the while\n"
+           "  when All of the player's units are destroyed or gone\n"
+           "  - Mark objective 1 (destroy all enemies) as failed, without a voice or music\n"});
 }
 
 #endif

@@ -919,6 +919,48 @@ TEST_CASE("Events box: a solo mission's place is shown to one side")
     CHECK_EQ(Said(act, mission), "Show the player the map within 100 m of the depot");
 }
 
+/// <summary>
+/// A solo mission's condition near a place counts units that are awake, or any, wherever they are: units by name, or one of
+/// a side.
+/// </summary>
+TEST_CASE("Events box: units near a place are counted in any state where a solo mission's condition says so")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Kind = "Units are near a place";
+    constexpr int32_t AllOfThem = 0;
+    const MCEditorTestGame game("events-edit-any-state");
+    const Map map(SoloText);
+    EventsEdit edit(map.Get());
+    EventPartEdit near = edit.editLine(0, EventList::When, std::nullopt);
+    near.setKind(KindNamed(near, Kind));
+    CHECK_EQ(Listed(SettingOf(near, EventSettingId::Awake).choices), "Units that are awake\nUnits in any state\n");
+    CHECK_EQ(SettingOf(near, EventSettingId::Awake).value.value_or(-1), 0);
+    CHECK(!Said(near, edit.mission()).contains("in any state"));
+    near.setValue(EventSettingId::Awake, 1);
+    CHECK_EQ(SettingOf(near, EventSettingId::Awake).value.value_or(-1), 1);
+    CHECK(Said(near, edit.mission()).ends_with(", in any state"));
+    CHECK(std::get<MCEventCondition>(near.part()).IsAnyState);
+    edit.setLine(0, EventList::When, std::nullopt, near.part());
+    const MCMissionReading reading = MCReadMission(MCMissionText(edit.mission()));
+    CHECK_EQ(LinesOf(reading.Mistakes), "");
+    CHECK(reading.Mission.Events == edit.events());
+
+    // All of a side are only counted awake.
+    near.setValue(EventSettingId::HowMany, AllOfThem);
+    CHECK(!std::ranges::contains(near.settings(), EventSettingId::Awake, &EventSetting::id));
+    CHECK(!std::get<MCEventCondition>(near.part()).IsAnyState);
+
+    const Map match(MatchText);
+    const EventsEdit others(match.Get());
+    EventPartEdit theirs = others.editLine(0, EventList::When, std::nullopt);
+    theirs.setKind(KindNamed(theirs, Kind));
+    CHECK(!std::ranges::contains(theirs.settings(), EventSettingId::Awake, &EventSetting::id));
+}
+
 /// <summary>A train's speed is offered where the mission has trains, and by their numbers.</summary>
 TEST_CASE("Events box: a train's speed is set in a mission that has trains")
 {

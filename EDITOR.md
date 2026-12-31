@@ -1028,7 +1028,7 @@ A solo mission also has these conditions:
 | **A counter has a number** | The counter has this number, or more, or less. |
 | **A timer runs out** | The timer is at 0, or it has this time left or less. |
 | **The alarm was raised** | The alarm of the base started. You can set the number of seconds since then. |
-| **A gate is open or closed** | The gate is open, or it is closed. |
+| **A gate is open or closed** | The gate is open, or it is closed. A destroyed gate is open. |
 | **All of these** | All of a list of conditions are true. Use it in **Any of these**. |
 
 ### Actions of an Event
@@ -2163,8 +2163,9 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"always"` | `true` lets the event occur again and again while `"when"` is true. Only a solo mission has it, and an event cannot also have `"again"`. |
 
 An event with `"always"` can have the actions that keep something as it is, such as `"gate"`, `"power"` and `"switch"`. It
-cannot have `"wait"`, `"say"`, `"voice"`, `"orders"`, `"strike"`, `"earthquake"`, `"support"`, `"salvage"`, or `"bring in"`
-with `"asleep"`. It also cannot have `"chance"` in `"only if"`.
+cannot have `"wait"`, `"say"`, `"voice"`, `"orders"`, `"earthquake"`, `"support"`, `"salvage"`, or `"bring in"` with
+`"asleep"`. It also cannot have `"chance"` in `"only if"`. For a `"strike"`, put a counter, a timer or a switch in
+`"when"`: without it, the event calls a strike for each picture that the game draws.
 
 A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host. Each
 computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
@@ -2206,7 +2207,7 @@ A solo mission also has these conditions:
 | `"counter": "captures"`, `"is": "at least"`, `"number": 2` | The counter has 2 or more. `"at most"` and `"exactly"` are also possible. |
 | `"timer": "help"` | The timer is at 0. With `"left": 10`, it has 10 seconds or less. |
 | `"alarm": "raised"`, `"seconds": 5` | The alarm of the base started 5 seconds before. `"not raised"` is also possible. |
-| `"gate": "south gate"`, `"is": "open"` | The gate is open. `"closed"` is also possible. |
+| `"gate": "south gate"`, `"is": "open"` | The gate is open. A destroyed gate is open. `"closed"` is also possible. |
 | `"all of": [...]` | All the conditions in the list are true. |
 
 - `"units lost"` can have a list of the names of units. Without `"at least"`, all the units are necessary. For a force that
@@ -2214,6 +2215,8 @@ A solo mission also has these conditions:
 - In a solo mission, `"near"` can have the name of a unit. With `"train": 1` in place of `"who"`, it is the first train.
 - `"destroyed"` with `"train": 1` has the numbers of the cars, such as `[2, 3]`.
 - `"units left"` with `"awake": true` counts the units that have power, and the units that come into the battle later.
+- In a solo mission, `"near"` with `"any state": true` also counts units that are asleep, destroyed, or not in the battle.
+  For a force, it is about one unit, and that unit must be in the battle and awake, or destroyed.
 - `"near"` can also have a position, such as `[120, 140]`.
 - For `"near"`, `"within"` sets the distance, from 1 to 5,000 meters.
 - For `"near"` and `"fighting"`, `"at least"` sets how many units are necessary. `"all"` is all of them.

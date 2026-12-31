@@ -452,7 +452,9 @@ namespace
 
         std::string Near(const MCEventCondition& ask, Says says) const
         {
-            return UnitsAre(ask, says, std::format("within {} m of {}", ask.Within, PlaceOf(ask.Things)));
+            return UnitsAre(ask, says,
+                            std::format("within {} m of {}{}", ask.Within, PlaceOf(ask.Things),
+                                        ask.IsAnyState ? ", in any state" : ""));
         }
 
         /// <summary>How many of the units <paramref name="ask"/> is about are <paramref name="where"/>, or fighting.</summary>

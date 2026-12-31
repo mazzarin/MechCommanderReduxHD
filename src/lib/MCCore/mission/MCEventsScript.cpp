@@ -294,6 +294,23 @@ namespace
                 return;
             }
 
+            if (ask.IsAnyState)
+            {
+                // The nearest of a side; more than any distance where nobody is.
+                const auto isNear = [&ask](std::string_view who)
+                { return std::format("distanceToPosition({}, Place) <= {}.0", who, ask.Within); };
+
+                if (!ask.Who.Force.empty())
+                {
+                    Met(isNear(ask.Who.Force));
+                    return;
+                }
+
+                Count(ask.Who.Parts, isNear);
+                Met(std::format("Count >= {}", (std::max)(Wanted(ask.Number, ask.Who.Parts), 1)));
+                return;
+            }
+
             if (!ask.Who.Force.empty())
             {
                 const auto inArea = [&ask](int32_t number)
@@ -474,10 +491,8 @@ namespace
                 case MCEventAsk::Gate:
                 {
                     const int32_t part = ask.Parts.empty() ? 0 : ask.Parts.front();
-                    // One in ruins is neither.
-                    Met(part == 0
-                            ? "FALSE"
-                            : std::format("(isAlive({0})) AND ({1}isGateOpen({0}))", part, ask.IsDone ? "" : "NOT "));
+                    // One in ruins stands open.
+                    Met(part == 0 ? "FALSE" : std::format("{}isGateOpen({})", ask.IsDone ? "" : "NOT ", part));
                     break;
                 }
                 case MCEventAsk::Not:

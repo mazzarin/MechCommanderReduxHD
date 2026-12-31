@@ -94,6 +94,8 @@ struct MCScriptAsk
     MCUnitLoss Loss = MCUnitLoss::Destroyed;
     /// <summary>Whether units that are asleep don't count among those left.</summary>
     bool IsAwake = false;
+    /// <summary>Whether a unit is near in any state, even asleep or destroyed.</summary>
+    bool IsAnyState = false;
     /// <summary>The variable of a switch, counter or timer (MCKeptNames).</summary>
     std::string Variable;
     /// <summary>Whether an objective is done, or failed; a switch is on; the alarm was raised; a gate stands open.</summary>

@@ -524,8 +524,15 @@ std::set<std::string> ScriptConditions::statesIn(const MCEventCondition& ask)
             states.emplace(ALARM_STATE);
             break;
         case MCEventAsk::Near:
-            states.emplace(AWAKE_STATE);
+        {
+            // Where a unit is, is known asleep too; of a side, that of those that are awake.
+            if (!ask.IsAnyState || ask.Force.has_value())
+            {
+                states.emplace(AWAKE_STATE);
+            }
+
             break;
+        }
         case MCEventAsk::UnitsLeft:
         {
             if (ask.IsAwake)

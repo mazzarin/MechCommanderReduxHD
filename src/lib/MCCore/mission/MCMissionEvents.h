@@ -307,6 +307,11 @@ struct MCEventCondition
     bool IsDone = true;
     /// <summary>Whether only units that are awake count among those left.</summary>
     bool IsAwake = false;
+    /// <summary>
+    /// Whether a unit counts as near in any state: asleep, without power, destroyed or gone, where it is, as a script's
+    /// distance to it does. Of a whole side, those in play that aren't asleep.
+    /// </summary>
+    bool IsAnyState = false;
     /// <summary>The event it comes after, or the name of the switch, counter or timer.</summary>
     std::string Event;
     /// <summary>What any of is needed, or the one that must not be so.</summary>
@@ -385,8 +390,8 @@ struct MCMissionEvent
     /// <summary>Whether it can happen more than once: each time its "when" becomes true.</summary>
     bool Again = false;
     /// <summary>
-    /// Whether it happens all the while its "when" and its "only if" are true, each time the game looks (some 15 times a
-    /// second): a solo mission's alone. It has no waits.
+    /// Whether it happens all the while its "when" and its "only if" are true, each time the game looks, once for each
+    /// picture it draws: a solo mission's alone. It has no waits.
     /// </summary>
     bool Always = false;
 

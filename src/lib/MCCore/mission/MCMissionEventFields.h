@@ -49,6 +49,7 @@ namespace MCMissionFields
     inline constexpr std::string_view SilentKey = "silent";
     inline constexpr std::string_view HiddenKey = "hidden";
     inline constexpr std::string_view AwakeKey = "awake";
+    inline constexpr std::string_view AnyStateKey = "any state";
     inline constexpr std::string_view AsleepKey = "asleep";
     /// <summary>For "at least": every one of them.</summary>
     inline constexpr std::array<std::string_view, 1> AllWord = {"all"};
@@ -158,6 +159,7 @@ namespace MCMissionFields
 
                 io.WordOrNames(WhoKey, ask.Force, ask.Units, forces, MCEventLimit::Things);
                 io.WordOrNumber(AtLeastKey, ask.Number, AllWord, AllNumber, MCEventLimit::Units, 1);
+                io.Flag(AnyStateKey, ask.IsAnyState);
                 break;
             }
             case MCEventAsk::UnitsLeft:

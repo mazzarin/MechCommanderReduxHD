@@ -153,7 +153,7 @@ namespace
 
         /// <summary>
         /// Notes what an event that happens all the while can't be or do: over in a moment, it would be said, sounded or
-        /// called some 15 times a second.
+        /// called each time the game looks. A strike can be, where a counter, a timer or a switch holds it.
         /// </summary>
         void Always(const std::string& path, const MCMissionEvent& event)
         {
@@ -171,9 +171,9 @@ namespace
                 Note(at, std::format("an event has {} or \"again\", not both", Quoted(AlwaysKey)));
             }
 
-            constexpr std::array<MCEventAct, 8> Once = {MCEventAct::Wait,    MCEventAct::Say,    MCEventAct::Voice,
-                                                        MCEventAct::Orders,  MCEventAct::Strike, MCEventAct::Earthquake,
-                                                        MCEventAct::Support, MCEventAct::Salvage};
+            constexpr std::array<MCEventAct, 7> Once = {MCEventAct::Wait,   MCEventAct::Say,        MCEventAct::Voice,
+                                                        MCEventAct::Orders, MCEventAct::Earthquake, MCEventAct::Support,
+                                                        MCEventAct::Salvage};
 
             for (size_t i = 0; i < event.Do.size(); i++)
             {
@@ -186,6 +186,14 @@ namespace
                     Note(std::format("{}/{}/{}", path, DoKey, i + 1),
                          std::format("an event with {} can't have {}", Quoted(AlwaysKey),
                                      Quoted(isAsleep ? AsleepKey : MCEventWords::Acts[static_cast<size_t>(act.Act)])));
+                }
+
+                if (act.Act == MCEventAct::Strike && !std::ranges::any_of(event.When, IsKept))
+                {
+                    Note(std::format("{}/{}/{}", path, DoKey, i + 1),
+                         std::format("an event with {} needs a counter, a timer or a switch in {} for its {}",
+                                     Quoted(AlwaysKey), Quoted(WhenKey),
+                                     Quoted(MCEventWords::Acts[static_cast<size_t>(act.Act)])));
                 }
             }
 
@@ -211,6 +219,12 @@ namespace
                                      Quoted(MCEventWords::Acts[static_cast<size_t>(MCEventAct::Salvage)])));
                 }
             }
+        }
+
+        /// <summary>Whether <paramref name="ask"/> is about what the events themselves keep.</summary>
+        static bool IsKept(const MCEventCondition& ask)
+        {
+            return ask.Ask == MCEventAsk::Switch || ask.Ask == MCEventAsk::Counter || ask.Ask == MCEventAsk::Timer;
         }
 
         static bool AsksChance(const std::vector<MCEventCondition>& asks)
@@ -380,6 +394,18 @@ namespace
                     if (ask.Train > 0)
                     {
                         Train(path, TrainKey, ask.Train);
+                    }
+
+                    if (ask.IsAnyState)
+                    {
+                        OnlyForSolo(path, AnyStateKey);
+
+                        // How far a side is, the game says of its nearest.
+                        if (ask.Force.has_value() && ask.Number != 1)
+                        {
+                            Note(path, std::format("{} is for one unit of a side, or for units by name",
+                                                   Quoted(AnyStateKey)));
+                        }
                     }
 
                     break;
@@ -847,7 +873,7 @@ namespace
                 case MCEventAsk::AllOf:
                     return WhyNotAll(ask.Among);
                 case MCEventAsk::Near:
-                    return ask.Train > 0 ? std::nullopt : WhyNotIn(ask);
+                    return ask.Train > 0 || ask.IsAnyState ? std::nullopt : WhyNotIn(ask);
                 case MCEventAsk::Fighting:
                     return WhyNotIn(ask);
                 case MCEventAsk::Switch:

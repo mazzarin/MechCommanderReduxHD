@@ -282,6 +282,7 @@ namespace
                     ask.Within = 1 + Pick(500);
                     ask.Number = Pick(4);
                     force();
+                    ask.IsAnyState = !_match && Pick(2) == 0 && (!ask.Force.has_value() || ask.Number == 1);
                     break;
                 }
                 case MCEventAsk::UnitsLeft:
@@ -1923,6 +1924,25 @@ TEST_CASE("a solo mission's events with switches, lost units and salvage say wha
              "starts: an event has \"always\" or \"again\", not both");
     CHECK_EQ(mistakesWith("{ \"switch\": \"ready\", \"is\": \"on\" } }", "{ \"voice\": \"objective complete\" } }"),
              "starts: an event with \"always\" can't have \"voice\"");
+    // A strike as often as the game looks, where something of the events' own holds it.
+    CHECK_EQ(mistakesWith("{ \"switch\": \"ready\", \"is\": \"on\" } }", "{ \"strike\": [50, 50] } }"),
+             "starts: an event with \"always\" needs a counter, a timer or a switch in \"when\" for its \"strike\"");
+    CHECK_EQ(
+        mistakesWith(
+            "\"when\": { \"time\": \"0:01\" }, \"always\": true, \"do\": { \"switch\": \"ready\", \"is\": \"on\" }",
+            "\"when\": { \"counter\": \"zone\", \"is\": \"exactly\", \"number\": 4 }, \"always\": true, "
+            "\"do\": [{ \"strike\": [50, 50] }, { \"switch\": \"ready\", \"is\": \"on\" }, "
+            "{ \"counter\": \"zone\", \"change\": \"add\", \"number\": 1 }]"),
+        "");
+    // How far a side is, the game says of its nearest unit alone.
+    constexpr std::string_view Lost = "{ \"units lost\": \"enemy\", \"how\": \"withdrawn\", \"at least\": 1 }";
+    CHECK_EQ(mistakesWith(Lost, "{ \"near\": [50, 50], \"who\": \"enemy\", \"any state\": true }"), "");
+    CHECK_EQ(
+        mistakesWith(Lost, "{ \"near\": [50, 50], \"who\": [\"scout\"], \"at least\": \"all\", \"any state\": true }"),
+        "");
+    CHECK_EQ(
+        mistakesWith(Lost, "{ \"near\": [50, 50], \"who\": \"enemy\", \"at least\": \"all\", \"any state\": true }"),
+        "falls: \"any state\" is for one unit of a side, or for units by name");
     CHECK_EQ(mistakesWith("{ \"end mission\": \"won\" }", "{ \"salvage\": \"scout\" }"),
              "falls: \"salvage\" needs its parts");
     CHECK_EQ(mistakesWith("{ \"end mission\": \"won\" }", "{ \"salvage\": \"scout\", \"parts\": { \"Laser\": 1 } }"),
@@ -1984,6 +2004,10 @@ TEST_CASE("a match's events have no gate as it is, no hidden side and no silent 
                                      R"("events": { "acts": { "when": { "units left": "team 1", "at most": 0,)"
                                      R"( "awake": true }, "do": { "alarm": "on" } } },)")),
              "5: acts: \"awake\" is for a solo mission");
+    CHECK_EQ(MistakesWith(Title, std::string(Title).append(
+                                     R"("events": { "acts": { "when": { "near": [50, 50], "who": "team 1",)"
+                                     R"( "any state": true }, "do": { "alarm": "on" } } },)")),
+             "5: acts: \"any state\" is for a solo mission");
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

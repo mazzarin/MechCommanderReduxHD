@@ -322,12 +322,56 @@ namespace
             findPrizes(steps);
             readStart();
             findGiven(_passSteps);
+            findLosses(_passSteps);
             readEnding(ending);
             readPasses();
+
+            if (_asksOfPrizes && _hasUnsurePrizes)
+            {
+                fail("how many are lost of the units that may be captured by then");
+            }
+
+            checkDecisions();
+
             return std::move(_read);
         }
 
     private:
+        /// <summary>
+        /// Checks that no objective that is decided gets another end, which an event leaves: but where the player has nobody
+        /// left, and the mission is lost.
+        /// </summary>
+        void checkDecisions() const
+        {
+            const auto isOfLost = [](const MCEventCondition& ask)
+            { return ask.Ask == MCEventAsk::UnitsLost && ask.Force == MCEventForce::First && ask.Number == 0; };
+
+            for (const ScriptRule& rule : _read.passes)
+            {
+                for (const MCEventAction& act : rule.does)
+                {
+                    const auto isOther = [&act](const MCEventAction& one)
+                    { return one.Act == act.Act && one.Number == act.Number && one.IsFirst != act.IsFirst; };
+                    const auto decidesOther = [&isOther](const ScriptRule& one)
+                    { return std::ranges::any_of(one.does, isOther); };
+
+                    if (act.Act != MCEventAct::Objective || std::ranges::none_of(_read.passes, decidesOther) ||
+                        std::ranges::any_of(rule.when, isOfLost))
+                    {
+                        continue;
+                    }
+
+                    const Conditions decided = {
+                        {.Ask = MCEventAsk::Objective, .Number = act.Number, .IsDone = !act.IsFirst}};
+
+                    if (!isNever(withKnown(allOf(rule.when), decided)))
+                    {
+                        fail(std::format("objective {} gets another end", act.Number));
+                    }
+                }
+            }
+        }
+
         // What is a variable of which kind.
 
         /// <summary>The first check, "if (NOT CarriedPartStarted) then", is the start.</summary>
@@ -447,6 +491,29 @@ namespace
             };
 
             eachValue(steps, take);
+        }
+
+        /// <summary>
+        /// Finds those of <see cref="_alignments"/> that a pass gives the enemy's side: of a building that was the player's.
+        /// </summary>
+        void findLosses(const std::vector<ScriptStep>& steps)
+        {
+            for (const ScriptStep& step : steps)
+            {
+                if (step.kind == ScriptStep::Kind::Set && step.target.kind == Kind::Name &&
+                    _alignments.contains(step.target.word))
+                {
+                    const ScriptValue value = reduced(step.value);
+
+                    if (isNumber(value) && value.number == -INNER_SPHERE)
+                    {
+                        _losses.insert(step.target.word);
+                    }
+                }
+
+                findLosses(step.then);
+                findLosses(step.otherwise);
+            }
         }
 
         /// <summary>Finds the units that the script lets be captured, "setCaptureable(getVehicleID(CLAN_FORCE,1,0),TRUE)".</summary>
@@ -811,7 +878,9 @@ namespace
 
             if (call.word == "getvehicleid" && numbers(3))
             {
-                return ScriptValue::ofNumber(MCUnitPartId(at(0) - FIRST_FORCE, at(1), at(2)));
+                // By a force's number, or its commander's.
+                return ScriptValue::ofNumber(
+                    MCUnitPartId(at(0) >= FIRST_FORCE ? at(0) - FIRST_FORCE : at(0), at(1), at(2)));
             }
 
             // A building by its map block and tile there, the first of them.
@@ -824,9 +893,11 @@ namespace
             {
                 const std::optional<std::pair<int32_t, int32_t>> group = groupOf(at(0));
 
+                // The last number says whether the first of a group is 0 or 1.
                 if (group.has_value())
                 {
-                    return ScriptValue::ofNumber(MCUnitPartId(group->first, group->second, at(1)));
+                    return ScriptValue::ofNumber(
+                        MCUnitPartId(group->first, group->second, at(1) - (at(2) != 0 ? 1 : 0)));
                 }
             }
 
@@ -1220,13 +1291,63 @@ namespace
 
             Conditions asks;
 
+            // "(isCaptured(HQ) == 1) AND (objectSide(HQ) <> HQAlignment)", of a building that the enemy takes from the player,
+            // and that the script gives back to the enemy each time the player has it again.
+            const auto isLoss = [&](const ScriptValue& one)
+            {
+                return one.isTwo("<>") && one.of[0].isCall("objectside") && one.of[1].kind == Kind::Name &&
+                       _losses.contains(one.of[1].word) && has("iscaptured", one.of[0].of.front());
+            };
+
+            const auto asksOfLoss = [&](const ScriptValue& one)
+            {
+                const ScriptValue& asked = one.isTwo("==") && isYes(one.of[1]) ? one.of[0] : one;
+                return asked.isCall("iscaptured") &&
+                       std::ranges::any_of(all, [&](const ScriptValue* const other)
+                                           { return isLoss(*other) && other->of[0].of.front() == asked.of.front(); });
+            };
+
             for (const ScriptValue* const one : all)
             {
+                if (asksOfLoss(*one))
+                {
+                    continue;
+                }
+
+                if (isLoss(*one))
+                {
+                    const std::string& name = one->of[1].word;
+                    const Who who = whoOf(one->of[0].of.front());
+                    const auto first = _firstSides.find(name);
+
+                    if (!who.thing.has_value() || first == _firstSides.end() || !isNumber(first->second) ||
+                        first->second.number != INNER_SPHERE)
+                    {
+                        fail(*one);
+                    }
+
+                    const auto taken = [&](bool isBefore, int32_t by)
+                    {
+                        return allOf({{.Ask = MCEventAsk::Switch, .IsDone = isBefore, .Event = takenName(name)},
+                                      {.Ask = MCEventAsk::Captured, .Things = {*who.thing}, .Force = by}});
+                    };
+
+                    asks.push_back({.Ask = MCEventAsk::Switch, .IsDone = false, .Event = goneName(name)});
+                    asks.push_back(anyOf({taken(false, MCEventForce::Second), taken(true, MCEventForce::First)}));
+                    continue;
+                }
+
                 if ((one->isTwo("<>") || one->isTwo("==")) && one->of[0].isCall("objectside") &&
                     has("iscaptured", one->of[0].of.front()))
                 {
                     const ScriptValue& side = one->of[1];
                     const bool isNot = one->word == "<>";
+
+                    // A vehicle that is taken stays of the side it was of.
+                    if (isUnit(one->of[0].of.front()))
+                    {
+                        fail(*one);
+                    }
 
                     if (side.kind == Kind::Name && _alignments.contains(side.word) && isNot)
                     {
@@ -1860,6 +1981,13 @@ namespace
                 (value.word == "<=" || value.word == "=="))
             {
                 const Who who = whoOf(first.of.front());
+
+                // One by its own number is never counted as asleep.
+                if (who.isOne || who.thing.has_value())
+                {
+                    return notOf(alive(who, 1));
+                }
+
                 return who.isNobody()
                            ? always()
                            : MCEventCondition{
@@ -1877,11 +2005,22 @@ namespace
                 return always();
             }
 
+            // One that withdrew counts by its own number.
+            if (who.isOne || who.thing.has_value())
+            {
+                return many > 1 || who.isNobody() ? never() : notOf(countLost(who, MCUnitLoss::Destroyed, 1));
+            }
+
             const int32_t all = who.force.has_value() ? _world.strength[static_cast<size_t>(*who.force)]
                                                       : static_cast<int32_t>(who.units.size());
             const bool isPlayers = who.force == MCEventForce::First;
 
             // Those of the player are what they bring; those yet to come in are alive to the script.
+            if (isPlayers && _world.hasArrivals[static_cast<size_t>(MCEventForce::First)])
+            {
+                fail("how many of the player's units are alive while some have yet to come in");
+            }
+
             if (isPlayers || (who.force.has_value() && !_world.hasArrivals[static_cast<size_t>(*who.force)]))
             {
                 return notOf(
@@ -2019,6 +2158,14 @@ namespace
                 return always();
             }
 
+            // One by its own number is never counted as withdrawn, and a building only as destroyed.
+            if ((who.isOne || who.thing.has_value()) && loss != MCUnitLoss::Captured)
+            {
+                return many > 1 || loss == MCUnitLoss::Withdrawn || who.isNobody() ? never()
+                       : who.isPlayers ? throw NoWords{"how many are lost of a unit that the player brings"}
+                                       : lostOf(who, MCUnitLoss::Destroyed, 0);
+            }
+
             if (who.isNobody() || (!who.force.has_value() && std::ssize(who.units) < many))
             {
                 return never();
@@ -2109,6 +2256,12 @@ namespace
             {
                 const Who who = whoOf(call.of.front());
 
+                // The game doesn't say a gate's as that of others.
+                if (who.thing.has_value() && _world.isGate(static_cast<int32_t>(call.of.front().number)))
+                {
+                    fail(value);
+                }
+
                 // The game says none of a unit, whatever it has.
                 if (!who.thing.has_value() && !who.isNobody())
                 {
@@ -2156,6 +2309,8 @@ namespace
             // Of those that could be captured at some time, each by its own number.
             if (name == "numcapturedeadorfled")
             {
+                _asksOfPrizes = true;
+
                 Who who = whoOf(call.of.front());
                 const std::optional<int32_t> force = std::exchange(who.force, std::nullopt);
 
@@ -2201,6 +2356,7 @@ namespace
 
             if (name == "getstrikes" && sign == "<" && number == MostStrikes)
             {
+                _asksForRoom = true;
                 return always();
             }
 
@@ -2273,29 +2429,44 @@ namespace
                 fail(value);
             }
 
-            // How far away a unit is that sleeps is known too; an event's is near nothing until it wakes up. The other is as
-            // far from it.
-            const bool isOfSleeper = isSleeper(who);
-
-            if (isOfSleeper && (!isToObject || !isUnit(call.of[1]) || isSleeper(call.of[1])))
+            // How far away a unit is, the game knows in any state; of a group, the nearest of those that are in and awake.
+            if (isNumber(who) && who.number < MCFirstUnitPartId && !whoOf(who).force.has_value() &&
+                !isGroupFromStart(who))
             {
                 fail(value);
             }
 
-            const MCEventCondition near = isOfSleeper ? nearTo(value, call.of[1], placeOfPart(who), number, false)
-                                                      : nearTo(value, who, spot, number, false);
+            MCEventCondition near = nearTo(value, who, spot, number, 1);
+
+            if (near.Ask == MCEventAsk::Near && near.Train == 0)
+            {
+                near.IsAnyState = true;
+            }
+
             return isNear ? near : notOf(near);
+        }
+
+        /// <summary>Whether all the units of the group <paramref name="group"/> are in and awake from the start on.</summary>
+        bool isGroupFromStart(const ScriptValue& group) const
+        {
+            const std::optional<std::pair<int32_t, int32_t>> of = groupOf(static_cast<int32_t>(group.number));
+
+            for (int32_t slot = 0; of.has_value() && slot < MCUnitGroupSize; slot++)
+            {
+                const int32_t unit = MCUnitPartId(of->first, of->second, slot);
+
+                if (_world.unit(unit).has_value() && (!_world.isThere(unit) || _world.isAsleep(unit)))
+                {
+                    return false;
+                }
+            }
+
+            return of.has_value();
         }
 
         static bool isUnit(const ScriptValue& who)
         {
             return isNumber(who) && who.number >= MCFirstUnitPartId && who.number < MCFirstStructurePartId;
-        }
-
-        /// <summary>Whether <paramref name="who"/> is a unit that isn't awake from the mission's start on.</summary>
-        bool isSleeper(const ScriptValue& who) const
-        {
-            return isUnit(who) && _world.isAsleep(static_cast<int32_t>(who.number)) && !_awake.contains(who.number);
         }
 
         /// <summary>What chance gave, against <paramref name="number"/>: the counter that has it.</summary>
@@ -2339,7 +2510,7 @@ namespace
 
                 if (const std::optional<double> x = _world.railAcross(y); x.has_value())
                 {
-                    return trainNear(value, trainOf(of.of[0]), {.x = *x, .y = y}, past * Meters);
+                    return trainNear(value, trainOfEngine(of.of[0]), {.x = *x, .y = y}, past * Meters);
                 }
             }
 
@@ -2389,26 +2560,31 @@ namespace
             if (name == "inhotspot" && call.of.size() == 4 && isNumber(call.of[1]) && isNumber(call.of[2]) &&
                 isNumber(call.of[3]))
             {
-                return nearTo(call, call.of[0], {.x = call.of[1].number, .y = call.of[2].number}, call.of[3].number,
-                              false);
+                return nearTo(call, call.of[0], {.x = call.of[1].number, .y = call.of[2].number}, call.of[3].number, 1);
             }
 
             if (name == "iswithinarea" && call.of.size() == 3 && isNumber(call.of[2]))
             {
-                return nearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number, true);
+                return allNearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number);
             }
 
             if (name == "inarea" && call.of.size() == 4 && isNumber(call.of[2]) && isNumber(call.of[3]))
             {
-                const bool isAll = call.of[3].number < 0.0;
-                MCEventCondition near = nearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number, isAll);
+                constexpr double All = -1.0;
+                const double many = call.of[3].number;
 
-                if (near.Ask == MCEventAsk::Near && !isAll)
+                if (many == All)
                 {
-                    near.Number = static_cast<int32_t>(call.of[3].number);
+                    return allNearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number);
                 }
 
-                return near;
+                if (many < 1.0 || many > MCEventLimit::Units || std::trunc(many) != many)
+                {
+                    fail(call);
+                }
+
+                return nearTo(call, call.of[0], placeOfArray(call.of[1]), call.of[2].number,
+                              static_cast<int32_t>(many));
             }
 
             fail(call);
@@ -2440,7 +2616,15 @@ namespace
             // "ObjectPosition[ObjPos(HQ)]"
             if (list.kind == Kind::Place && list.word == "objectposition" && list.of.front().isCall("objpos"))
             {
-                return placeOfPart(reduced(list.of.front().of.front()));
+                const Spot spot = placeOfPart(reduced(list.of.front().of.front()));
+
+                // The game says the map's middle for what isn't there.
+                if (!isCar(ScriptValue::ofNumber(*spot.part)) && !thingAt(spot, list).has_value())
+                {
+                    fail(list);
+                }
+
+                return spot;
             }
 
             if (list.kind != Kind::Name)
@@ -2496,19 +2680,65 @@ namespace
             return unit.has_value() ? std::optional(MCEventThing{.Name = *unit}) : std::nullopt;
         }
 
+        /// <summary>
+        /// That all of <paramref name="who"/> are near: those that are in, awake and in working order, and one that isn't
+        /// destroyed is of them at all.
+        /// </summary>
+        MCEventCondition allNearTo(const ScriptValue& value, const ScriptValue& who, const Spot& spot,
+                                   double within) const
+        {
+            const Who them = whoOf(who);
+
+            if (them.isNobody() || them.isOne)
+            {
+                return nearTo(value, who, spot, within, 1);
+            }
+
+            // An event has a side's as the game does, but that one must be there.
+            if (them.force.has_value())
+            {
+                const auto force = static_cast<size_t>(*them.force);
+
+                if (force != MCEventForce::First && (_world.hasArrivals[force] || _world.hasSleepers[force]))
+                {
+                    fail(value);
+                }
+
+                return nearTo(value, who, spot, within, 0);
+            }
+
+            if (!isNumber(who) || !isGroupFromStart(who))
+            {
+                fail(value);
+            }
+
+            Conditions each;
+
+            for (const std::string& unit : them.units)
+            {
+                MCEventCondition near = nearTo(value, who, spot, within, 1);
+                near.Units = {unit};
+                each.push_back(anyOf({near, lostOf({.units = {unit}}, MCUnitLoss::DestroyedOrWithdrawn, 0)}));
+            }
+
+            each.push_back(notOf(lostOf(them, MCUnitLoss::Destroyed, 0)));
+            return allOf(each);
+        }
+
+        /// <summary>That <paramref name="many"/> of <paramref name="who"/> or more are near, or all of them for 0.</summary>
         MCEventCondition nearTo(const ScriptValue& value, const ScriptValue& who, const Spot& spot, double within,
-                                bool isAll) const
+                                int32_t many) const
         {
             // A train by any of its cars: its engine counts.
             if (isNumber(who) && who.number >= MCFirstTrainPartId)
             {
-                return trainNear(value, trainOf(who), spot, within);
+                return trainNear(value, trainOfEngine(who), spot, within);
             }
 
             // Any of the player's units: one that is asleep, as those yet to join them, is near nothing.
             const Who them = who.isCall(ANY_OF_PLAYER) ? Who{.force = MCEventForce::First} : whoOf(who);
 
-            if (them.isNobody() || !(within > 0.0))
+            if (them.isNobody() || within < 0.0)
             {
                 return never();
             }
@@ -2518,7 +2748,10 @@ namespace
                 fail(value);
             }
 
-            if (!spot.part.has_value() && _world.isPastEveryCorner(*spot.x, *spot.y, within))
+            // One of the player's units is always there.
+            const bool isAlwaysThere = them.force == MCEventForce::First && many <= 1;
+
+            if (isAlwaysThere && !spot.part.has_value() && _world.isPastEveryCorner(*spot.x, *spot.y, within))
             {
                 return always();
             }
@@ -2531,14 +2764,18 @@ namespace
             }
 
             // As far as from one end of the map to the other: twice from its middle.
-            if (_world.isPastEveryCorner(0.0, 0.0, within / 2.0))
+            const bool isWholeMap = _world.isPastEveryCorner(0.0, 0.0, within / 2.0);
+
+            if (isAlwaysThere && isWholeMap)
             {
                 return always();
             }
 
-            const auto meters = static_cast<int32_t>(std::lround(within));
+            const auto meters = isWholeMap ? (std::min)(MCEventLimit::Within, static_cast<int32_t>(within))
+                                           : static_cast<int32_t>(std::lround(within));
 
-            if (meters < 1 || meters > MCEventLimit::Within)
+            if (meters < 1 || meters > MCEventLimit::Within ||
+                (isWholeMap && !_world.isPastEveryCorner(0.0, 0.0, meters / 2.0)))
             {
                 fail(value);
             }
@@ -2548,7 +2785,7 @@ namespace
                     .Force = them.force,
                     .Units = them.units,
                     .Within = meters,
-                    .Number = isAll && (them.force.has_value() || them.units.size() > 1) ? 0 : 1};
+                    .Number = many};
         }
 
         /// <summary>The number of the train that has the car <paramref name="car"/>.</summary>
@@ -2558,6 +2795,19 @@ namespace
                 isNumber(car) ? (static_cast<int32_t>(car.number) - MCFirstTrainPartId) / MCTrainPartIds + 1 : 0;
 
             if (!isNumber(car) || car.number < MCFirstTrainPartId || !_world.trains.contains(train))
+            {
+                fail(car);
+            }
+
+            return train;
+        }
+
+        /// <summary>The train whose engine is <paramref name="car"/>: where another car is, no event knows.</summary>
+        int32_t trainOfEngine(const ScriptValue& car) const
+        {
+            const int32_t train = trainOf(car);
+
+            if (static_cast<int32_t>(car.number) != MCFirstTrainPartId + (train - 1) * MCTrainPartIds)
             {
                 fail(car);
             }
@@ -3812,10 +4062,21 @@ namespace
             {
                 if (_isStart)
                 {
+                    _firstSides.insert_or_assign(name, value);
                     return;
                 }
 
                 const bool isGone = isNumber(value) && value.number == NO_SIDE;
+
+                const double taken = _losses.contains(name) ? -INNER_SPHERE : INNER_SPHERE;
+
+                // It is the player's then, or the enemy's: by the building's side, or in so many words.
+                if (!isGone && !(isNumber(value) && value.number == taken) &&
+                    (_losses.contains(name) || !value.isCall("objectside")))
+                {
+                    fail(std::format("{} = {}", name, textOf(value)));
+                }
+
                 add({.Act = MCEventAct::Switch, .Named = isGone ? goneName(name) : takenName(name)}, when, step.line);
                 return;
             }
@@ -4015,6 +4276,17 @@ namespace
                     fail("too much");
                 }
 
+                // Of what isn't there, the place stays what it was; of a group, the game has none.
+                if (isNumber(part) && !isCar(part) && !thingAt(placeOfPart(part), part).has_value())
+                {
+                    if (part.number < MCFirstUnitPartId)
+                    {
+                        fail(call);
+                    }
+
+                    return;
+                }
+
                 for (int32_t way = 0; way < 3; way++)
                 {
                     _now.insert_or_assign(std::format("{}[{}]", call.of[1].word, way),
@@ -4046,9 +4318,12 @@ namespace
 
             std::vector<MCEventAction> acts = actsOf(with);
 
-            if (with.isCall("setobjectactive") && isUnit(with.of.front()) && isFromStart(when) && truthAt(with, 1))
+            // Which units may be captured by then, a check says, or a call that no longer lets one be.
+            if (with.isCall("setcaptureable") && isUnit(with.of.front()))
             {
-                _awake.insert(with.of.front().number);
+                const std::optional<std::string> unit = _world.unit(static_cast<int32_t>(with.of.front().number));
+                _hasUnsurePrizes = _hasUnsurePrizes || !unit.has_value() || !_prizes.contains(*unit) ||
+                                   !truthAt(with, 1) || !(_isStart ? when.empty() : isFromStart(when));
             }
 
             // How the mission ends, where the script says it in its own way.
@@ -4074,8 +4349,13 @@ namespace
             }
 
             // What was captured gives its parts to the player as the event puts them in it.
-            if (with.isCall("setsalvagestatus") && !_rules.empty())
+            if (with.isCall("setsalvagestatus"))
             {
+                if (_rules.empty())
+                {
+                    fail(with);
+                }
+
                 const auto isIn = [&](const MCEventAction& act)
                 { return act.Act == MCEventAct::Salvage && act.Things == std::vector{prizeOf(with)}; };
                 const std::vector<MCEventAction>& last = _rules.back().does;
@@ -4332,7 +4612,8 @@ namespace
                 }
 
                 // The game takes a whole number for next to no time.
-                if (numberAt(call, 1) < 0.0 || !call.of[1].isReal)
+                if (numberAt(call, 1) < 0.0 || !call.of[1].isReal ||
+                    (numberAt(call, 1) > 0.0 && std::lround(numberAt(call, 1)) == 0))
                 {
                     fail(call);
                 }
@@ -4381,6 +4662,12 @@ namespace
             // What a captured crate's commander gets is the player's: nobody else takes one.
             if (name == "addstrikes" && (call.of[0].isCall("objectcommander") || numberAt(call, 0) == 0.0))
             {
+                // The event looks whether there is room.
+                if (!_asksForRoom)
+                {
+                    fail(call);
+                }
+
                 constexpr int32_t ByChance = static_cast<int32_t>(MCEventWords::Supports.size()) - 1;
                 const bool isByChance = call.of[1].isCall("random") || call.of[1].isCall(DRAW);
                 const double kind = isByChance ? ByChance : numberAt(call, 1);
@@ -4478,7 +4765,7 @@ namespace
 
             if (spot.part.has_value() && isCar(ScriptValue::ofNumber(*spot.part)))
             {
-                act.Train = trainOf(ScriptValue::ofNumber(*spot.part));
+                act.Train = trainOfEngine(ScriptValue::ofNumber(*spot.part));
                 act.Team = 0;
                 return {act};
             }
@@ -4518,6 +4805,12 @@ namespace
 
             if (name == "settrainspeed")
             {
+                // A train that hardly moves isn't one that stands.
+                if (numberAt(call, 1) != std::round(numberAt(call, 1)))
+                {
+                    fail(call);
+                }
+
                 return {{.Act = MCEventAct::TrainSpeed,
                          .Number = static_cast<int32_t>(std::lround(numberAt(call, 1))),
                          .Train = trainOf(call.of.front())}};
@@ -4535,8 +4828,10 @@ namespace
 
             const Who who = whoOf(call.of.front());
 
-            // The player's own are awake and on the map.
-            if (who.isNobody() || (who.isPlayers && (name == "setobjectactive" || name == "objectcreate")))
+            // The player's own are awake and on the map, and the game brings in one by its own number alone.
+            if (who.isNobody() ||
+                (who.isPlayers && (name == "objectcreate" || (name == "setobjectactive" && truthAt(call, 1)))) ||
+                (name == "objectcreate" && !who.isOne))
             {
                 return {};
             }
@@ -4553,7 +4848,8 @@ namespace
                 const bool isOn = truthAt(call, 1);
                 isOfUnits = !isBuilding;
 
-                if (isOfUnits && !isOn)
+                // Of a group, the game stops at the first that is awake.
+                if (isOfUnits && (!isOn || !who.isOne))
                 {
                     fail(call);
                 }
@@ -4585,6 +4881,13 @@ namespace
             else if (name == "setpotentialcontact")
             {
                 constexpr double OnSensors = 1.0;
+                constexpr double Seen = 2.0;
+
+                if (numberAt(call, 1) != 0.0 && numberAt(call, 1) != OnSensors && numberAt(call, 1) != Seen)
+                {
+                    fail(call);
+                }
+
                 act = {.Act = MCEventAct::Contact,
                        .OnSensors = numberAt(call, 1) == OnSensors,
                        .IsFirst = numberAt(call, 1) != 0.0};
@@ -4602,6 +4905,13 @@ namespace
             else if (name == "setobjectdamage")
             {
                 const auto percent = static_cast<int32_t>(numberAt(call, 1));
+
+                // It does nothing to a gate.
+                if (isBuilding && _world.isGate(static_cast<int32_t>(call.of.front().number)))
+                {
+                    return {};
+                }
+
                 act = percent >= PERCENT ? MCEventAction{.Act = MCEventAct::Destroy}
                                          : MCEventAction{.Act = MCEventAct::Damage, .Number = percent};
             }
@@ -5332,11 +5642,23 @@ namespace
         std::set<std::string> _setInPasses;
         std::set<std::string> _early;
         std::set<std::string> _alignments;
+        /// <summary>Those of them whose building is the player's, until the enemy takes it.</summary>
+        std::set<std::string> _losses;
+        /// <summary>What they have at the start: whose each building is then.</summary>
+        std::map<std::string, ScriptValue> _firstSides;
         mutable std::set<std::string> _timers;
         /// <summary>The counters that chance gives a number.</summary>
         std::set<std::string> _draws;
         /// <summary>The units that may be captured at some time, and each one's force.</summary>
         std::map<std::string, int32_t> _prizes;
+        /// <summary>
+        /// Whether some may be captured only from some time on, or no longer, or that <see cref="_prizes"/> doesn't know of,
+        /// and whether the script asks how many of them are lost.
+        /// </summary>
+        bool _hasUnsurePrizes = false;
+        mutable bool _asksOfPrizes = false;
+        /// <summary>Whether the script has asked if the player has room for more strikes.</summary>
+        mutable bool _asksForRoom = false;
         /// <summary>What the script's variables have where it is being read, by name and place: "apoint[0]".</summary>
         std::map<std::string, ScriptValue> _now;
         /// <summary>What they have after the start.</summary>
@@ -5347,8 +5669,6 @@ namespace
         std::string _mates;
         /// <summary>What the passes give to another side than the player's, and whether some of it has no number.</summary>
         std::set<double> _given;
-        /// <summary>The units that the script wakes as the mission starts.</summary>
-        std::set<double> _awake;
         bool _isGivenAny = false;
         /// <summary>What is asked where the script plays the game's own music.</summary>
         std::vector<std::vector<Rule::Asked>> _usualMusic;

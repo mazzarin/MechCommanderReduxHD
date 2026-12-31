@@ -35,6 +35,10 @@ struct ScriptWorld
     std::function<std::optional<std::string>(int32_t)> unit;
     /// <summary>Whether the unit of a number sleeps as it comes in, until a script wakes it.</summary>
     std::function<bool(int32_t)> isAsleep;
+    /// <summary>Whether the unit of a number is in the mission from its start on.</summary>
+    std::function<bool(int32_t)> isThere;
+    /// <summary>Whether the building of a number is a gate.</summary>
+    std::function<bool(int32_t)> isGate;
     /// <summary>A place in map units; none off the map.</summary>
     std::function<std::optional<MCEventThing>(double, double)> place;
     /// <summary>Whether every place of the map is less than so many meters from one.</summary>
@@ -54,13 +58,17 @@ struct ScriptWorld
     std::set<std::string> unitsWords;
     std::set<std::string> unitsSet;
     std::set<int32_t> trains;
-    /// <summary>How many units the player's, the enemy's and the allies' force has, and whether some come in later.</summary>
+    /// <summary>
+    /// How many units the player's, the enemy's and the allies' force has, and whether some come in later, by the time or
+    /// a script, or sleep as they do.
+    /// </summary>
     std::array<int32_t, 3> strength{};
     std::array<bool, 3> hasArrivals{};
+    std::array<bool, 3> hasSleepers{};
     /// <summary>Whether the save's script stops an alarm's sound once nobody is near what a perimeter alarm watches.</summary>
     bool hasPerimeterAlarms = false;
     bool hasTimeLimit = false;
-    /// <summary>Whether the mission gives the player one unit of its own, and no more: it is the last of theirs.</summary>
+    /// <summary>Whether the mission gives the player one unit of its own, which sleeps, and no more: the last of theirs.</summary>
     bool hasOneJoining = false;
 };
 
