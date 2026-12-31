@@ -312,8 +312,17 @@ namespace
             }
 
             _Placed.insert(place);
+            const std::optional<std::vector<uint8_t>> games = _Base.Read(place);
 
-            if (_Base.Read(place) == bytes)
+            // Wherever it is: only the campaigns' starts, and what the game has there itself, are no saves of somebody's.
+            if (std::ranges::contains(SaveTypes, TypeOf(place)) && !std::ranges::contains(Starts, place) &&
+                (place.starts_with(SaveFolder) || !games.has_value()))
+            {
+                Leave(shown, "A mod's saved games are never used.");
+                return;
+            }
+
+            if (games == bytes)
             {
                 _Mod.Same++;
                 return;
@@ -321,8 +330,7 @@ namespace
 
             if (place.starts_with(SaveFolder) && !std::ranges::contains(Starts, place))
             {
-                Leave(shown, std::ranges::contains(SaveTypes, TypeOf(place)) ? "A mod's saved games are never used."
-                                                                             : "A map goes in the Maps folder.");
+                Leave(shown, "A map goes in the Maps folder.");
                 return;
             }
 
@@ -340,8 +348,9 @@ namespace
     }
 
     /// <summary>
-    /// Which of <paramref name="paths"/>, a mod's, is its facts: the one at its top, else the one a folder in it has. None
-    /// when several folders have one: whose mod it is can't be told.
+    /// Which of <paramref name="paths"/>, a mod's, is its facts: the one at its top, else the one of the folder that all of
+    /// it is in, but for its author's notes. None else: a folder's beside the mod's own files may be another mod's, kept
+    /// there.
     /// </summary>
     std::optional<std::string> FactsIn(std::span<const std::string> paths)
     {
@@ -359,7 +368,21 @@ namespace
             return *top;
         }
 
-        return found.size() == 1 ? std::optional(found.front()) : std::nullopt;
+        if (found.size() != 1)
+        {
+            return std::nullopt;
+        }
+
+        const std::string folder = found.front().substr(0, found.front().find(Separator) + 1);
+        const bool holdsAll = std::ranges::all_of(paths,
+                                                  [&folder](const std::string& path)
+                                                  {
+                                                      const std::string lowered = Lowered(path);
+                                                      return path.starts_with(folder) ||
+                                                             MCGathering::IsLitter(lowered) ||
+                                                             std::ranges::contains(Notes, TypeOf(lowered));
+                                                  });
+        return holdsAll ? std::optional(found.front()) : std::nullopt;
     }
 
     /// <summary>What <paramref name="text"/>, a mod.json's, says, over what's in <paramref name="facts"/>; or what's wrong.</summary>

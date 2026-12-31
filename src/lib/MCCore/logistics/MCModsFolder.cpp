@@ -133,6 +133,16 @@ namespace
         return !error && !from.empty() && *from.begin() != "..";
     }
 
+    /// <summary>
+    /// Whether <paramref name="name"/> is one <see cref="MCModsFolder::Unpack"/> gives a folder, whole or unfinished: the
+    /// only ones it clears, as the player may keep something else there, or have made it a link to a folder of theirs.
+    /// </summary>
+    bool IsUnpacked(std::string_view name)
+    {
+        const size_t digits = std::min(name.find_first_not_of("0123456789abcdef"), name.size());
+        return digits == FolderDigits && (name.size() == digits || name.ends_with(UnfinishedSuffix));
+    }
+
     void ClearUnused(const std::filesystem::path& unpacked, const std::filesystem::path& used)
     {
         std::error_code error;
@@ -144,7 +154,7 @@ namespace
             std::error_code failed;
             const auto written = std::filesystem::last_write_time(entry->path(), failed);
 
-            if (!failed && entry->path() != used &&
+            if (!failed && IsUnpacked(NameOf(entry->path())) && entry->path() != used &&
                 written < std::filesystem::file_time_type::clock::now() - KeptUnused)
             {
                 old.push_back(entry->path());

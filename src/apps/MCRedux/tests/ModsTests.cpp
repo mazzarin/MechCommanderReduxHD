@@ -517,10 +517,19 @@ TEST_CASE("mods: what the mods make is written once, and what isn't used any mor
     // Unused for weeks, it goes when others are written.
     const std::filesystem::path folder =
         root / "Unpacked mods" / *parts.lexically_relative(root / "Unpacked mods").begin();
-    std::filesystem::last_write_time(folder,
-                                     std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 30));
+    // Nothing else there does: it may be the player's own.
+    const std::filesystem::path theirs = root / "Unpacked mods" / "My mods";
+    std::filesystem::create_directories(theirs);
+
+    for (const std::filesystem::path& old : {folder, theirs})
+    {
+        std::filesystem::last_write_time(old,
+                                         std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 30));
+    }
+
     CHECK(MCModsFolder::Unpack(root, {{"data/objects/compbas.csv", BytesOf("others")}}).has_value());
     CHECK(!std::filesystem::exists(folder));
+    CHECK(std::filesystem::exists(theirs));
     CHECK(MCModsFolder::Unpack(root, {})->empty());
 }
 

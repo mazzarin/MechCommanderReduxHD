@@ -713,7 +713,11 @@ TEST_CASE("mods: one mod.json says whose a mod is, and its author's saved games 
     CHECK_EQ(top.LeftOut, (std::vector<MCModPackage::MCLeftOut>{{"z/mod.json", std::string(OneFacts)}}));
 
     // Its one folder's; of two folders', neither.
-    CHECK_EQ(ModOf({{"My mod/pv1.fit", unit.second}, unit, {"My mod/mod.json", BytesOf(Alpha)}}).Facts.Id, "alpha"s);
+    CHECK_EQ(ModOf({{"My mod/" + unit.first, unit.second}, {"Read me.txt", {}}, {"My mod/mod.json", BytesOf(Alpha)}})
+                 .Facts.Id,
+             "alpha"s);
+    // Another mod's, kept beside this one's files.
+    CHECK(ModOf({unit, {"backup/mod.json", BytesOf(Alpha)}}).Facts.Id.empty());
     const MCMod two = ModOf({unit, {"a/mod.json", BytesOf(Alpha)}, {"b/mod.json", BytesOf(Beta)}});
     CHECK(two.Facts.Id.empty());
     CHECK_EQ(two.Facts.Name, "A mod"s);
@@ -724,8 +728,8 @@ TEST_CASE("mods: one mod.json says whose a mod is, and its author's saved games 
     const std::filesystem::path folder = folders.Author / "Faster";
     WriteFaster(folder, "24.0");
     WriteFile(folder / ".backup" / "mod.json", BytesOf(Alpha));
-    const std::array<std::string, 3> saves = {"data/savegame/mine.coop", "data/savegame/mine.pkk",
-                                              "data/savegame/mine.sav"};
+    const std::array<std::string, 4> saves = {"data/backup/mine.sav", "data/savegame/mine.coop",
+                                              "data/savegame/mine.pkk", "data/savegame/mine.sav"};
     std::vector<MCModPackage::MCLeftOut> leftOut;
 
     for (const std::string& save : saves)
