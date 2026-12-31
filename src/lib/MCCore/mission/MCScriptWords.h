@@ -9,7 +9,7 @@
 /// <summary>The words, one after another, each between two spaces.</summary>
 inline constexpr std::string_view MCScriptWords =
     " "
-    "abs actionrating addprisoner addstrikes alacorn alive allied_force allied_lance0 allied_lance1 "
+    "abs actionrating addprisoner addstrikes alacorn alarmsounds alive allied_force allied_lance0 allied_lance1 "
     "allied_lance2 allied_lance3 allied_lance4 allied_lance5 allied_lance6 allied_lance7 "
     "allied_vehicle0_lance0 allied_vehicle0_lance1 allied_vehicle0_lance2 allied_vehicle0_lance3 "
     "allied_vehicle0_lance4 allied_vehicle0_lance5 allied_vehicle0_lance6 allied_vehicle0_lance7 "
@@ -152,7 +152,8 @@ inline constexpr std::string_view MCScriptWords =
     "tactic_swarm tally tallylist target_list_size targetclass targeted targetid targetlist "
     "targetlistratings targetrating targetsonlist teamlist text then thispath timer1 timer2 timer3 timer4 "
     "timer5 timer6 timetoimpact to token totalmechbays totalvehiclebays treebuilding_class triggers true "
-    "trunc turret_class type unit unitcount unitleft unitsleft unmet until var vehicle_class "
+    "trunc turret_class type unit unitcount unitleft unitsawake unitsleft unitsorder unitsordersince unmet until var "
+    "vehicle_class "
     "vehicleactivated vehiclebays vehiclecreated vehicleid vehicletype vehid victory_music victorylevel "
     "von_luckner walk wasevercapturable west west_turret_control western_turret_power while withdraw "
     "withdrawing withdrew x y yes ";

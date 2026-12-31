@@ -15,8 +15,10 @@
 #include "../../MCEditor/PieceCatalog.h"
 #include "../../MCEditor/StaticObject.h"
 
+#include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCKeptNames.h"
 #include "mission/MCScenario.h"
 #include "network/MCMapUnits.h"
 #include "object/MCMover.h"
@@ -33,6 +35,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -181,6 +185,37 @@ namespace MCEditorPlay
     }
 
     /// <summary>
+    /// Checks that a switch or a counter can have no name that the script <paramref name="script"/> declares, but for those
+    /// of <paramref name="mission"/>'s own, and a building's ("Mech_Bay_014013000"), which the script gives no other: with
+    /// two of one name it wouldn't run.
+    /// </summary>
+    inline void CheckNames(const std::string& script, const MCMissionSource& mission)
+    {
+        std::set<std::string> own;
+
+        for (const MCEventAct kind : {MCEventAct::Switch, MCEventAct::Counter})
+        {
+            std::ranges::copy(MCKeptInEvents(mission.Events, kind), std::inserter(own, own.end()));
+        }
+
+        static const std::regex Declared(
+            R"(\b(?:integer|real|boolean|position|function)(?:\s*\[[^\]]*\])?\s+([A-Za-z_][A-Za-z0-9_]*))",
+            std::regex::icase);
+        static const std::regex Buildings("_[0-9]{9}(?:Alignment)?$");
+        std::string free;
+
+        for (auto name = std::sregex_iterator(script.begin(), script.end(), Declared); name != std::sregex_iterator();
+             ++name)
+        {
+            const std::string said = (*name)[1].str();
+            const bool isKnown = own.contains(said) || std::regex_search(said, Buildings);
+            free += MCIsNameForScripts(said) && !isKnown ? said + " " : "";
+        }
+
+        CHECK_EQ(free, "");
+    }
+
+    /// <summary>
     /// Makes the map of <paramref name="text"/>'s mission (<see cref="MakeMap"/>), puts the mission on it, saves both, and
     /// gives them to the game in the tests' user folder; saved <paramref name="saves"/> times, as a map worked on is.
     /// <paramref name="scripts"/> are the map maker's own, by their paths in Data\Missions, there before the first save.
@@ -226,6 +261,14 @@ namespace MCEditorPlay
             REQUIRE(saved);
         }
 
+        for (const std::string_view file : {"{}.ABL", "{}_VAR.ABI"})
+        {
+            std::ifstream script(MCEditorTestGame::Found(game.DataFolder() / "Missions" /
+                                                         std::vformat(file, std::make_format_args(PlayedMap))),
+                                 std::ios::binary);
+            CheckNames({std::istreambuf_iterator<char>(script), {}}, reading.Mission);
+        }
+
         constexpr float TileSize = 128.0f;
         PlayedMission played{.Files = nullptr,
                              .HalfSize = static_cast<float>(document.map->maxRow + 1) * TileSize / 2.0f};
@@ -246,6 +289,22 @@ namespace MCEditorPlay
 
         played.Files = std::make_unique<GivenFiles>(game.DataFolder());
         return played;
+    }
+
+    /// <summary>Takes half of <paramref name="unit"/>'s armor.</summary>
+    inline void TakeHalfArmor(MCMover& unit)
+    {
+        for (int32_t location = 0; location < unit.NumArmorLocations(); location++)
+        {
+            unit.Armor[location].CurArmor = std::floor(static_cast<float>(unit.Armor[location].MaxArmor) / 2.0f);
+        }
+
+        REQUIRE(MCNeedsRefit(unit, false));
+    }
+
+    inline bool IsWhole(MCMover& unit)
+    {
+        return !MCNeedsRefit(unit, false);
     }
 
     inline void Play(int32_t seconds)

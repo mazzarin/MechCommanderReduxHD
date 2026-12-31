@@ -40,7 +40,7 @@ namespace EventSettings
     /// <summary>The most characters of a number, a cell's column and a time ("99:59").</summary>
     inline constexpr int NUMBER_CHARS = 7;
     inline constexpr int CELL_CHARS = 3;
-    inline constexpr int CLOCK_CHARS = 5;
+    inline constexpr int CLOCK_CHARS = 6;
 
     /// <summary>The width of <paramref name="columns"/> of them.</summary>
     constexpr int widthOf(int columns)

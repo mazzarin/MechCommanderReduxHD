@@ -241,6 +241,8 @@ namespace MCEventLimit
     inline constexpr int32_t TrainSpeed = 45;
     /// <summary>A counter's furthest value from 0, of what is added to it too.</summary>
     inline constexpr int32_t Count = 999999;
+    /// <summary>The most that chance gives a counter: of many more, the game's dice come round to less than none.</summary>
+    inline constexpr int32_t Chance = 9999;
     /// <summary>The last of the moving pictures that a building of the game's may have; -1 is its plain one.</summary>
     inline constexpr int32_t Animation = 20;
     /// <summary>The number of the last of the game's sounds.</summary>
@@ -248,7 +250,8 @@ namespace MCEventLimit
     /// <summary>The number of the last of the lines that the game's computer says, and of the last of its music.</summary>
     inline constexpr int32_t Spoken = 37;
     inline constexpr int32_t Music = 49;
-    /// <summary>How long a strike may take to fall, in seconds.</summary>
+    /// <summary>How long a strike may take to fall, in seconds: the game has none fall sooner.</summary>
+    inline constexpr int32_t SoonestStrike = 3;
     inline constexpr int32_t StrikeDelay = 60;
     /// <summary>The most strikes of a kind that a player has (MAX_STRIKES).</summary>
     inline constexpr int32_t Strikes = 5;
@@ -397,6 +400,9 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
 
 /// <summary>The names of everything <paramref name="events"/> are about, buildings and units, each once.</summary>
 std::vector<std::string> MCNamesInEvents(const std::vector<MCMissionEvent>& events);
+
+/// <summary>Whether one of <paramref name="events"/> brings the unit in asleep, for another to wake.</summary>
+bool MCIsBroughtInAsleep(const std::vector<MCMissionEvent>& events, const std::string& unit);
 
 /// <summary>The names of <paramref name="kind"/>, switches, counters or timers, that <paramref name="events"/> have.</summary>
 std::vector<std::string> MCKeptInEvents(const std::vector<MCMissionEvent>& events, MCEventAct kind);

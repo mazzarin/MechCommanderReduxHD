@@ -471,9 +471,11 @@ TEST_CASE("Finished map: a mission without its text tells of a Quick Save, and i
     const MCEditorTestGame game("finished-without-text");
     TakeMissions(game);
     REQUIRE_EQ(Run({"new", Name, "--from", "mis0101"}).Code, Done);
-    REQUIRE_EQ(Run({"build", Name}).Code, Done);
     const std::filesystem::path own = game.DataFolder() / "Missions" / "river_OWN.abi";
-    REQUIRE(std::filesystem::exists(own));
+    // Events have all of its script.
+    REQUIRE(!std::filesystem::exists(own));
+    WriteBytes(own, "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n");
+    REQUIRE_EQ(Run({"build", Name}).Code, Done);
     MapDocument document;
     REQUIRE(document.openMissions() != nullptr);
     const auto isTold = [&document]

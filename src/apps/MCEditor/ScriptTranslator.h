@@ -15,5 +15,6 @@
 /// numbers, "#44680", and the names of those are in the events' own names too.
 /// </summary>
 /// <param name="taken">The names of the events that the mission has.</param>
-std::expected<std::vector<MCMissionEvent>, std::string> eventsOfRules(ScriptRules rules, const ScriptWorld& world,
+std::expected<std::vector<MCMissionEvent>, std::string> eventsOfRules(const ScriptRules& rules,
+                                                                      const ScriptWorld& world,
                                                                       const std::set<std::string>& taken);

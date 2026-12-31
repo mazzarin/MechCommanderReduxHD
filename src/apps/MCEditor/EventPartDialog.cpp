@@ -11,6 +11,7 @@
 #include "MissionForceText.h"
 #include "SalvageDialog.h"
 #include "resource.h"
+#include "window/WindowNumbers.h"
 
 #include <algorithm>
 #include <utility>
@@ -452,12 +453,8 @@ void EventPartDialog::OnSettingChanged(UINT nID)
     const size_t index = settingOf(nID);
     const EventSetting& setting = _settings[index];
     EventPartEdit& edit = _draft.edit;
-    const auto number = [this](UINT id, bool isSigned = false)
-    {
-        BOOL isNumber = FALSE;
-        const UINT typed = GetDlgItemInt(static_cast<int>(id), &isNumber, isSigned ? TRUE : FALSE);
-        return isNumber != FALSE ? std::optional(static_cast<int32_t>(typed)) : std::nullopt;
-    };
+    // As the window's box reads it: "-12x" is no number.
+    const auto number = [this](UINT id) { return wholeNumberOf(typedText(*this, static_cast<int>(id))); };
 
     switch (setting.kind)
     {
@@ -468,7 +465,7 @@ void EventPartDialog::OnSettingChanged(UINT nID)
             break;
         }
         case EventSettingKind::Number:
-            edit.setValue(setting.id, number(nID, setting.least < 0));
+            edit.setValue(setting.id, number(nID));
             break;
         case EventSettingKind::Clock:
         case EventSettingKind::Text:

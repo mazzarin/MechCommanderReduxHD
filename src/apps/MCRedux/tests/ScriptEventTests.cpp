@@ -35,43 +35,42 @@ namespace
     ScriptWorld World()
     {
         constexpr int32_t Gone = 5000;
-        ScriptWorld world{.constant = [](const std::string& name) -> std::optional<double>
-                          {
-                              static const std::map<std::string, double> Known = {
-                                  {"clan", -1.0},          {"neutral", 0.0},       {"inner_sphere", 1.0},
-                                  {"success", 1.0},        {"failed", 2.0},        {"player_force", 0.0},
-                                  {"clan_force", 1.0},     {"allied_force", 2.0},  {"scenario_timer_1", 7},
-                                  {"scenario_timer_2", 8}, {"scenario_timer_3", 9}};
-                              const auto found = Known.find(name);
-                              return found != Known.end() ? std::optional(found->second) : std::nullopt;
-                          },
-                          .thing = [](int32_t number) -> std::optional<MCEventThing>
-                          {
-                              return number >= FirstBuilding && number != Gone
-                                         ? std::optional(MCEventThing{.Name = std::format("#{}", number)})
-                                         : std::nullopt;
-                          },
-                          .unit =
-                              [](int32_t number)
-                          {
-                              return number >= FirstUnit && number < FirstBuilding
-                                         ? std::optional(std::format("Unit {}", number))
-                                         : std::nullopt;
-                          },
-                          .isAsleep = [](int32_t number) { return number == Sleeper; },
-                          .place = [](double x, double y) -> std::optional<MCEventThing>
-                          {
-                              constexpr double Cell = 128.0 / 3.0;
-                              return MCEventThing{.Cell = MCMapCell{.Col = static_cast<int32_t>(x / Cell) + 100,
-                                                                    .Row = 100 - static_cast<int32_t>(y / Cell)}};
-                          },
-                          .isPastEveryCorner = [](double, double, double) { return false; },
-                          .cellOf = [](int32_t) { return std::optional<MCMapCell>(); },
-                          .marker = [](int32_t) { return std::optional<MCEventThing>(); },
-                          .railAcross = [](double) { return std::optional<double>(); },
-                          .part = [](int32_t) { return std::optional<std::string>(); },
-                          .joining = [](int32_t) { return std::vector<int32_t>(); },
-                          .objectives = {{.isPrimary = true, .counts = true}, {.isPrimary = false, .counts = false}}};
+        ScriptWorld world{
+            .constant = [](const std::string& name) -> std::optional<ScriptValue>
+            {
+                static const std::map<std::string, double> Known = {
+                    {"clan", -1.0},          {"neutral", 0.0},        {"inner_sphere", 1.0},  {"success", 1.0},
+                    {"failed", 2.0},         {"player_force", 500.0}, {"clan_force", 501.0},  {"allied_force", 502.0},
+                    {"scenario_timer_1", 7}, {"scenario_timer_2", 8}, {"scenario_timer_3", 9}};
+                const auto found = Known.find(name);
+                return found != Known.end() ? std::optional(ScriptValue::ofNumber(found->second)) : std::nullopt;
+            },
+            .thing = [](int32_t number) -> std::optional<MCEventThing>
+            {
+                return number >= FirstBuilding && number != Gone
+                           ? std::optional(MCEventThing{.Name = std::format("#{}", number)})
+                           : std::nullopt;
+            },
+            .unit =
+                [](int32_t number)
+            {
+                return number >= FirstUnit && number < FirstBuilding ? std::optional(std::format("Unit {}", number))
+                                                                     : std::nullopt;
+            },
+            .isAsleep = [](int32_t number) { return number == Sleeper; },
+            .place = [](double x, double y) -> std::optional<MCEventThing>
+            {
+                constexpr double Cell = 128.0 / 3.0;
+                return MCEventThing{.Cell = MCMapCell{.Col = static_cast<int32_t>(x / Cell) + 100,
+                                                      .Row = 100 - static_cast<int32_t>(y / Cell)}};
+            },
+            .isPastEveryCorner = [](double, double, double) { return false; },
+            .cellOf = [](int32_t) { return std::optional<MCMapCell>(); },
+            .marker = [](int32_t) { return std::optional<MCEventThing>(); },
+            .railAcross = [](double) { return std::optional<double>(); },
+            .part = [](int32_t) { return std::optional<std::string>(); },
+            .joining = [](int32_t) { return std::vector<int32_t>(); },
+            .objectives = {{.isPrimary = true, .counts = true}, {.isPrimary = false, .counts = false}}};
         world.strength = {4, 4, 0};
         return world;
     }
@@ -113,8 +112,7 @@ namespace
             return "no rules: " + rules.error();
         }
 
-        const std::expected<std::vector<MCMissionEvent>, std::string> events =
-            eventsOfRules(std::move(*rules), world, {});
+        const std::expected<std::vector<MCMissionEvent>, std::string> events = eventsOfRules(*rules, world, {});
 
         if (!events.has_value())
         {
@@ -173,7 +171,7 @@ TEST_CASE("script events: what a script does once is an event, without the switc
            "  when #4208 is destroyed\n"
            "  - The computer's voice: Sensor probe available\n"});
     Check({"a timer started once", "static boolean Started;\nstatic boolean Over;",
-           "if ((isDead(4200)) and (not Started)) then\nsetTimer(scenario_timer_2,30);\nStarted = TRUE;\nendif;\n"
+           "if ((isDead(4200)) and (not Started)) then\nsetTimer(scenario_timer_2,30.0);\nStarted = TRUE;\nendif;\n"
            "if (Started and (checkTimer(scenario_timer_2) == 0) and (not Over)) then\nobjectCreate(520);\nOver = "
            "TRUE;\nendif;",
            "Once\n"
@@ -251,7 +249,7 @@ TEST_CASE("script events: what a script asks at one moment is asked then alone")
            "  when The counter \"Side\" isn't -2\n"
            "  when #4208 isn't open\n"
            "  - Keep #4208 closed\n"
-           "  - Give #4208 to the player and the allies\n"
+           "  - Give #4208 to the player and the allies, not as a contact\n"
            "  - Set the counter \"Side\" to -2\n"});
     Check({"a place as an objective is won", "static boolean Won;",
            "if (isDead(4200) and (not Won)) then\nif (isAlive(4208)) then\nobjectCreate(520);\nendif;\n"
@@ -272,10 +270,10 @@ TEST_CASE("script events: what a script asks at one moment is asked then alone")
 TEST_CASE("script events: a timer started for two things is two")
 {
     Check({"two uses", "static boolean A;\nstatic boolean B;\nstatic boolean ADone;\nstatic boolean BDone;",
-           "if (isDead(4200) and (not A)) then\nsetTimer(scenario_timer_2,30);\nA = TRUE;\nendif;\n"
+           "if (isDead(4200) and (not A)) then\nsetTimer(scenario_timer_2,30.0);\nA = TRUE;\nendif;\n"
            "if (A and (checkTimer(scenario_timer_2) == 0) and (not ADone)) then\nobjectCreate(520);\nADone = "
            "TRUE;\nendif;\n"
-           "if (isDead(4208) and (not B)) then\nsetTimer(scenario_timer_2,60);\nB = TRUE;\nendif;\n"
+           "if (isDead(4208) and (not B)) then\nsetTimer(scenario_timer_2,60.0);\nB = TRUE;\nendif;\n"
            "if (B and (checkTimer(scenario_timer_2) == 0) and (not BDone)) then\nobjectCreate(521);\nBDone = "
            "TRUE;\nendif;",
            "Once\n"
@@ -355,12 +353,37 @@ TEST_CASE("script events: an alarm stops where its script no longer asks for it"
 TEST_CASE("script events: a script that events cannot do says why")
 {
     Check({"a function of the game's", "static integer A;",
-           "A = getSalvage(512);\nif (A == 1) then\nobjectCreate(520);\nendif;",
-           "no rules: line 5: (getsalvage(512) == 1)"});
+           "A = getSalvage(512);\nif (A == 1) then\nobjectCreate(520);\nendif;", "no rules: getsalvage(512)"});
     Check({"another function", "static integer A;", "Report(512);", "no rules: line 4: report(512)"});
     Check({"a loop without end", "static integer A;", "while (A < 5) do\nA = A + isDead(4200);\nendwhile;",
            "no rules: line 4: while"});
     Check({"no end", "static integer A;", "if (A == 1) then\nA = 2;", "unread: the end"});
+
+    // A script from anywhere: what it leaves out or has far too much of is said, and nothing takes long.
+    Check({"a function given nothing", "static integer A;", "if (numWithdrawn() == 1) then\nobjectCreate(520);\nendif;",
+           "no rules: numwithdrawn()"});
+    Check({"a place without its number", "static integer[2] A;", "if (A[] == 1) then\nobjectCreate(520);\nendif;",
+           "unread: if (A[] == 1) then"});
+    Check({"two numbers far apart", "static integer A;",
+           "if (numAlive(CLAN_FORCE) < numDead(CLAN_FORCE) + 1000000000) then\nobjectCreate(520);\nendif;",
+           "no rules: line 4: (numalive(501) < (numdead(501) + 1e+09))"});
+    constexpr int32_t Many = 5000;
+    const auto repeated = [](std::string_view text)
+    {
+        std::string all;
+
+        for (int32_t i = 0; i < Many; i++)
+        {
+            all += std::format("case {}:{}", i, text);
+        }
+
+        return all;
+    };
+
+    Check({"a choice of thousands", "static integer A;",
+           "switch (A)\n" + repeated("\nA = 1;\nendcase;\n") + "endswitch;", "unread: case 101:"});
+    Check({"thousands for one choice", "static integer A;",
+           "switch (A)\n" + repeated(" ") + "\nA = 1;\nendcase;\nendswitch;", "unread: case 501:"});
 }
 
 /// <summary>A counter, a number that comes from another, and what a script lists and goes through one by one.</summary>
@@ -401,6 +424,348 @@ TEST_CASE("script events: counters, lists and loops are events too")
            "  - Show #4208 as a contact\n"
            "  - Show #4216 as a contact, on sensors too\n"
            "  - Stop showing #4224 as a contact\n"});
+}
+
+/// <summary>
+/// What a script says of numbers: a whole number divided by one stays whole, nothing divided by 0 is 0, and what is always so
+/// needs no asking.
+/// </summary>
+TEST_CASE("script events: numbers are worked out as the game works them out")
+{
+    constexpr std::string_view Bring = "objectCreate(520);\nendif;";
+    const auto asked =
+        [&](std::string_view what, std::string_view names, std::string_view asks, std::string_view events)
+    { Check({what, names, std::format("if ({}) then\n{}", asks, Bring), events}); };
+    asked("whole numbers divided", "static integer A;", "5 / 2 == 2",
+          "Once\n"
+          "  when The mission begins\n"
+          "  - Bring in Unit 520\n");
+    asked("a number with a point divided", "static integer A;", "5.0 / 2 == 2", "");
+    asked("divided by nothing", "static integer A;", "1 / 0 == 0",
+          "Once\n"
+          "  when The mission begins\n"
+          "  - Bring in Unit 520\n");
+    asked("a number for an answer", "static integer A;", "1",
+          "Once\n"
+          "  when The mission begins\n"
+          "  - Bring in Unit 520\n");
+    asked("twice the same", "static boolean A;", "isDead(4200) or isDead(4200)",
+          "Once\n"
+          "  when #4200 is destroyed\n"
+          "  - Bring in Unit 520\n");
+    asked("at least none", "static integer A;", "numDead(CLAN_FORCE) + 5 > 0",
+          "Once\n"
+          "  when The mission begins\n"
+          "  - Bring in Unit 520\n");
+    asked("a chance", "static integer A;", "random(100) == 50",
+          "Once\n"
+          "  when 1 % of the time\n"
+          "  - Bring in Unit 520\n");
+    asked("two chances", "static integer A;", "random(100) < random(50)",
+          "no rules: line 4: random twice in one check");
+    asked("a building that is gone", "static integer A;", "distanceToObject(512,5000) < 100",
+          "Once\n"
+          "  when The mission begins\n"
+          "  - Bring in Unit 520\n");
+    asked("one that is gone, or another", "static integer A;", "isAlive(5000) or isDead(4200)",
+          "Once\n"
+          "  when #4200 is destroyed\n"
+          "  - Bring in Unit 520\n");
+    asked("a timer at a moment", "static integer A;", "checkTimer(scenario_timer_2) == 5.0",
+          "no rules: line 4: (checktimer(8) == 5)");
+    Check({"a unit that a wreck has", "static integer A;",
+           "if (isDead(4200) == FALSE) then\nobjectCreate(520);\nendif;",
+           "Once\n"
+           "  when #4200 isn't destroyed\n"
+           "  - Bring in Unit 520\n"});
+}
+
+/// <summary>What a script's own names hold: lists, a loop's number after it, and a number that something changed since.</summary>
+TEST_CASE("script events: what a script keeps under a name is followed")
+{
+    Check({"a loop's number after it", "static integer i;\nstatic integer[4] Guards;",
+           "for i = 0 to 2 do\nGuards[i] = 4200 + (i * 8);\nendfor;\n"
+           "if (isDead(Guards[i])) then\nobjectCreate(520);\nendif;",
+           "Once\n"
+           "  when #4216 is destroyed\n"
+           "  - Bring in Unit 520\n"});
+    Check({"a list of lists", "static integer[2,2] Seen;",
+           "Seen[0,1] = 4208;\nif (isDead(Seen[0,1])) then\nobjectCreate(520);\nendif;",
+           "Once\n"
+           "  when #4208 is destroyed\n"
+           "  - Bring in Unit 520\n"});
+    Check({"a number that is so before it is changed", "static integer K;\nstatic boolean Was;",
+           "K = 1;\nif (isDead(4200)) then\nK = K + 1;\nendif;\nif (K == 2) then\nobjectCreate(520);\nendif;",
+           "All the while\n"
+           "  when The mission begins\n"
+           "  - Set the counter \"K\" to 1\n"
+           "All the while\n"
+           "  when #4200 is destroyed\n"
+           "  - Add 1 to the counter \"K\"\n"
+           "Once\n"
+           "  when The counter \"K\" is 2\n"
+           "  - Bring in Unit 520\n"});
+    Check(
+        {"a time taken before its timer starts", "static boolean A;\nreal Left;",
+         "Left = checkTimer(scenario_timer_2);\nif (isDead(4200) and (not A)) then\nsetTimer(scenario_timer_2,30.0);\n"
+         "A = TRUE;\nendif;\nif (A and (Left == 0.0)) then\nobjectCreate(520);\nendif;",
+         "no rules: line 5: left = checktimer(8)"});
+    Check({"the alarm, raised where it was not", "eternal boolean GeneralAlarm;\nstatic boolean A;",
+           "if (isDead(4200) and (not GeneralAlarm)) then\nGeneralAlarm = TRUE;\nif (GeneralAlarm) then\n"
+           "objectCreate(520);\nendif;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  when The alarm wasn't raised\n"
+           "  - Bring in Unit 520\n"
+           "  - Raise a silent alarm\n"});
+    Check({"one of the player's units", "static integer z;\nstatic integer numforce;\nstatic integer[17] force;",
+           "numforce = getUnitMates(PLAYER_FORCE,force);\nfor z = 0 to (numforce - 2) do\n"
+           "if (distanceToObject(force[z],4200) < 500) then\nobjectCreate(520);\nendif;\nendfor;",
+           "Once\n"
+           "  when One of the player's units is within 500 m of #4200\n"
+           "  - Bring in Unit 520\n"});
+}
+
+/// <summary>What a script does that no event does as exactly stays the script's: it says so, and no event is made.</summary>
+TEST_CASE("script events: what an event would do in another way stays a script")
+{
+    Check({"a value alone", "static integer A;", "setObjectivePos[0];", "no rules: line 4: setobjectivepos[0]"});
+    Check({"what a call gives, kept", "static integer A;", "if (isDead(4200)) then\nA = objectCreate(520);\nendif;",
+           "no rules: objectcreate(520)"});
+    Check({"a timer by whole numbers", "static boolean A;",
+           "if (isDead(4200) and (not A)) then\nsetTimer(scenario_timer_2,30);\nA = TRUE;\nendif;\n"
+           "if (A and (checkTimer(scenario_timer_2) == 0.0)) then\nobjectCreate(520);\nendif;",
+           "no rules: line 5: settimer(8,30)"});
+    Check({"a timer started again and again", "static boolean A;",
+           "if (isDead(4200)) then\nsetTimer(scenario_timer_2,30.0);\nendif;\n"
+           "if (checkTimer(scenario_timer_2) == 0.0) then\nobjectCreate(520);\nendif;",
+           "no events: a timer that starts again and again"});
+    // In the game each start is one more: the first runs out all the same.
+    Check({"a timer that starts while it runs", "static boolean A;\nstatic boolean B;",
+           "if (isDead(4200) and (not A)) then\nsetTimer(scenario_timer_2,30.0);\nA = TRUE;\nendif;\n"
+           "if (isDead(4208) and (not B)) then\nsetTimer(scenario_timer_2,60.0);\nB = TRUE;\nendif;\n"
+           "if ((A or B) and (checkTimer(scenario_timer_2) == 0.0)) then\nobjectCreate(520);\nendif;",
+           "no events: a timer that starts while it runs"});
+    Check({"a timer that starts again as soon as something else lets it", "static boolean Firing;",
+           "if (not Firing) then\nsetTimer(scenario_timer_2,12.0);\nFiring = TRUE;\nendif;\n"
+           "if (checkTimer(scenario_timer_2) == 0.0) then\nobjectCreate(520);\nendif;\n"
+           "if (isDead(4200)) then\nFiring = FALSE;\nendif;",
+           "no events: a timer that starts while it runs"});
+    // As the timer runs out something chooses how long it runs next, but two may choose in one pass.
+    Check({"a timer that two start as it runs out", "static boolean Turn;",
+           "if (checkTimer(scenario_timer_2) == 0.0) then\nTurn = TRUE;\nendif;\n"
+           "if (Turn and isDead(4200)) then\nsetTimer(scenario_timer_2,12.0);\nobjectCreate(520);\nendif;\n"
+           "if (Turn and isDead(4208)) then\nsetTimer(scenario_timer_2,20.0);\nendif;\n"
+           "if (Turn) then\nTurn = FALSE;\nendif;",
+           "no events: a timer that starts again and again"});
+    Check(
+        {"a timer that starts again once it has run out", "static boolean A;",
+         "if (not A) then\nsetTimer(scenario_timer_2,30.0);\nA = TRUE;\nendif;\n"
+         "if (checkTimer(scenario_timer_2) == 0.0) then\nsetTimer(scenario_timer_2,60.0);\nobjectCreate(520);\nendif;",
+         "no events: a timer that starts while it runs"});
+    Check({"passes counted", "static integer Passes;",
+           "Passes = Passes + 1;\nif (Passes == 100) then\nobjectCreate(520);\nendif;",
+           "All the while\n"
+           "  when The mission begins\n"
+           "  - Add 1 to the counter \"Passes\"\n"
+           "Once\n"
+           "  when The counter \"Passes\" is 100\n"
+           "  - Bring in Unit 520\n"});
+    Check({"strikes and a voice for them", "static integer A;",
+           "if (isDead(4200) and (getStrikes(0,1) < 5)) then\naddStrikes(0,1,1);\nplayBetty(22);\nendif;",
+           "no rules: line 4: (isdead(4200) and (getstrikes(0,1) < 5))"});
+    Check({"a voice again and again", "static integer A;", "if (isDead(4200)) then\nplayBetty(23);\nendif;",
+           "no events: what is said, called or given again and again"});
+    Check({"strikes again and again", "static integer A;", "if (isDead(4200)) then\naddStrikes(0,1,1);\nendif;",
+           "no events: what is said, called or given again and again"});
+}
+
+/// <summary>Two events that change or ask the same are in the script's order: an event sees what those before it did.</summary>
+TEST_CASE("script events: events are in the order of what they do")
+{
+    Check({"a flag of two", "static boolean Come;",
+           "if (isDead(4200) and (not Come)) then\nobjectCreate(520);\nCome = TRUE;\nendif;\n"
+           "if (isDead(4208) and (not Come)) then\nobjectCreate(521);\nCome = TRUE;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  when The switch \"Come\" is off\n"
+           "  - Bring in Unit 520\n"
+           "  - Turn the switch \"Come\" on\n"
+           "Once\n"
+           "  when #4208 is destroyed\n"
+           "  when The switch \"Come\" is off\n"
+           "  - Bring in Unit 521\n"
+           "  - Turn the switch \"Come\" on\n"});
+    Check({"asked before it is set", "static boolean A;\nstatic boolean B;",
+           "if (A and (not B)) then\nobjectCreate(520);\nB = TRUE;\nendif;\n"
+           "if (isDead(4200)) then\nA = TRUE;\nendif;\nif (isDead(4208)) then\nA = FALSE;\nendif;",
+           "Once\n"
+           "  when The switch \"A\" is on\n"
+           "  - Bring in Unit 520\n"
+           "All the while\n"
+           "  when #4200 is destroyed\n"
+           "  - Turn the switch \"A\" on\n"
+           "All the while\n"
+           "  when #4208 is destroyed\n"
+           "  - Turn the switch \"A\" off\n"});
+    Check({"won and lost at once", "eternal boolean Objective_0_Decided;",
+           "if (isDead(4200) and (not Objective_0_Decided)) then\nSetObjectiveStatus(0,FAILED);\nplayBetty(3);\n"
+           "Objective_0_Decided = TRUE;\nendif;\n"
+           "if (isDead(4208) and (not Objective_0_Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nplayBetty(4);\n"
+           "playDigitalMusic(10);\nVictoryLevel = VictoryLevel + 1;\nObjective_0_Decided = TRUE;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Mark objective 1 (destroy all enemies) as failed\n"
+           "Once\n"
+           "  when #4208 is destroyed\n"
+           "  - Mark objective 1 (destroy all enemies) as done\n"});
+    Check({"music only at times", "eternal boolean Objective_1_Decided;",
+           "if (isDead(4200) and (not Objective_1_Decided)) then\nSetObjectiveStatus(1,SUCCESS);\nplayBetty(4);\n"
+           "if (isDead(4208)) then\nplayDigitalMusic(10);\nendif;\nObjective_1_Decided = TRUE;\nendif;",
+           "no rules: line 7: music that goes by a check"});
+    ScriptWorld world = World();
+    world.unitsWords = {"signal"};
+    world.unitsSet = {"signal"};
+    Check({"a flag that the units' scripts set too", "eternal boolean Signal;\nstatic boolean Done;",
+           "if (isDead(4200)) then\nSignal = TRUE;\nendif;\nif (Signal and (not Done)) then\nobjectCreate(520);\n"
+           "Done = TRUE;\nendif;",
+           "All the while\n"
+           "  when #4200 is destroyed\n"
+           "  - Turn the switch \"Signal\" on\n"
+           "Once\n"
+           "  when The switch \"Signal\" is on\n"
+           "  - Bring in Unit 520\n"},
+          world);
+}
+
+/// <summary>What happens in a pass and leaves what it waits for not so happens once each time, though a script says no more.</summary>
+TEST_CASE("script events: what ends what it waits for happens each time, not all the while")
+{
+    Check({"a strike each time that its number comes round", "static integer Zone;\nstatic boolean CarriedPartStarted;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nsetTimer(scenario_timer_2,60.0);\nendif;\n"
+           "if (checkTimer(scenario_timer_2) == 0.0) then\n"
+           "if ((Zone == 1) and inHotSpot(PLAYER_FORCE,0.0,0.0,300)) then\n"
+           "callStrikeEx(507,-1,0.0,0.0,0.0,TRUE,3.0);\nendif;\nZone = Zone + 1;\n"
+           "if (Zone == 3) then\nZone = 0;\nendif;\nendif;",
+           "Once\n"
+           "  when The mission begins\n"
+           "  - Start the timer \"Timer 2\" at 60 seconds\n"
+           "Each time\n"
+           "  when The timer \"Timer 2\" has run out\n"
+           "  when The counter \"Zone\" is 1\n"
+           "  when One of the player's units is within 300 m of the place at [100, 100]\n"
+           "  - Have the enemy call a large artillery strike on the place at [100, 100]\n"
+           "All the while\n"
+           "  when The timer \"Timer 2\" has run out\n"
+           "  - Add 1 to the counter \"Zone\"\n"
+           "All the while\n"
+           "  when The timer \"Timer 2\" has run out\n"
+           "  when The counter \"Zone\" is 3\n"
+           "  - Set the counter \"Zone\" to 0\n"});
+    Check({"a strike while its number stays", "static integer Zone;",
+           "if ((Zone == 0) and inHotSpot(PLAYER_FORCE,0.0,0.0,300)) then\n"
+           "callStrikeEx(507,-1,0.0,0.0,0.0,TRUE,3.0);\nendif;\nif (isDead(4200)) then\nZone = Zone + 1;\nendif;",
+           "no events: what is said, called or given again and again"});
+    Check({"a timer that starts again as it runs out", "static boolean Turn;\nstatic integer Picture;",
+           "if ((checkTimer(scenario_timer_2) == 0.0) and isDead(4200)) then\nTurn = TRUE;\nPicture = Picture + 1;\n"
+           "if (Picture == 3) then\nPicture = 1;\nendif;\nendif;\n"
+           "if (Turn) then\nsetAnimation(4208,0,Picture);\nif (Picture == 1) then\nsetTimer(scenario_timer_2,4.0);\n"
+           "endif;\nif (Picture == 2) then\nsetTimer(scenario_timer_2,5.5);\nendif;\nTurn = FALSE;\nendif;",
+           "Once\n"
+           "  when The mission begins\n"
+           "  - Start the timer \"Timer 2\" at 0 seconds\n"
+           "All the while\n"
+           "  when The timer \"Timer 2\" has run out\n"
+           "  when #4200 is destroyed\n"
+           "  - Turn the switch \"Turn\" on\n"
+           "  - Add 1 to the counter \"Picture\"\n"
+           "All the while\n"
+           "  when The timer \"Timer 2\" has run out\n"
+           "  when #4200 is destroyed\n"
+           "  when The counter \"Picture\" is 3\n"
+           "  - Set the counter \"Picture\" to 1\n"
+           "All the while\n"
+           "  when The switch \"Turn\" is on\n"
+           "  - Give #4208 the moving picture that the counter \"Picture\" has\n"
+           "All the while\n"
+           "  when The switch \"Turn\" is on\n"
+           "  when The counter \"Picture\" is 1\n"
+           "  - Start the timer \"Timer 2\" at 4 seconds\n"
+           "All the while\n"
+           "  when The switch \"Turn\" is on\n"
+           "  when The counter \"Picture\" is 2\n"
+           "  - Start the timer \"Timer 2\" at 6 seconds\n"
+           "All the while\n"
+           "  when The switch \"Turn\" is on\n"
+           "  - Turn the switch \"Turn\" off\n"});
+}
+
+/// <summary>What a script of 1998's does with a gate's control, an alarm, a place and an objective's music.</summary>
+TEST_CASE("script events: the game's own ways of saying things are read")
+{
+    Check({"two gates and their control",
+           "eternal integer Control;\nstatic integer Side;\nstatic boolean CarriedPartStarted;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nControl = 4200;\nSide = CLAN;\nendif;\n"
+           "if ((isDead(Control)) and (Side <> -2)) then\n"
+           "if (isGateOpen(4208)) then\nlockGateOpen(4208);\nSide = -2;\nelse\nlockGateClosed(4208);\n"
+           "objectChangeSides(4208,INNER_SPHERE);\nSide = -2;\nendif;\n"
+           "if (isGateOpen(4216)) then\nlockGateOpen(4216);\nSide = -2;\nelse\nlockGateClosed(4216);\n"
+           "objectChangeSides(4216,INNER_SPHERE);\nSide = -2;\nendif;\n"
+           "else\nif ((isCaptured(Control) == 1) and (objectSide(Control) <> Side) and (Side <> -2)) then\n"
+           "objectChangeSides(4208,INNER_SPHERE);\nreleaseGateLock(4208);\nobjectChangeSides(4216,INNER_SPHERE);\n"
+           "releaseGateLock(4216);\nSide = INNER_SPHERE;\nendif;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Keep #4208 and #4216 as they are\n"
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  only if #4208 isn't open\n"
+           "  - Give #4208 to the player and the allies, not as a contact\n"
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  only if #4216 isn't open\n"
+           "  - Give #4216 to the player and the allies, not as a contact\n"
+           "Once\n"
+           "  when #4200 isn't destroyed\n"
+           "  when #4200 is captured\n"
+           "  - Give #4208 to the player and the allies, not as a contact\n"
+           "  - Let #4208 open and close by itself\n"
+           "  - Give #4216 to the player and the allies, not as a contact\n"
+           "  - Let #4216 open and close by itself\n"});
+    Check({"a place", "static Position There;\nstatic boolean CarriedPartStarted;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nThere[0] = -430.5;\nThere[1] = 430.0;\n"
+           "There[2] = 0.0;\nendif;\n"
+           "if (distanceToPosition(PLAYER_FORCE,There) < 75) then\nobjectCreate(520);\nendif;",
+           "Once\n"
+           "  when One of the player's units is within 75 m of the place at [90, 90]\n"
+           "  - Bring in Unit 520\n"});
+    Check({"nobody is nearer than 0", "static integer A;",
+           "if (distanceToObject(CLAN_FORCE,4200) < 0) then\nobjectCreate(520);\nendif;", ""});
+    Check({"two reasons to wake one", "static boolean A;",
+           "if (isDead(4200)) then\nsetObjectActive(900,TRUE);\nA = TRUE;\nendif;\n"
+           "if (isDead(4208)) then\nsetObjectActive(900,TRUE);\nA = TRUE;\nendif;\n"
+           "if (A and isDead(4216)) then\nobjectCreate(520);\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Wake Unit 900\n"
+           "Once\n"
+           "  when #4208 is destroyed\n"
+           "  - Wake Unit 900\n"
+           "Once\n"
+           "  when Any of these: #4200 is destroyed; #4208 is destroyed\n"
+           "  when #4216 is destroyed\n"
+           "  - Bring in Unit 520\n"});
+    Check({"music unless it is won", "eternal boolean Objective_0_Decided;",
+           "if (isDead(4200) and (not Objective_0_Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nplayBetty(4);\n"
+           "VictoryLevel = VictoryLevel + 1;\nObjective_0_Decided = TRUE;\n"
+           "if (VictoryLevel < 1) then\nplayDigitalMusic(3);\nendif;\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  - Mark objective 1 (destroy all enemies) as done, with music 3\n"});
+    Check({"music as it is won", "eternal boolean Objective_0_Decided;",
+           "if (isDead(4200) and (not Objective_0_Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nplayBetty(4);\n"
+           "playDigitalMusic(3);\nVictoryLevel = VictoryLevel + 1;\nObjective_0_Decided = TRUE;\nendif;",
+           "no rules: line 7: music as the mission is won"});
 }
 
 #endif

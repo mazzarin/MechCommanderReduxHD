@@ -13,6 +13,7 @@
 #include "object/MCTrainCar.h"
 #include "terrain/MCTerrain.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -556,6 +557,68 @@ endfunction;
     Play(DecidedSeconds);
     CHECK_EQ(Stand(), "W");
     CHECK(ScenarioResult > QuitResult);
+}
+
+/// <summary>
+/// A bay that an event closes mends nobody: a unit goes to the other one. And an objective that waits for the one above it is
+/// won without its voice and music where its event says so.
+/// </summary>
+TEST_CASE_ISOLATED("Map editor: a solo mission's events close a repair bay, and win an objective without a word")
+{
+    if (!MCEditorTestGame::HasEditor() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    static constexpr std::string_view Bays = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Bays",
+  "drop zones": [[170, 290]],
+  "buildings": {
+    "near bay": { "type": "Mech Repair Bay", "at": [160, 120], "side": "enemy" },
+    "other bay": { "type": "Mech Repair Bay", "at": [160, 180], "side": "enemy" }
+  },
+  "units": {
+    "cat": { "type": "Mad Cat W", "at": [160, 130], "side": "enemy", "repairs at": 90, "orders": { "do": "sentry" } }
+  },
+  "events": {
+    "closes": { "when": { "time": "0:01" }, "do": { "close repair bay": "near bay" } },
+    "quietly": { "when": { "time": "0:02" }, "do": { "objective": 2, "is": "done", "silent": true } }
+  },
+  "objectives": [
+    { "do": "destroy all enemies" },
+    { "do": "decided by events", "complete previous": true }
+  ]
+}
+)";
+    const PlayedMission played = GiveMap(Bays);
+    const std::string script = Written(std::format("{}.ABL", PlayedMap));
+    const size_t waiting = script.find("function GiveWaitingObjectives");
+    REQUIRE(waiting != std::string::npos);
+    CHECK(!script.substr(waiting, script.find("endfunction;", waiting) - waiting).contains("playBetty"));
+    const MCScratchFolder campaign("mc_editor", "bays");
+    WriteBytes(campaign.Path() / "Missions" / FirstMissionFile,
+               WithPlayersUnit(Written(std::format("{}.FIT", PlayedMap))));
+    const GivenFiles asFirstMission(campaign.Path());
+    REQUIRE(MCTestGame::StartMission(FirstMission));
+    GamePaused = false;
+    Play(3);
+    MCMover& cat = *played.Unit("cat");
+    TakeHalfArmor(cat);
+    constexpr int32_t MostSeconds = 180;
+    constexpr float ByBay = 15.0f;
+    float nearest = 1000.0f;
+
+    for (int32_t second = 0; second < MostSeconds && !IsWhole(cat); second++)
+    {
+        Play(1);
+        const Place place = played.At("cat");
+        nearest = std::min(nearest, std::hypot(place.Col - 160.0f, place.Row - 180.0f));
+    }
+
+    CHECK(IsWhole(cat));
+    CHECK(nearest < ByBay);
 }
 
 /// <summary>An event runs the train it names, no other, and another stops it.</summary>

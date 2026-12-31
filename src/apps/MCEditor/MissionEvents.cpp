@@ -116,8 +116,8 @@ namespace
         }
 
         /// <summary>
-        /// The part numbers of what the events and the units' orders wait to see captured, and of what an event refuses
-        /// (partsToCapture): that may be captured until then.
+        /// The part numbers of what the events and the units' orders wait to see captured, of what an event gives salvage, and
+        /// of what one refuses (partsToCapture): that may be captured until then.
         /// </summary>
         std::vector<int32_t> toCapture() const
         {
@@ -131,7 +131,8 @@ namespace
 
                 for (const MCEventAction& act : event.Do)
                 {
-                    if (act.Act == MCEventAct::Capture)
+                    // Parts that nobody can capture are no salvage.
+                    if (act.Act == MCEventAct::Capture || act.Act == MCEventAct::Salvage)
                     {
                         std::ranges::copy(prizesOf(act.Things), std::back_inserter(parts));
                     }
@@ -991,6 +992,12 @@ std::set<std::string> namesUnitsKnow(const EditorMap& map)
 {
     std::set<std::string> names;
 
+    // A match map's units have no script of 1998's to know them by.
+    if (map.isMatchMap())
+    {
+        return names;
+    }
+
     for (const auto* const list : {&map.objects, &map.movers})
     {
         for (const EditorObject* const object : *list)
@@ -1039,6 +1046,25 @@ std::vector<int32_t> partsAllowedLater(EditorMap& map)
 {
     const MCMissionSource mission = missionOf(map);
     return EventNumbers(map, mission).allowedLater();
+}
+
+std::set<int32_t> baysClosedByEvents(EditorMap& map)
+{
+    const auto closes = [](const MCMissionEvent& event)
+    { return std::ranges::contains(event.Do, MCEventAct::CloseBay, &MCEventAction::Act); };
+
+    // The mission is written only for a map that has any.
+    if (std::ranges::none_of(map.events, closes))
+    {
+        return {};
+    }
+
+    const MCMissionSource mission = missionOf(map);
+    EventNumbers numbers(map, mission);
+    std::vector<MCScriptEvent> events;
+    std::ranges::transform(mission.Events, std::back_inserter(events),
+                           [&numbers](const MCMissionEvent& event) { return numbers.event(event); });
+    return MCBaysClosedBy(events);
 }
 
 std::vector<std::pair<int32_t, int32_t>> sidesOfTaken(EditorMap& map)

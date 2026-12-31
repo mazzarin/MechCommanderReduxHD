@@ -158,6 +158,7 @@ namespace
         {
             if (!event.Always)
             {
+                Again(path, event);
                 return;
             }
 
@@ -175,13 +176,46 @@ namespace
 
             for (size_t i = 0; i < event.Do.size(); i++)
             {
-                if (std::ranges::contains(Once, event.Do[i].Act))
+                const MCEventAction& act = event.Do[i];
+                const bool isAsleep = act.Act == MCEventAct::BringIn && act.IsSilent;
+
+                // Put to sleep over and over, a unit would never wake.
+                if (isAsleep || std::ranges::contains(Once, act.Act))
                 {
                     Note(std::format("{}/{}/{}", path, DoKey, i + 1),
                          std::format("an event with {} can't have {}", Quoted(AlwaysKey),
-                                     Quoted(MCEventWords::Acts[static_cast<size_t>(event.Do[i].Act)])));
+                                     Quoted(isAsleep ? AsleepKey : MCEventWords::Acts[static_cast<size_t>(act.Act)])));
                 }
             }
+
+            if (AsksChance(event.OnlyIf))
+            {
+                Note(std::format("{}/{}", path, OnlyIfKey),
+                     std::format("an event with {} can't have {}", Quoted(AlwaysKey),
+                                 Quoted(MCEventWords::Asks[static_cast<size_t>(MCEventAsk::Chance)])));
+            }
+        }
+
+        /// <summary>
+        /// Notes what an event that happens again can't do: each time, a building holds its parts once more, to no end.
+        /// </summary>
+        void Again(const std::string& path, const MCMissionEvent& event)
+        {
+            for (size_t i = 0; event.Again && i < event.Do.size(); i++)
+            {
+                if (event.Do[i].Act == MCEventAct::Salvage)
+                {
+                    Note(std::format("{}/{}/{}", path, DoKey, i + 1),
+                         std::format("an event with \"again\" can't have {}",
+                                     Quoted(MCEventWords::Acts[static_cast<size_t>(MCEventAct::Salvage)])));
+                }
+            }
+        }
+
+        static bool AsksChance(const std::vector<MCEventCondition>& asks)
+        {
+            return std::ranges::any_of(asks, [](const MCEventCondition& ask)
+                                       { return ask.Ask == MCEventAsk::Chance || AsksChance(ask.Among); });
         }
 
         /// <summary>Notes, in a match, what only a solo mission's events have.</summary>
@@ -465,7 +499,9 @@ namespace
 
             for (size_t i = 0; i < act.Units.size(); i++)
             {
-                if (const auto unit = _mission.FindUnit(act.Units[i]); unit.has_value() && unit->get().Entry != entry)
+                if (const auto unit = _mission.FindUnit(act.Units[i]);
+                    unit.has_value() && unit->get().Entry != entry &&
+                    (entry != MCUnitEntry::Asleep || !MCIsBroughtInAsleep(_mission.Events, unit->get().Name)))
                 {
                     Note(std::format("{}/{}/{}", path, key, i),
                          std::format("{} needs its unit to say \"comes in at\": {}", Quoted(key), Quoted(word)));
@@ -497,9 +533,17 @@ namespace
 
                     break;
                 }
+                case MCEventAct::Alarm:
+                {
+                    if (act.IsSilent)
+                    {
+                        OnlyForSolo(path, SilentKey);
+                    }
+
+                    break;
+                }
                 case MCEventAct::Wait:
                 case MCEventAct::Voice:
-                case MCEventAct::Alarm:
                 case MCEventAct::Switch:
                 case MCEventAct::Counter:
                 case MCEventAct::Timer:
@@ -540,6 +584,11 @@ namespace
                 case MCEventAct::Power:
                 case MCEventAct::Contact:
                 {
+                    if (act.Act == MCEventAct::Side && act.IsSilent)
+                    {
+                        OnlyForSolo(path, HiddenKey);
+                    }
+
                     if (act.OnSensors && !act.IsFirst)
                     {
                         Note(path, "sensors find only a contact that is shown");
@@ -550,6 +599,14 @@ namespace
                     break;
                 }
                 case MCEventAct::Gate:
+                {
+                    if (act.Gate == MCGateState::AsItIs)
+                    {
+                        OnlyForSolo(path, MCEventWords::Gates[static_cast<size_t>(act.Gate)]);
+                    }
+
+                    [[fallthrough]];
+                }
                 case MCEventAct::Animation:
                 case MCEventAct::CloseBay:
                     Buildings(path, key, act.Things, Cells::Never);
@@ -778,6 +835,10 @@ namespace
                     return !IsSet(MCEventAct::Timer, ask.Event)
                                ? std::optional(std::format("no event starts the timer {}", Quoted(ask.Event)))
                                : std::nullopt;
+                case MCEventAsk::UnitsLost:
+                    return ask.Force.has_value() && ask.Loss == MCUnitLoss::Captured && !CanCaptureUnits()
+                               ? std::optional(std::string("no event allows the capture of a unit"))
+                               : std::nullopt;
                 default:
                     return std::nullopt;
             }
@@ -800,6 +861,40 @@ namespace
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Whether a unit can be captured: one that an event allows or gives salvage, or one whose own capture an event waits
+        /// for.
+        /// </summary>
+        bool CanCaptureUnits() const
+        {
+            const auto isUnit = [this](const MCEventThing& thing)
+            { return _mission.FindUnit(thing.Name).has_value() && !_mission.FindBuilding(thing.Name).has_value(); };
+            const auto allows = [&isUnit](const MCEventAction& act)
+            {
+                return ((act.Act == MCEventAct::Capture && act.IsFirst) || act.Act == MCEventAct::Salvage) &&
+                       std::ranges::any_of(act.Things, isUnit);
+            };
+
+            const auto waits = [](const auto& self, const std::vector<MCEventCondition>& asks) -> bool
+            {
+                return std::ranges::any_of(
+                    asks,
+                    [&self](const MCEventCondition& ask)
+                    {
+                        const bool isOne = ask.Ask == MCEventAsk::UnitsLost && !ask.Force.has_value();
+                        return (isOne && ask.Loss == MCUnitLoss::Captured && !ask.Units.empty()) ||
+                               self(self, ask.Among);
+                    });
+            };
+
+            return std::ranges::any_of(_mission.Events,
+                                       [&](const MCMissionEvent& event)
+                                       {
+                                           return std::ranges::any_of(event.Do, allows) || waits(waits, event.When) ||
+                                                  waits(waits, event.OnlyIf);
+                                       });
         }
 
         /// <summary>Whether a script of a unit's can turn on the switch, a name that a script can have (MCKeptNames.h).</summary>
@@ -836,6 +931,18 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
     }
 
     return names;
+}
+
+bool MCIsBroughtInAsleep(const std::vector<MCMissionEvent>& events, const std::string& unit)
+{
+    return std::ranges::any_of(
+        events,
+        [&unit](const MCMissionEvent& event)
+        {
+            return std::ranges::any_of(
+                event.Do, [&unit](const MCEventAction& act)
+                { return act.Act == MCEventAct::BringIn && act.IsSilent && std::ranges::contains(act.Units, unit); });
+        });
 }
 
 std::vector<std::string> MCKeptInEvents(const std::vector<MCMissionEvent>& events, MCEventAct kind)

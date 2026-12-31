@@ -171,10 +171,12 @@ namespace
             }
         }
 
-        std::set<size_t> read()
+        ScriptAsEvents read()
         {
             for (const ScriptStatement& statement : _script.passes())
             {
+                _statement = statement.first;
+
                 if (const std::vector<Deed> deeds = windowOf(statement); !deeds.empty())
                 {
                     put(deeds, statement, {});
@@ -192,7 +194,7 @@ namespace
 
             _map.events.insert(_map.events.end(), std::make_move_iterator(_events.begin()),
                                std::make_move_iterator(_events.end()));
-            return std::move(_taken);
+            return {.lines = std::move(_taken), .firstOf = std::move(_firstOf)};
         }
 
     private:
@@ -861,8 +863,8 @@ namespace
                     {
                         std::vector<std::string>& units = same->Do.back().Units;
 
-                        if (act.Act == same->Do.back().Act && !act.Units.empty() &&
-                            units.size() + act.Units.size() <= MCEventLimit::Things)
+                        if (act.Act == same->Do.back().Act && act.IsSilent == same->Do.back().IsSilent &&
+                            !act.Units.empty() && units.size() + act.Units.size() <= MCEventLimit::Things)
                         {
                             units.insert(units.end(), act.Units.begin(), act.Units.end());
                         }
@@ -882,6 +884,7 @@ namespace
             }
 
             _events.push_back({.Name = nameFor(deed.does.front().Act), .When = {*deed.when}, .Do = deed.does});
+            _firstOf[_events.back().Name] = _statement;
             return true;
         }
 
@@ -910,6 +913,9 @@ namespace
         const ScriptedThings& _things;
         std::vector<MCMissionEvent> _events;
         std::set<size_t> _taken;
+        /// <summary>The first line of the statement now read, and of the one that each event is for, by its name.</summary>
+        size_t _statement = 0;
+        std::map<std::string, size_t> _firstOf;
         /// <summary>The statements that have a word.</summary>
         std::map<std::string, std::vector<const ScriptStatement*>> _naming;
         std::vector<Touch> _touches;
@@ -1023,8 +1029,8 @@ bool isPastEveryCorner(const EditorMap& map, double radius, double x, double y)
                                });
 }
 
-std::set<size_t> readScriptEvents(EditorMap& map, const ScriptOutline& script, const std::set<size_t>& lines,
-                                  const ScriptedThings& things)
+ScriptAsEvents readScriptEvents(EditorMap& map, const ScriptOutline& script, const std::set<size_t>& lines,
+                                const ScriptedThings& things)
 {
     return ScriptEventReader(map, script, lines, things).read();
 }

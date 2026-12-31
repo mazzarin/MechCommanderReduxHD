@@ -144,7 +144,9 @@ namespace
         {
             for (const std::string& name : units)
             {
-                if (const auto unit = _mission.FindUnit(name); unit.has_value() && unit->get().Entry != entry)
+                if (const auto unit = _mission.FindUnit(name);
+                    unit.has_value() && unit->get().Entry != entry &&
+                    (entry != MCUnitEntry::Asleep || !MCIsBroughtInAsleep(_mission.Events, name)))
                 {
                     add(at.first, at.second, std::format("{} {}", name, what));
                 }

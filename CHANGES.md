@@ -1551,6 +1551,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
   still show it.
 - **File > Open Recent** opens one of the last four maps. The original kept the list, and no menu showed it.
+- **Redux HD.** A damaged unit with **Goes for repairs at (%)** goes to a repair bay that is more than about 25 cells
+  away. Before, it stayed where it was. To get this in a map that you made before, save the map again.
 - **Redux HD.** In **Open Recent** on Windows, the maps of another copy of the game are grey. The map of the same name in
   this copy would open in its place.
 - Closing the window while you pick a place, a unit or a building for a unit's settings or the objectives brings that box

@@ -27,8 +27,8 @@ struct ScriptWorld
         bool counts = false;
     };
 
-    /// <summary>The value of a name of the game's own, in small letters: "clan_force".</summary>
-    std::function<std::optional<double>(const std::string&)> constant;
+    /// <summary>The number of a name of the game's own, in small letters: "clan_force".</summary>
+    std::function<std::optional<ScriptValue>(const std::string&)> constant;
     /// <summary>The building, wall or bridge of a number, named "#44680"; none when nothing is there.</summary>
     std::function<std::optional<MCEventThing>(int32_t)> thing;
     /// <summary>The name of the unit of a number; none when nothing is there.</summary>
@@ -50,8 +50,9 @@ struct ScriptWorld
     /// <summary>The numbers of the units of a type, by its number, that a script of the mission's gives the player.</summary>
     std::function<std::vector<int32_t>(int32_t)> joining;
     std::vector<Objective> objectives;
-    /// <summary>The words of the units' own scripts, in small letters.</summary>
+    /// <summary>The words of the units' own scripts, in small letters, and those that they give a value.</summary>
     std::set<std::string> unitsWords;
+    std::set<std::string> unitsSet;
     std::set<int32_t> trains;
     /// <summary>How many units the player's, the enemy's and the allies' force has, and whether some come in later.</summary>
     std::array<int32_t, 3> strength{};
@@ -99,6 +100,8 @@ struct ScriptRules
     std::set<std::string> counters;
     /// <summary>The names by which the units' own scripts know buildings and units, by their numbers.</summary>
     std::map<int32_t, std::string> names;
+    /// <summary>The timers that note since when, which may start again in every pass.</summary>
+    std::set<std::string> clocks;
 };
 
 /// <summary>

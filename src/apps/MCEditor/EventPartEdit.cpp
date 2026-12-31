@@ -326,6 +326,7 @@ void EventPartEdit::setKind(size_t place)
         return;
     }
 
+    _choices.clear();
     _kept[kind()] = _part;
     const auto kept = _kept.find(place);
     _part = kept != _kept.end() ? kept->second : started(place);
@@ -677,14 +678,14 @@ EventSetting EventPartEdit::withinSetting() const
             .most = MCEventLimit::Within};
 }
 
-EventSetting EventPartEdit::clockSetting(std::string caption, int32_t least) const
+EventSetting EventPartEdit::clockSetting(std::string caption, int32_t least, int32_t most) const
 {
     return {.id = EventSettingId::Clock,
             .kind = EventSettingKind::Clock,
             .caption = std::move(caption),
             .value = seconds(),
             .least = least,
-            .most = MCUnitEntry::Latest,
+            .most = most,
             .text = _badClock.value_or(MCUnitEntryTimeText(seconds()))};
 }
 
@@ -980,7 +981,7 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
         case MCEventAsk::Timer:
         {
             settings.push_back(keptSetting());
-            settings.push_back(clockSetting("Minutes and seconds left, or less", 0));
+            settings.push_back(clockSetting("Minutes and seconds left, or less", 0, MCMissionLimit::DelaySeconds));
             break;
         }
         case MCEventAsk::Alarm:
@@ -1120,13 +1121,13 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
             }
 
             const bool isOwn = !act().IsSilent && (act().Spoken > 0 || act().Music > 0);
+            const int32_t sounds = chosenOr(EventSettingId::OwnSounds, act().IsSilent ? NO_SOUNDS
+                                                                       : isOwn        ? SOUNDS_BY_NUMBER
+                                                                                      : USUAL_SOUNDS);
             settings.push_back(choiceSetting(EventSettingId::OwnSounds, "Voice and music",
-                                             {"The usual", "None", "By their numbers"},
-                                             act().IsSilent ? NO_SOUNDS
-                                             : isOwn        ? SOUNDS_BY_NUMBER
-                                                            : USUAL_SOUNDS));
+                                             {"The usual", "None", "By their numbers"}, sounds));
 
-            if (isOwn)
+            if (sounds == SOUNDS_BY_NUMBER)
             {
                 settings.push_back({.id = EventSettingId::Spoken,
                                     .kind = EventSettingKind::Number,
@@ -1235,15 +1236,20 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
         case MCEventAct::Counter:
         {
             settings.push_back(keptSetting());
-            const bool isTaken = act().Change == MCCounterChange::Add && number() < 0;
+            const int32_t change =
+                chosenOr(EventSettingId::Change, act().Change == MCCounterChange::Set        ? SET_TO
+                                                 : act().Change == MCCounterChange::ByChance ? SET_BY_CHANCE
+                                                 : number() < 0                              ? TAKE_AWAY
+                                                                                             : ADD);
+            const bool isTaken = change == TAKE_AWAY;
             settings.push_back(choiceSetting(EventSettingId::Change, "Change",
-                                             {"Add", "Take away", "Set to", "Set by chance, 0 to"},
-                                             isTaken                                ? TAKE_AWAY
-                                             : act().Change == MCCounterChange::Add ? ADD
-                                             : act().Change == MCCounterChange::Set ? SET_TO
-                                                                                    : SET_BY_CHANCE));
-            EventSetting count = numberSetting(
-                "Number", act().Change == MCCounterChange::Set ? -MCEventLimit::Count : 0, MCEventLimit::Count);
+                                             {"Add", "Take away", "Set to", "Set by chance, 0 to"}, change));
+            const bool isByChance = act().Change == MCCounterChange::ByChance;
+            EventSetting count = numberSetting("Number",
+                                               isByChance                             ? 1
+                                               : act().Change == MCCounterChange::Set ? -MCEventLimit::Count
+                                                                                      : 0,
+                                               isByChance ? MCEventLimit::Chance : MCEventLimit::Count);
             count.value = isTaken ? -number() : number();
             settings.push_back(std::move(count));
             break;
@@ -1251,7 +1257,7 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
         case MCEventAct::Timer:
         {
             settings.push_back(keptSetting());
-            settings.push_back(clockSetting("Minutes and seconds", 0));
+            settings.push_back(clockSetting("Minutes and seconds", 0, MCMissionLimit::DelaySeconds));
             break;
         }
         case MCEventAct::Power:
@@ -1273,7 +1279,9 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
         case MCEventAct::Animation:
         {
             settings.push_back(thingsSetting("Buildings"));
-            const int32_t from = !act().Named.empty() ? COUNTER_PICTURE : number() < 0 ? PLAIN_PICTURE : MOVING_PICTURE;
+            const int32_t from = chosenOr(EventSettingId::Source, !act().Named.empty() ? COUNTER_PICTURE
+                                                                  : number() < 0       ? PLAIN_PICTURE
+                                                                                       : MOVING_PICTURE);
             std::vector<std::string> pictures = {"The plain one", "A moving one"};
 
             if (from == COUNTER_PICTURE || !offeredKept().empty())
@@ -1314,9 +1322,11 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
         {
             std::vector<std::string> sounds = capitals(MCEventWords::Sounds);
             sounds.emplace_back("Another, by its number");
-            settings.push_back(stateSetting("Sound", std::move(sounds)));
+            EventSetting sound = stateSetting("Sound", std::move(sounds));
+            sound.value = chosenOr(EventSettingId::State, state());
+            settings.push_back(sound);
 
-            if (state() == static_cast<int32_t>(MCEventWords::SoundNumbers.size()))
+            if (sound.value == static_cast<int32_t>(MCEventWords::SoundNumbers.size()))
             {
                 settings.push_back(numberSetting("Its number", 0, MCEventLimit::Sound));
             }
@@ -1339,7 +1349,14 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
 void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
 {
     _pickMistake.clear();
+    keepChoices();
     const int32_t chosen = value.value_or(-1);
+
+    if (const auto choice = _choices.find(id); choice != _choices.end() && chosen >= 0)
+    {
+        choice->second = chosen;
+    }
+
     const auto place = static_cast<size_t>(chosen);
 
     switch (id)
@@ -1384,11 +1401,12 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
             const std::vector<EventSetting> all = settings();
             const bool isCount = std::ranges::contains(all, EventSettingId::HowMany, &EventSetting::id);
             const auto field = std::ranges::find(all, EventSettingId::Number, &EventSetting::id);
-            const bool isTaken =
-                isAct() && act().Act == MCEventAct::Counter && act().Change == MCCounterChange::Add && number() < 0;
+            const bool isTaken = isAct() && act().Act == MCEventAct::Counter && act().Change == MCCounterChange::Add &&
+                                 chosenOr(EventSettingId::Change, ADD) == TAKE_AWAY;
             // Less than none can be meant where a number may be that.
             const int32_t none = field != all.end() && field->least < 0 ? field->least - 1 : -1;
-            number() = isCount && chosen == 0 ? -1 : !value.has_value() ? none : isTaken ? -chosen : chosen;
+            const int32_t typed = isCount && chosen == 0 ? -1 : value.value_or(none);
+            number() = isTaken ? -typed : typed;
             break;
         }
         case EventSettingId::Within:
@@ -1454,6 +1472,34 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
         default:
             setSoloValue(id, chosen);
             break;
+    }
+}
+
+int32_t EventPartEdit::chosenOr(EventSettingId id, int32_t byNumber) const
+{
+    const auto chosen = _choices.find(id);
+    return chosen != _choices.end() ? chosen->second : byNumber;
+}
+
+void EventPartEdit::keepChoices()
+{
+    // Of these alone a number says which it is.
+    constexpr std::array<MCEventAct, 4> ByNumber = {MCEventAct::Objective, MCEventAct::Counter, MCEventAct::Animation,
+                                                    MCEventAct::Sound};
+    constexpr std::array<EventSettingId, 4> Chosen = {EventSettingId::OwnSounds, EventSettingId::Change,
+                                                      EventSettingId::Source, EventSettingId::State};
+
+    if (!isAct() || !std::ranges::contains(ByNumber, act().Act))
+    {
+        return;
+    }
+
+    for (const EventSetting& setting : settings())
+    {
+        if (setting.value.has_value() && std::ranges::contains(Chosen, setting.id))
+        {
+            _choices.insert_or_assign(setting.id, *setting.value);
+        }
     }
 }
 
@@ -1602,8 +1648,14 @@ void EventPartEdit::setText(EventSettingId id, const std::string& text)
     }
     else if (id == EventSettingId::Clock)
     {
-        // No time at all is one too, which MCUnitEntryTimeOf doesn't take.
-        const std::optional<int32_t> time = text == ZeroTime ? 0 : MCUnitEntryTimeOf(text);
+        // A timer of the mission's has more than its clock shows, and no time at all is one too, which MCMinutesOf doesn't
+        // take.
+        const std::optional<int32_t> time =
+            text == ZeroTime
+                ? 0
+                : MCMinutesOf(text, isAct() && act().Act != MCEventAct::Timer    ? MCUnitEntry::Latest
+                                    : !isAct() && ask().Ask != MCEventAsk::Timer ? MCUnitEntry::Latest
+                                                                                 : MCMissionLimit::DelaySeconds);
         seconds() = time.value_or(seconds());
         _badClock = time.has_value() ? std::nullopt : std::optional(text);
     }
@@ -1705,12 +1757,12 @@ void EventPartEdit::setPicked(EventSettingId id, const MCMapCell& cell)
         return;
     }
 
-    if (wanted() == EventPick::Prize)
+    if (wanted() == EventPick::Prize || isNearAny())
     {
         // A vehicle stands before what is behind it.
         const EditorObject* const there = _map.moverAt(cell.Col, cell.Row);
 
-        if (there != nullptr && std::ranges::contains(offeredVehicles(), there->name))
+        if (there != nullptr && std::ranges::contains(isNearAny() ? unitsOnMap() : offeredVehicles(), there->name))
         {
             tick({.Name = there->name, .Cell = std::nullopt});
             return;
@@ -1868,6 +1920,12 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
         }
         case EventSettingKind::Number:
         {
+            if (setting.id == EventSettingId::Fall && setting.value.value_or(0) > 0 &&
+                *setting.value < MCEventLimit::SoonestStrike)
+            {
+                return std::format("{}: type 0 for the usual, or {} or more.", name, MCEventLimit::SoonestStrike);
+            }
+
             return setting.value.value_or(setting.least - 1) >= setting.least && *setting.value <= setting.most
                        ? std::string()
                    : setting.least == setting.most
@@ -2050,9 +2108,9 @@ std::vector<MCEventThing> EventPartEdit::offeredThings() const
         }
     }
 
-    if (wanted() == EventPick::Prize)
+    if (wanted() == EventPick::Prize || isNearAny())
     {
-        std::ranges::transform(offeredVehicles(), std::back_inserter(offered),
+        std::ranges::transform(isNearAny() ? unitsOnMap() : offeredVehicles(), std::back_inserter(offered),
                                [](const std::string& name) { return MCEventThing{.Name = name}; });
     }
 
@@ -2067,6 +2125,18 @@ std::vector<MCEventThing> EventPartEdit::offeredThings() const
         }
     }
 
+    return offered;
+}
+
+bool EventPartEdit::isNearAny() const
+{
+    return !isAct() && ask().Ask == MCEventAsk::Near && !isMatch();
+}
+
+std::vector<std::string> EventPartEdit::unitsOnMap() const
+{
+    std::vector<std::string> offered;
+    std::ranges::for_each(_map.movers, [&offered](const EditorObject* mover) { addOnce(offered, mover->name); });
     return offered;
 }
 
@@ -2129,8 +2199,14 @@ int32_t EventPartEdit::carCount() const
 
 bool EventPartEdit::isFit(const MCMissionUnitSource& unit) const
 {
-    return !isAct() || act().Act == MCEventAct::Marker ||
-           unit.Entry == (act().Act == MCEventAct::Wake ? MCUnitEntry::Asleep : MCUnitEntry::OutOfPlay);
+    if (!isAct() || act().Act == MCEventAct::Marker)
+    {
+        return true;
+    }
+
+    return act().Act == MCEventAct::Wake
+               ? unit.Entry == MCUnitEntry::Asleep || MCIsBroughtInAsleep(_mission.Events, unit.Name)
+               : unit.Entry == MCUnitEntry::OutOfPlay;
 }
 
 std::vector<std::string> EventPartEdit::offeredUnits() const
@@ -2200,7 +2276,7 @@ EventName EventPartEdit::nameOf(const MCEventThing& thing, const NamedBuildings&
     }
     else if (const auto found = buildings.find(thing.Name); found == buildings.end())
     {
-        const auto unit = wanted() == EventPick::Prize ? _mission.FindUnit(thing.Name) : std::nullopt;
+        const auto unit = wanted() == EventPick::Prize || isNearAny() ? _mission.FindUnit(thing.Name) : std::nullopt;
         named.type = unit.has_value() ? unit->get().Type : std::string(NOT_ON_THE_MAP);
         named.side = unit.has_value() ? sideText(_mission.Kind, unit->get().Side) : std::string();
     }

@@ -193,15 +193,47 @@ OwnScript ownScriptOf(const CString& name)
     return bytes.has_value() ? ownScriptOfText(std::string(bytes->begin(), bytes->end())) : OwnScript();
 }
 
+namespace
+{
+    /// <summary>The names that "eternal integer[2] Seen, Done;" in <paramref name="words"/> declare.</summary>
+    std::set<std::string> sharedNamesIn(const std::vector<std::string>& words)
+    {
+        constexpr std::string_view SHARED = "eternal";
+        std::set<std::string> names;
+
+        for (size_t at = 0; at < words.size(); at++)
+        {
+            if (words[at] != SHARED)
+            {
+                continue;
+            }
+
+            // After its type and how many it is.
+            for (at += 2; at < words.size() && words[at] != ";"; at++)
+            {
+                if (isNameLetter(words[at].front()) && !(words[at].front() >= '0' && words[at].front() <= '9'))
+                {
+                    names.insert(words[at]);
+                }
+            }
+        }
+
+        return names;
+    }
+}
+
 OwnScript ownScriptOfText(const std::string& script)
 {
     // A function in a comment isn't there for the game: the mission's script can't call it.
     const std::string text = withoutComments(script);
+    std::vector<std::string> words = scriptWords(text);
+    std::set<std::string> shared = sharedNamesIn(words);
     return {.isThere = true,
             .starts = hasFunction(text, OWN_START_FUNCTION),
             .passes = hasFunction(text, OWN_PASS_FUNCTION),
             .endsPasses = hasFunction(text, OWN_LAST_FUNCTION),
-            .words = scriptWords(text)};
+            .words = std::move(words),
+            .shared = std::move(shared)};
 }
 
 OwnScript ownScriptIn(const CString& name)

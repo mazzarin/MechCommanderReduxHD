@@ -256,7 +256,7 @@ private:
     EventSetting forceSetting(std::string caption) const;
     EventSetting numberSetting(std::string caption, int32_t least, int32_t most) const;
     EventSetting withinSetting() const;
-    EventSetting clockSetting(std::string caption, int32_t least) const;
+    EventSetting clockSetting(std::string caption, int32_t least, int32_t most = MCUnitEntry::Latest) const;
     EventSetting cellSetting(EventSettingId id, std::string caption, const std::optional<MCMapCell>& cell) const;
     EventSetting objectiveSetting() const;
     EventSetting stateSetting(std::string caption, std::vector<std::string> choices) const;
@@ -294,6 +294,9 @@ private:
     std::vector<std::string> offeredUnits() const;
     /// <summary>The vehicles that a side may capture, which hold parts.</summary>
     std::vector<std::string> offeredVehicles() const;
+    /// <summary>Whether what something is near may be a unit, where that is then: in a solo mission.</summary>
+    bool isNearAny() const;
+    std::vector<std::string> unitsOnMap() const;
     /// <summary>Whether it can be about <paramref name="unit"/>: one asleep to wake, or one out of play to bring in.</summary>
     bool isFit(const MCMissionUnitSource& unit) const;
     std::vector<std::string> offeredEvents() const;
@@ -316,6 +319,14 @@ private:
 
     /// <summary>The sides a building can go to, in the order they are listed.</summary>
     std::span<const int32_t> sidesOffered() const;
+    /// <summary>
+    /// The choice of <paramref name="id"/>, where a number says which it is too: what was chosen, or else what the number
+    /// says, <paramref name="byNumber"/>. A number half typed says another, or none.
+    /// </summary>
+    int32_t chosenOr(EventSettingId id, int32_t byNumber) const;
+    /// <summary>Keeps those choices as they are while a number is typed.</summary>
+    void keepChoices();
+
     /// <summary>Which of its State's choices it is, and makes it one.</summary>
     int32_t state() const;
     void setState(int32_t choice);
@@ -327,6 +338,7 @@ private:
     bool _offersTrains = false;
     EventPart _part;
     bool _isNot = false;
+    std::map<EventSettingId, int32_t> _choices;
     /// <summary>The parts it was before, by their kinds' places.</summary>
     std::map<size_t, EventPart> _kept;
     std::vector<MCEventThing> _seenThings;

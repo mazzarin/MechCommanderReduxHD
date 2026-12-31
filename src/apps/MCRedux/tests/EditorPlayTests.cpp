@@ -12,7 +12,6 @@
 #include "../../MCEditor/UnitBrain.h"
 
 #include "ai/MCMoveSystem.h"
-#include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
 #include "main/MCGameStrings.h"
 #include "main/MCMissionGlobals.h"
@@ -313,22 +312,6 @@ namespace
 }
 )";
 
-    /// <summary>Takes half of its armor.</summary>
-    void Hurt(MCMover& unit)
-    {
-        for (int32_t location = 0; location < unit.NumArmorLocations(); location++)
-        {
-            unit.Armor[location].CurArmor = std::floor(static_cast<float>(unit.Armor[location].MaxArmor) / 2.0f);
-        }
-
-        REQUIRE(MCNeedsRefit(unit, false));
-    }
-
-    bool IsWhole(MCMover& unit)
-    {
-        return !MCNeedsRefit(unit, false);
-    }
-
     /// <summary>
     /// Units badly damaged go to the bay of their side for their kind, each in its turn, and back to their orders whole;
     /// not one that has no such bay, that isn't told to, or that has an order to do nothing.
@@ -343,7 +326,7 @@ namespace
 
         for (const std::string_view name : {"cat", "next", "truck", "old", "stray", "fixed"})
         {
-            Hurt(*played.Unit(name));
+            TakeHalfArmor(*played.Unit(name));
         }
 
         constexpr int32_t MostSeconds = 240;
@@ -394,6 +377,53 @@ TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair b
     {
         CheckRepairs(true);
     }
+}
+
+/// <summary>
+/// One far from its bay goes there too, from either side: the game plans a long way by the map's areas, and the ground under
+/// a building is in none.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's damaged units go to a repair bay far from them")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view FarBay = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Far Bay",
+  "description": "A bay on the other side of the map.",
+  "drop zones": { "team 1": [[40, 66], [46, 66], [52, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "mech bay": { "type": "Mech Repair Bay", "at": [160, 120], "side": "team 1" } },
+  "units": {
+    "north": { "type": "Mad Cat W", "at": [160, 60], "side": "team 1", "repairs at": 90 },
+    "south": { "type": "Mad Cat W", "at": [160, 180], "side": "team 1", "repairs at": 90 }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    const PlayedMission played = GiveMap(FarBay);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(2);
+    MCMover& north = *played.Unit("north");
+    MCMover& south = *played.Unit("south");
+    TakeHalfArmor(north);
+    TakeHalfArmor(south);
+    constexpr int32_t MostSeconds = 180;
+
+    for (int32_t second = 0; second < MostSeconds && !(IsWhole(north) && IsWhole(south)); second++)
+    {
+        Play(1);
+    }
+
+    CHECK(IsWhole(north));
+    CHECK(IsWhole(south));
 }
 
 /// <summary>
@@ -789,7 +819,7 @@ TEST_CASE_ISOLATED("game: a map maker's units on their way to be mended prefer n
     for (const std::string_view name : Both)
     {
         CHECK_EQ(RatedBy(played, name), 1);
-        Hurt(*played.Unit(name));
+        TakeHalfArmor(*played.Unit(name));
     }
 
     Play(5);
@@ -1023,7 +1053,7 @@ TEST_CASE_ISOLATED("game: a map maker's damaged unit that stands at its repair b
     const std::shared_ptr<MCMover> cat = played.Unit("cat");
     cat->SetPosition(wayIn);
     REQUIRE(static_cast<float>(cat->DistanceFrom(wayIn)) < MoveMarginOfError[1]);
-    Hurt(*cat);
+    TakeHalfArmor(*cat);
 
     constexpr int32_t MostSeconds = 90;
 
@@ -1351,7 +1381,7 @@ TEST_CASE_ISOLATED("game: a map maker's units take up their orders again after r
 
     for (const std::string_view name : {"breaker", "holder", "limper"})
     {
-        Hurt(*played.Unit(name));
+        TakeHalfArmor(*played.Unit(name));
     }
 
     // On its way, and the bay is another side's.
@@ -1502,7 +1532,7 @@ TEST_CASE_ISOLATED("game: a map maker's unit whose repair bay is lost while it i
     REQUIRE(MCTestGame::StartPreview(PlayedMap));
     GamePaused = false;
     const std::shared_ptr<MCMover> cat = played.Unit("cat");
-    Hurt(*cat);
+    TakeHalfArmor(*cat);
     const auto isMendedAt = [&](std::string_view bay)
     {
         const MCTacticalOrder& order = cat->GetPilot()->CurTacOrder;
@@ -1768,7 +1798,7 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
                                      });
     };
 
-    Hurt(*played.Unit("mended"));
+    TakeHalfArmor(*played.Unit("mended"));
     Play(10);
     // It goes to be mended first, which undoes what ended its order: a host after this one has to know.
     const auto& mended = *played.Unit("mended")->GetPilot()->Brain;

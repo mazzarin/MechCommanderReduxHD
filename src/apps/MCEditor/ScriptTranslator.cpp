@@ -79,13 +79,6 @@ namespace
         }
     }
 
-    size_t sizeOf(const MCEventCondition& ask)
-    {
-        size_t size = 1;
-        std::ranges::for_each(ask.Among, [&size](const MCEventCondition& one) { size += sizeOf(one); });
-        return size;
-    }
-
     /// <summary><paramref name="ask"/> with <paramref name="so"/> for the switch <paramref name="name"/>'s being on.</summary>
     MCEventCondition withSwitch(const MCEventCondition& ask, const std::string& name, const MCEventCondition& so)
     {
@@ -111,7 +104,7 @@ namespace
     {
     public:
         Translator(const ScriptRules& rules, const ScriptWorld& world, const std::set<std::string>& taken)
-            : _world(world), _names(taken), _initial(rules.initial), _counters(rules.counters)
+            : _world(world), _names(taken), _initial(rules.initial), _counters(rules.counters), _clocks(rules.clocks)
         {
             for (const ScriptRule& rule : rules.start)
             {
@@ -140,6 +133,7 @@ namespace
             endTimers();
             simplify();
             meet();
+            join();
             findMoments();
             leaveGates();
             simplify();
@@ -156,6 +150,7 @@ namespace
             dropDecided();
             simplify();
             findLasting();
+            checkTimers();
             join();
             return written();
         }
@@ -580,16 +575,17 @@ namespace
 
         /// <summary>
         /// Whether <paramref name="made"/> waits for a switch that only goes on as a timer is started: by what
-        /// <paramref name="isStart"/> is so of.
+        /// <paramref name="isStart"/> is so of, which comes before it in a pass, or in the pass before.
         /// </summary>
         bool isAfterStart(const Made& made, const std::function<bool(const Made&)>& isStart) const
         {
+            // They are in the order of a pass.
             const auto isWith = [&](const Made& turn)
             {
                 return std::ranges::any_of(_made,
                                            [&](const Made& one)
                                            {
-                                               return isStart(one) &&
+                                               return isStart(one) && (&one < &made || &turn >= &made) &&
                                                       std::ranges::all_of(one.when, [&turn](const MCEventCondition& ask)
                                                                           { return has(turn.when, ask); });
                                            });
@@ -614,19 +610,6 @@ namespace
         /// </summary>
         void endTimers()
         {
-            std::set<std::string> started;
-
-            for (const Made& made : _start)
-            {
-                for (const MCEventAction& act : made.does)
-                {
-                    if (act.Act == MCEventAct::Timer && made.when.empty())
-                    {
-                        started.insert(act.Named);
-                    }
-                }
-            }
-
             std::set<std::string> asked;
 
             for (const Made& made : _made)
@@ -636,7 +619,7 @@ namespace
                     const auto isStart = [&name](const Made& one)
                     { return std::ranges::contains(one.does, name, nameSetBy); };
 
-                    if (!started.contains(name) && asksForTimer(made.when, name) && !isAfterStart(made, isStart))
+                    if (!isStarted(name) && asksForTimer(made.when, name) && !isAfterStart(made, isStart))
                     {
                         asked.insert(name);
                     }
@@ -776,6 +759,34 @@ namespace
                    !isNever(allOf(tidied(both)));
         }
 
+        /// <summary>Whether <paramref name="made"/> changes one of <paramref name="states"/>.</summary>
+        static bool isChanging(const Made& made, const std::set<std::string>& states)
+        {
+            return std::ranges::any_of(made.does,
+                                       [&states](const MCEventAction& act)
+                                       {
+                                           return std::ranges::any_of(statesSetBy(act),
+                                                                      [&states](const std::string& state)
+                                                                      { return states.contains(state); });
+                                       });
+        }
+
+        /// <summary>What of the mission <paramref name="made"/> waits for and asks.</summary>
+        static std::set<std::string> statesAskedBy(const Made& made)
+        {
+            std::set<std::string> states = statesIn(made.when);
+            states.merge(statesIn(made.onlyIf));
+            return states;
+        }
+
+        /// <summary>What of the mission <paramref name="made"/> changes.</summary>
+        static std::set<std::string> statesChangedBy(const Made& made)
+        {
+            std::set<std::string> states;
+            std::ranges::for_each(made.does, [&states](const MCEventAction& act) { states.merge(statesSetBy(act)); });
+            return states;
+        }
+
         /// <summary>
         /// Finds what a script does at one moment alone: while a switch is off that goes on in the same pass, further down, and
         /// for good. What else it asks has to be so just then: "if dead and not gone: ( if open: ... ); gone = on".
@@ -827,18 +838,19 @@ namespace
                     Conditions rest;
                     std::ranges::copy_if(made.when, std::back_inserter(rest), [&](const MCEventCondition& one)
                                          { return !isSame(one, ask) && !has(moment, one); });
-                    const std::set<std::string> names = namesIn(moment);
-                    const bool isMoved =
-                        std::any_of(_made.begin() + static_cast<std::ptrdiff_t>(at), turn,
-                                    [&names](const Made& one)
-                                    {
-                                        return std::ranges::any_of(one.does, [&names](const MCEventAction& act)
-                                                                   { return names.contains(nameSetBy(act)); });
-                                    });
+                    const std::set<std::string> states = statesIn(moment);
+                    const bool isMoved = std::any_of(_made.begin() + static_cast<std::ptrdiff_t>(at), turn,
+                                                     [&states](const Made& one) { return isChanging(one, states); });
 
                     if (isMoved)
                     {
                         continue;
+                    }
+
+                    // What can be so once more later comes too late then: the switch is on.
+                    if (!stays(allOf(moment), grows))
+                    {
+                        moment.push_back({.Ask = MCEventAsk::Switch, .IsDone = false, .Event = name});
                     }
 
                     made.when = std::move(moment);
@@ -920,7 +932,8 @@ namespace
         }
 
         /// <summary>
-        /// Finds what happens once: its doing ends what it waits for, for good. Such a switch is for nothing else then.
+        /// Finds what happens once: its doing ends what it waits for, for good. A switch that no other turns too is for
+        /// nothing else then.
         /// </summary>
         void findOnce()
         {
@@ -954,24 +967,290 @@ namespace
                     }
 
                     made.mode = Mode::Once;
-                    made.when.erase(made.when.begin() + static_cast<std::ptrdiff_t>(i));
+
+                    // "Whichever comes first": once another has ended it, this one doesn't happen.
+                    if (!isTurnedBy(made, ask, true))
+                    {
+                        made.when.erase(made.when.begin() + static_cast<std::ptrdiff_t>(i));
+                    }
+
                     break;
                 }
             }
         }
 
         /// <summary>Whether another of the events makes <paramref name="ask"/> so again.</summary>
-        bool isRestored(const Made& but, const MCEventCondition& ask) const
+        bool isRestored(const Made& but, const MCEventCondition& ask) const { return isTurnedBy(but, ask, false); }
+
+        /// <summary>
+        /// Whether something that another of the events does leaves <paramref name="ask"/> never so, or not surely never.
+        /// </summary>
+        bool isTurnedBy(const Made& but, const MCEventCondition& ask, bool isNeverThen) const
         {
             const std::string name = *namesIn(ask).begin();
-            return std::ranges::any_of(_made,
-                                       [&](const Made& made)
+            return std::ranges::any_of(
+                _made,
+                [&](const Made& made)
+                {
+                    return &made != &but &&
+                           std::ranges::any_of(
+                               made.does, [&](const MCEventAction& act)
+                               { return nameSetBy(act) == name && isNever(after(act, ask)) == isNeverThen; });
+                });
+        }
+
+        /// <summary>
+        /// Checks that no timer of the game's starts again in every pass, nor while it runs: each start is one more there, so
+        /// the first runs out all the same.
+        /// </summary>
+        void checkTimers() const
+        {
+            for (const Made& made : _made)
+            {
+                const auto ends = [&made](const MCEventCondition& ask) { return isNever(afterAll(made, ask)); };
+                const auto starts = [this](const MCEventAction& act)
+                { return act.Act == MCEventAct::Timer && !_clocks.contains(act.Named); };
+
+                if (made.mode != Mode::Once && std::ranges::any_of(made.does, starts) &&
+                    std::ranges::none_of(made.when, ends) && std::ranges::none_of(made.onlyIf, ends) &&
+                    !isOverByNext(made))
+                {
+                    throw NoWords{"a timer that starts again and again"};
+                }
+            }
+
+            // One that the mission's start has as run out runs for no time.
+            const auto isStart = [](const MCEventAction& act)
+            { return act.Act == MCEventAct::Timer && act.Seconds > 0; };
+            std::map<std::string, std::vector<const Made*>> starts;
+
+            for (const Made& made : _made)
+            {
+                for (const MCEventAction& act : made.does | std::views::filter(isStart))
+                {
+                    starts[act.Named].push_back(&made);
+                }
+            }
+
+            for (const auto& [name, its] : starts)
+            {
+                const bool isRunning =
+                    std::ranges::any_of(_start,
+                                        [&](const Made& made)
+                                        {
+                                            return std::ranges::any_of(made.does, [&](const MCEventAction& act)
+                                                                       { return isStart(act) && act.Named == name; });
+                                        });
+                const bool isAlone = its.size() == 1 && !isRunning;
+                const auto isSafe = [&](const Made* made)
+                {
+                    return has(made->when, isOut(name)) ||
+                           (isAlone && (made->mode == Mode::Once || isBackAfter(*made, name))) ||
+                           (isWithEnd(*made, name) && areApart(its));
+                };
+
+                if (!_clocks.contains(name) && !std::ranges::all_of(its, isSafe))
+                {
+                    throw NoWords{"a timer that starts while it runs"};
+                }
+            }
+        }
+
+        static MCEventCondition isOut(const std::string& timer) { return {.Ask = MCEventAsk::Timer, .Event = timer}; }
+
+        /// <summary>
+        /// Whether <paramref name="made"/>, the only one that starts <paramref name="timer"/>, can only do so again once that has
+        /// run out: it turns a switch that it waits for the other way, and what turns that back waits for the timer.
+        /// </summary>
+        bool isBackAfter(const Made& made, const std::string& timer) const
+        {
+            return std::ranges::any_of(made.when,
+                                       [&](const MCEventCondition& ask)
                                        {
-                                           return &made != &but &&
-                                                  std::ranges::any_of(
-                                                      made.does, [&](const MCEventAction& act)
-                                                      { return nameSetBy(act) == name && !isNever(after(act, ask)); });
+                                           if (ask.Ask != MCEventAsk::Switch || isShared(ask.Event) ||
+                                               (initialOf(ask.Event) != 0) != ask.IsDone)
+                                           {
+                                               return false;
+                                           }
+
+                                           return turns(made, ask.Event, !ask.IsDone) &&
+                                                  !turns(made, ask.Event, ask.IsDone) &&
+                                                  turnsAfter(ask.Event, ask.IsDone, timer);
                                        });
+        }
+
+        /// <summary>
+        /// Whether <paramref name="made"/> happens in the pass in which <paramref name="timer"/> runs out: it waits for a switch
+        /// that only goes on then, and is off again by the next pass.
+        /// </summary>
+        bool isWithEnd(const Made& made, const std::string& timer) const
+        {
+            return std::ranges::any_of(made.when,
+                                       [&](const MCEventCondition& ask)
+                                       {
+                                           const auto isOver = [&](const Made& one)
+                                           {
+                                               return one.mode != Mode::Once && one.onlyIf.empty() &&
+                                                      one.when.size() == 1 && has(one.when, ask) &&
+                                                      turns(one, ask.Event, false);
+                                           };
+
+                                           return ask.Ask == MCEventAsk::Switch && ask.IsDone && !isShared(ask.Event) &&
+                                                  initialOf(ask.Event) == 0 && turnsAfter(ask.Event, true, timer) &&
+                                                  std::ranges::any_of(_made, isOver);
+                                       });
+        }
+
+        /// <summary>
+        /// Whether no two of <paramref name="some"/>, in their order, happen in one pass: what each waits for keeps the others
+        /// from it, and nothing that happens between them changes that.
+        /// </summary>
+        bool areApart(const std::vector<const Made*>& some) const
+        {
+            for (size_t first = 0; first < some.size(); first++)
+            {
+                const Conditions known = partsOfAll(allOf(some[first]->when));
+
+                for (size_t next = first + 1; next < some.size(); next++)
+                {
+                    if (!isNever(withKnown(allOf(some[next]->when), known)))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            const auto isChanged = [&some](const Made& made)
+            {
+                return std::ranges::any_of(made.does,
+                                           [&some](const MCEventAction& act)
+                                           {
+                                               return std::ranges::any_of(some,
+                                                                          [&act](const Made* one)
+                                                                          {
+                                                                              return std::ranges::any_of(
+                                                                                  one->when, [&act](const auto& ask)
+                                                                                  { return changes(act, ask); });
+                                                                          });
+                                           });
+            };
+
+            return std::none_of(some.front(), some.back(), isChanged);
+        }
+
+        static bool turns(const Made& made, const std::string& name, bool isOn)
+        {
+            return std::ranges::any_of(
+                made.does, [&](const MCEventAction& act)
+                { return act.Act == MCEventAct::Switch && act.Named == name && act.IsFirst == isOn; });
+        }
+
+        /// <summary>Whether all that turns the switch <paramref name="name"/> so waits for <paramref name="timer"/>'s end.</summary>
+        bool turnsAfter(const std::string& name, bool isOn, const std::string& timer) const
+        {
+            return std::ranges::all_of(_made, [&](const Made& one)
+                                       { return !turns(one, name, isOn) || has(one.when, isOut(timer)); });
+        }
+
+        /// <summary>
+        /// Whether <paramref name="made"/> never happens in two passes one after the other: with what is so when it does, and
+        /// what the others do from then on, what it waits for isn't so when its turn comes again.
+        /// </summary>
+        bool isOverByNext(const Made& made) const
+        {
+            const auto place = static_cast<size_t>(&made - _made.data());
+            const size_t count = _made.size();
+            Conditions known = partsOfAll(allOf(made.when));
+            goOn(known, made);
+
+            for (size_t step = 1; step < count; step++)
+            {
+                const size_t at = (place + step) % count;
+
+                // What isn't the events' own can be another by the next pass.
+                if (at == 0)
+                {
+                    keepOwn(known);
+                }
+
+                const Made& other = _made[at];
+                Conditions asks = other.when;
+                asks.insert(asks.end(), other.onlyIf.begin(), other.onlyIf.end());
+                const MCEventCondition left = withKnown(allOf(asks), known);
+
+                if (isNever(left))
+                {
+                    continue;
+                }
+
+                if (isAlways(left) && other.mode == Mode::Always)
+                {
+                    goOn(known, other);
+                    continue;
+                }
+
+                std::ranges::for_each(other.does, [&known](const MCEventAction& act)
+                                      { std::erase_if(known, [&act](const auto& ask) { return changes(act, ask); }); });
+            }
+
+            keepOwn(known);
+            return isNever(withKnown(allOf(made.when), known));
+        }
+
+        /// <summary>Leaves what <paramref name="known"/> says of the switches, counters and timers that only events change.</summary>
+        void keepOwn(Conditions& known) const
+        {
+            std::erase_if(known,
+                          [this](const MCEventCondition& ask)
+                          {
+                              const bool isNot = ask.Ask == MCEventAsk::Not;
+                              const MCEventCondition& own = isNot ? ask.Among.front() : ask;
+                              const bool isEvents = own.Ask == MCEventAsk::Switch || own.Ask == MCEventAsk::Counter ||
+                                                    own.Ask == MCEventAsk::Timer;
+                              return !isEvents || _world.unitsSet.contains(lowerOf(own.Event));
+                          });
+        }
+
+        /// <summary>Has <paramref name="known"/>, what is so before <paramref name="made"/>, be what is so after it.</summary>
+        static void goOn(Conditions& known, const Made& made)
+        {
+            for (const MCEventAction& act : made.does)
+            {
+                const bool isAdded = act.Act == MCEventAct::Counter && act.Change == MCCounterChange::Add;
+                std::erase_if(known, [&](const MCEventCondition& ask)
+                              { return changes(act, ask) && !(isAdded && ask.Ask == MCEventAsk::Counter); });
+
+                if (isAdded)
+                {
+                    for (MCEventCondition& ask : known)
+                    {
+                        ask.Number += changes(act, ask) ? act.Number : 0;
+                    }
+                }
+                else if (act.Act == MCEventAct::Counter && act.Change == MCCounterChange::Set)
+                {
+                    known.push_back({.Ask = MCEventAsk::Counter,
+                                     .Number = act.Number,
+                                     .Compare = MCEventCompare::Exactly,
+                                     .Event = act.Named});
+                }
+                else if (act.Act == MCEventAct::Switch)
+                {
+                    known.push_back({.Ask = MCEventAsk::Switch, .IsDone = act.IsFirst, .Event = act.Named});
+                }
+                else if (act.Act == MCEventAct::Timer && act.Seconds > 0)
+                {
+                    known.push_back(notOf({.Ask = MCEventAsk::Timer, .Event = act.Named}));
+                }
+            }
+        }
+
+        /// <summary>Whether <paramref name="act"/> may change whether <paramref name="ask"/> is so.</summary>
+        static bool changes(const MCEventAction& act, const MCEventCondition& ask)
+        {
+            const std::set<std::string> asked = statesIn(ask);
+            return std::ranges::any_of(statesSetBy(act),
+                                       [&asked](const std::string& state) { return asked.contains(state); });
         }
 
         /// <summary>The switches that only ever go on.</summary>
@@ -1012,33 +1291,45 @@ namespace
                 }
 
                 Conditions ways;
-                bool isSwitch = false;
+                size_t first = _made.size();
+                size_t last = 0;
                 bool isOfMoment = false;
 
-                for (const Made& made : _made)
+                for (size_t at = 0; at < _made.size(); at++)
                 {
-                    if (std::ranges::contains(made.does, name, nameSetBy))
+                    if (std::ranges::contains(_made[at].does, name, nameSetBy))
                     {
-                        ways.push_back(allOf(made.when));
-                        isSwitch = true;
-                        isOfMoment = isOfMoment || !made.onlyIf.empty();
+                        ways.push_back(allOf(_made[at].when));
+                        first = (std::min)(first, at);
+                        last = at;
+                        isOfMoment = isOfMoment || !_made[at].onlyIf.empty();
                     }
                 }
 
                 const MCEventCondition on = anyOf(ways);
 
-                if (!isSwitch || isOfMoment || namesIn(on).contains(name))
+                if (ways.empty() || isOfMoment || namesIn(on).contains(name))
                 {
                     continue;
                 }
 
                 std::vector<Made*> asking;
+                const std::set<std::string> states = statesIn(on);
 
-                for (Made& made : _made)
+                for (size_t at = 0; at < _made.size(); at++)
                 {
-                    if (namesIn(made.when).contains(name))
+                    if (!namesIn(_made[at].when).contains(name))
                     {
-                        asking.push_back(&made);
+                        continue;
+                    }
+
+                    // One before it in a pass goes by the switch in the next, and what is changed between them isn't as it
+                    // was then.
+                    if (at > last && std::none_of(_made.begin() + static_cast<std::ptrdiff_t>(first),
+                                                  _made.begin() + static_cast<std::ptrdiff_t>(at),
+                                                  [&states](const Made& made) { return isChanging(made, states); }))
+                    {
+                        asking.push_back(&_made[at]);
                     }
                 }
 
@@ -1157,7 +1448,7 @@ namespace
 
                     const auto ask = std::ranges::find_if(when, isWonElse);
 
-                    if (ask == when.end())
+                    if (ask == when.end() || (won > lost && !canGoBefore(won, lost)))
                     {
                         continue;
                     }
@@ -1176,6 +1467,24 @@ namespace
                     break;
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether the event at <paramref name="second"/> may as well come before the one at <paramref name="first"/>: never both
+        /// at once, and nothing from there on goes by what it does, or changes what it asks.
+        /// </summary>
+        bool canGoBefore(size_t second, size_t first) const
+        {
+            const Made& moved = _made[second];
+            const std::set<std::string> asks = statesAskedBy(moved);
+            const std::set<std::string> changes = statesChangedBy(moved);
+            const auto isTouching = [&](const Made& made)
+            { return isChanging(made, asks) || isChanging(moved, statesAskedBy(made)) || isChanging(made, changes); };
+            Conditions both = moved.when;
+            both.insert(both.end(), _made[first].when.begin(), _made[first].when.end());
+            return isNever(allOf(tidied(both))) &&
+                   std::none_of(_made.begin() + static_cast<std::ptrdiff_t>(first) + 1,
+                                _made.begin() + static_cast<std::ptrdiff_t>(second), isTouching);
         }
 
         /// <summary>Whether <paramref name="act"/> done again changes nothing.</summary>
@@ -1270,23 +1579,64 @@ namespace
                     }
                 }
 
-                const bool isUnits = std::ranges::any_of(made.does, [this](const MCEventAction& act)
-                                                         { return isSwitchOrCounter(act) && isShared(act.Named); });
-                made.mode = !isUndone && !isUnits ? Mode::Once : isApart ? Mode::Again : Mode::Always;
+                // A unit's script that sets it too may undo it at any time.
+                const bool isUnits = std::ranges::any_of(
+                    made.does, [this](const MCEventAction& act)
+                    { return isSwitchOrCounter(act) && _world.unitsSet.contains(lowerOf(act.Named)); });
+                made.mode = isUnits ? Mode::Always : !isUndone ? Mode::Once : isApart ? Mode::Again : Mode::Always;
             }
 
-            // An event that speaks or calls a strike can't all the while: it does each time.
+            // An event that speaks or calls a strike can't all the while.
             constexpr std::array<MCEventAct, 4> Said = {MCEventAct::Voice, MCEventAct::Say, MCEventAct::Strike,
                                                         MCEventAct::Support};
 
             for (Made& made : _made)
             {
-                if (made.mode == Mode::Always && std::ranges::any_of(made.does, [&Said](const MCEventAction& act)
-                                                                     { return std::ranges::contains(Said, act.Act); }))
+                if (made.mode != Mode::Always || std::ranges::none_of(made.does, [&Said](const MCEventAction& act)
+                                                                      { return std::ranges::contains(Said, act.Act); }))
+                {
+                    continue;
+                }
+
+                // One that leaves what it waits for not so happens once each time: with a switch of its own that nothing else
+                // turns back, once.
+                if (isEndedForGood(made))
+                {
+                    made.mode = Mode::Once;
+                }
+                else if (isOverByNext(made))
                 {
                     made.mode = Mode::Again;
                 }
+                else
+                {
+                    throw NoWords{"what is said, called or given again and again"};
+                }
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="made"/> turns a switch that it waits for, and nothing turns that back.
+        /// </summary>
+        bool isEndedForGood(const Made& made) const
+        {
+            return std::ranges::any_of(
+                made.does,
+                [&](const MCEventAction& act)
+                {
+                    const MCEventCondition undone{
+                        .Ask = MCEventAsk::Switch, .IsDone = !act.IsFirst, .Event = act.Named};
+                    const auto undoes = [&act](const MCEventAction& other)
+                    {
+                        return other.Act == MCEventAct::Switch && other.Named == act.Named &&
+                               other.IsFirst != act.IsFirst;
+                    };
+
+                    return act.Act == MCEventAct::Switch && !_world.unitsSet.contains(lowerOf(act.Named)) &&
+                           isNever(withKnown(allOf(made.when), {notOf(undone)})) &&
+                           std::ranges::none_of(_made, [&undoes](const Made& other)
+                                                { return std::ranges::any_of(other.does, undoes); });
+                });
         }
 
         /// <summary>Makes one of those that wait for the same, with nothing between them that changes what they ask.</summary>
@@ -1298,16 +1648,20 @@ namespace
                 {
                     Made& one = _made[first];
                     const Made& other = _made[second];
-                    std::set<std::string> names = namesIn(one.when);
-                    names.merge(namesIn(one.onlyIf));
+                    const std::set<std::string> states = statesAskedBy(one);
                     const auto isBetween = [&](const Made& made)
                     {
+                        // The second goes up to the first: what is between them may not go by what it does either.
+                        if (isChanging(made, states) || (&made != &one && isChanging(other, statesAskedBy(made))))
+                        {
+                            return true;
+                        }
+
                         return std::ranges::any_of(
                             made.does,
                             [&](const MCEventAction& act)
                             {
-                                return names.contains(nameSetBy(act)) ||
-                                       std::ranges::contains(other.does, nameSetBy(act).empty() ? "-" : nameSetBy(act),
+                                return std::ranges::contains(other.does, nameSetBy(act).empty() ? "-" : nameSetBy(act),
                                                              nameReadBy) ||
                                        std::ranges::any_of(other.does, [&act](const MCEventAction& own)
                                                            { return isOnSame(own, act); });
@@ -1350,6 +1704,11 @@ namespace
                     continue;
                 }
 
+                if (name.starts_with(Timer) && isStarted(name))
+                {
+                    continue;
+                }
+
                 if (name.starts_with(Timer))
                 {
                     first.does.push_back({.Act = MCEventAct::Timer, .Named = name});
@@ -1377,6 +1736,7 @@ namespace
             tidy(first);
             add(first, {}, "Mission start", events);
 
+            // What a check of the start asks is so then or never.
             for (const Made& made : _start)
             {
                 if (!made.when.empty())
@@ -1391,6 +1751,14 @@ namespace
             }
 
             return events;
+        }
+
+        /// <summary>Whether the timer <paramref name="name"/> starts as the mission does.</summary>
+        bool isStarted(const std::string& name) const
+        {
+            return std::ranges::any_of(
+                _start, [&name](const Made& made)
+                { return made.when.empty() && std::ranges::contains(made.does, name, nameSetBy); });
         }
 
         bool isSet(const std::string& name) const
@@ -1432,6 +1800,12 @@ namespace
             if (when.size() > MCEventLimit::Conditions)
             {
                 when = {{.Ask = MCEventAsk::AllOf, .Among = std::move(when)}};
+            }
+
+            // The rest of too many acts would ask again, after what the first of them have done.
+            if (made.does.size() > MCEventLimit::Actions && isChanging(made, statesAskedBy(made)))
+            {
+                throw NoWords{"more than an event can do at once"};
             }
 
             for (size_t done = 0; done < made.does.size(); done += MCEventLimit::Actions)
@@ -1551,12 +1925,14 @@ namespace
         std::set<std::string> _names;
         std::map<std::string, int32_t> _initial;
         std::set<std::string> _counters;
+        std::set<std::string> _clocks;
         std::vector<Made> _start;
         std::vector<Made> _made;
     };
 }
 
-std::expected<std::vector<MCMissionEvent>, std::string> eventsOfRules(ScriptRules rules, const ScriptWorld& world,
+std::expected<std::vector<MCMissionEvent>, std::string> eventsOfRules(const ScriptRules& rules,
+                                                                      const ScriptWorld& world,
                                                                       const std::set<std::string>& taken)
 {
     try
@@ -1566,5 +1942,10 @@ std::expected<std::vector<MCMissionEvent>, std::string> eventsOfRules(ScriptRule
     catch (const NoWords& none)
     {
         return std::unexpected(none.what);
+    }
+    catch (const std::exception& error)
+    {
+        // The machine has no room for it: the script stays as it is.
+        return std::unexpected(error.what());
     }
 }

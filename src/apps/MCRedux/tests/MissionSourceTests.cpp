@@ -163,8 +163,11 @@ namespace
                 }
 
                 // Waits and what is heard have no place in one that happens all the while.
-                event.Always = !_match && !event.Again && Pick(4) == 0 &&
-                               std::ranges::none_of(event.Do, [](const MCEventAction& act) { return IsOnce(act.Act); });
+                event.Always = !_match && !event.Again && Pick(4) == 0 && !HasChance(event.OnlyIf) &&
+                               std::ranges::none_of(event.Do, IsOnce);
+
+                // Nor has salvage in one that happens each time.
+                event.Again = event.Again && !std::ranges::contains(event.Do, MCEventAct::Salvage, &MCEventAction::Act);
                 events.push_back(event);
             }
 
@@ -193,12 +196,18 @@ namespace
         static constexpr const char* Tally = "Tally 2";
         static constexpr const char* Fuse = "fuse";
 
-        static bool IsOnce(MCEventAct act)
+        static bool HasChance(const std::vector<MCEventCondition>& asks)
+        {
+            return std::ranges::any_of(asks, [](const MCEventCondition& ask)
+                                       { return ask.Ask == MCEventAsk::Chance || HasChance(ask.Among); });
+        }
+
+        static bool IsOnce(const MCEventAction& act)
         {
             constexpr std::array Once = {MCEventAct::Wait,    MCEventAct::Say,    MCEventAct::Voice,
                                          MCEventAct::Orders,  MCEventAct::Strike, MCEventAct::Earthquake,
                                          MCEventAct::Support, MCEventAct::Salvage};
-            return std::ranges::contains(Once, act);
+            return std::ranges::contains(Once, act.Act) || (act.Act == MCEventAct::BringIn && act.IsSilent);
         }
 
         int32_t Pick(size_t most) { return static_cast<int32_t>(_random() % most); }
@@ -443,7 +452,8 @@ namespace
                 case MCEventAct::Gate:
                 {
                     act.Things = {House()};
-                    act.Gate = static_cast<MCGateState>(Pick(MCEventWords::Gates.size()));
+                    // A match has none as it is, the last.
+                    act.Gate = static_cast<MCGateState>(Pick(MCEventWords::Gates.size() - (_match ? 1 : 0)));
                     break;
                 }
                 case MCEventAct::Objective:
@@ -502,7 +512,8 @@ namespace
                     if (isSolos())
                     {
                         act.Team = Pick(2) == 0 ? std::optional(MCEventForce::Second) : std::nullopt;
-                        act.Seconds = Pick(MCEventLimit::StrikeDelay + 1);
+                        const int32_t delay = Pick(MCEventLimit::StrikeDelay + 1);
+                        act.Seconds = delay < MCEventLimit::SoonestStrike ? 0 : delay;
                         act.Number = Pick(MCEventLimit::Within + 1);
                     }
 
@@ -1880,15 +1891,71 @@ TEST_CASE("a solo mission's events with switches, lost units and salvage say wha
     };
 
     CHECK_EQ(mistakesWith("\"won\"", "\"won\""), "");
-    CHECK_EQ(mistakesWith(", \"at least\": 1", ""), "?");
-    CHECK_EQ(mistakesWith("\"withdrawn\"", "\"asleep\""), "?");
-    CHECK_EQ(mistakesWith("\"do\": { \"switch\"", "\"again\": true, \"do\": { \"switch\""), "?");
+    CHECK_EQ(mistakesWith(", \"at least\": 1", ""),
+             "falls: a force that is captured or withdrawn needs a number: \"at least\"");
+    CHECK_EQ(mistakesWith("\"withdrawn\"", "\"asleep\""),
+             "events, falls, when, 2: \"how\" must be \"destroyed\", \"destroyed or withdrawn\", \"captured\" or "
+             "\"withdrawn\"");
+    CHECK_EQ(mistakesWith("\"do\": { \"switch\"", "\"again\": true, \"do\": { \"switch\""),
+             "starts: an event has \"always\" or \"again\", not both");
     CHECK_EQ(mistakesWith("{ \"switch\": \"ready\", \"is\": \"on\" } }", "{ \"voice\": \"objective complete\" } }"),
-             "?");
-    CHECK_EQ(mistakesWith("{ \"end mission\": \"won\" }", "{ \"salvage\": \"scout\" }"), "?");
+             "starts: an event with \"always\" can't have \"voice\"");
+    CHECK_EQ(mistakesWith("{ \"end mission\": \"won\" }", "{ \"salvage\": \"scout\" }"),
+             "falls: \"salvage\" needs its parts");
     CHECK_EQ(mistakesWith("{ \"end mission\": \"won\" }", "{ \"salvage\": \"scout\", \"parts\": { \"Laser\": 1 } }"),
              "");
-    CHECK_EQ(mistakesWith("\"solo\"", "\"match\""), "?");
+    CHECK_EQ(mistakesWith("\"do\": { \"end mission\": \"won\" }",
+                          "\"again\": true, \"do\": { \"salvage\": \"scout\", \"parts\": { \"Laser\": 1 } }"),
+             "falls: an event with \"again\" can't have \"salvage\"");
+    const auto withAct = [&mistakesWith](std::string_view act)
+    { return mistakesWith("{ \"end mission\": \"won\" }", act); };
+    CHECK_EQ(withAct("{ \"counter\": \"tally\", \"change\": \"by chance\", \"number\": 9999 }"), "");
+    constexpr std::string_view NoSuchChance = "events, falls, do: \"number\" must be a whole number from 1 to 9999";
+    CHECK_EQ(withAct("{ \"counter\": \"tally\", \"change\": \"by chance\", \"number\": 10000 }"), NoSuchChance);
+    CHECK_EQ(withAct("{ \"counter\": \"tally\", \"change\": \"by chance\", \"number\": 0 }"), NoSuchChance);
+    CHECK_EQ(withAct("{ \"strike\": [50, 50], \"seconds\": 3 }"), "");
+    CHECK_EQ(withAct("{ \"strike\": [50, 50], \"seconds\": 2 }"),
+             "events, falls, do: \"seconds\" must be a whole number from 3 to 60");
+    // Only a unit asleep can wake: from the start, or by an event that brings it in so.
+    CHECK_EQ(withAct("{ \"wake\": \"scout\" }"), "falls: \"wake\" needs its unit to say \"comes in at\": \"asleep\"");
+    CHECK_EQ(mistakesWith("\"side\": \"enemy\" }", "\"side\": \"enemy\", \"comes in at\": \"never\" }"), "");
+    std::string late(Text);
+    late.replace(late.find("\"side\": \"enemy\" }"), std::string_view("\"side\": \"enemy\" }").size(),
+                 "\"side\": \"enemy\", \"comes in at\": \"never\" }");
+    late.replace(late.find("{ \"end mission\": \"won\" }"), std::string_view("{ \"end mission\": \"won\" }").size(),
+                 "[{ \"bring in\": \"scout\", \"asleep\": true }, { \"wake\": \"scout\" }]");
+    CHECK(MCReadMission(late).Mistakes.empty());
+    // What happens all the while can't go by chance, nor bring in units to wake later.
+    CHECK_EQ(mistakesWith("\"always\": true, ", "\"always\": true, \"only if\": { \"chance\": 50 }, "),
+             "starts: an event with \"always\" can't have \"chance\"");
+    CHECK_EQ(mistakesWith(
+                 "\"do\": { \"switch\": \"ready\", \"is\": \"on\" }",
+                 "\"do\": [{ \"switch\": \"ready\", \"is\": \"on\" }, { \"bring in\": \"scout\", \"asleep\": true }]"),
+             "starts: an event with \"always\" can't have \"asleep\"\n"
+             "starts: \"bring in\" needs its unit to say \"comes in at\": \"never\"");
+    CHECK(mistakesWith("\"solo\"", "\"match\"")
+              .contains("\"side\" must be \"neutral\", \"team 2\", \"team 1\" or \"third side\""));
+}
+
+/// <summary>What a solo mission's events say more than a match's of a gate, a side and an objective.</summary>
+TEST_CASE("a match's events have no gate as it is, no hidden side and no silent objective")
+{
+    constexpr std::string_view Title = "\"title\": \"Pad\",";
+    const auto mistakesOf = [Title](std::string_view act)
+    {
+        return MistakesWith(Title, std::string(Title)
+                                       .append(R"("events": { "acts": { "when": { "time": "0:10" }, "do": )")
+                                       .append(act)
+                                       .append(" } },"));
+    };
+
+    CHECK_EQ(mistakesOf(R"({ "gate": [40, 40], "is": "as it is" })"), "5: acts: \"as it is\" is for a solo mission\n"
+                                                                      "5: acts: \"gate\" needs a building's name");
+    CHECK_EQ(mistakesOf(R"({ "side": [40, 40], "is": "team 1", "hidden": true })"),
+             "5: acts: \"hidden\" is for a solo mission\n"
+             "5: acts: \"side\" needs a building's name");
+    CHECK_EQ(mistakesOf(R"({ "objective": 1, "of": "team 1", "is": "done", "silent": true })"),
+             "5: events, acts, do: \"silent\" isn't known here; it may have \"objective\", \"of\" or \"is\"");
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

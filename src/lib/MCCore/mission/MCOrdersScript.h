@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,6 +79,8 @@ struct MCScriptUnitOrders
     int32_t RepairsAt = 0;
     /// <summary>The part numbers of the repair bays for its kind, whoever's they are: a bay can change sides.</summary>
     std::vector<int32_t> Bays;
+    /// <summary>Those of them that an event of the mission closes (<see cref="MCClosedBayOf"/>).</summary>
+    std::set<int32_t> ClosedBays;
     /// <summary>The units it focuses its fire with; none when it chooses its targets by itself.</summary>
     std::optional<MCScriptMates> Mates;
     std::vector<MCScriptOrder> Orders;
@@ -149,6 +152,8 @@ inline constexpr int32_t MCWorkingWeapons = -2;
 std::string MCGivenOrdersOf(int32_t unit);
 /// <summary>The variable with how many times events have given the unit orders.</summary>
 std::string MCTimesToldOf(int32_t unit);
+/// <summary>The variable that says an event closed the repair bay numbered <paramref name="part"/>.</summary>
+std::string MCClosedBayOf(int32_t part);
 
 /// <summary>
 /// How the games of a match know which order each unit of the script is on, for the one that becomes the host to go on

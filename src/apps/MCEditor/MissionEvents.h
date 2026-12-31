@@ -68,6 +68,10 @@ std::vector<std::pair<std::string, int32_t>> namesForUnits(EditorMap& map, const
 /// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
 std::vector<int32_t> partsAllowedLater(EditorMap& map);
 
+/// <summary>The part numbers of the repair bays that <paramref name="map"/>'s events close.</summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::set<int32_t> baysClosedByEvents(EditorMap& map);
+
 /// <summary>
 /// The part numbers and the scripts' numbers of the sides of the buildings that <paramref name="map"/>'s mission puts on
 /// one only for its events or its units' orders to take: a control's, a bay's and that of an objective to capture are in

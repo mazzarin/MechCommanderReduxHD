@@ -38,6 +38,8 @@ struct OwnScript
     bool endsPasses = false;
     /// <summary>Its words, in small letters: a switch or a counter of the mission's events gets no name among them.</summary>
     std::vector<std::string> words;
+    /// <summary>The names it declares for the units' scripts too ("eternal"), in small letters.</summary>
+    std::set<std::string> shared;
 
     /// <summary>Whether a mission's script includes and calls the same of both.</summary>
     bool operator==(const OwnScript& other) const

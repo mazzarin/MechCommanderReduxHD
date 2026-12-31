@@ -265,6 +265,13 @@ MCEventCondition ScriptConditions::notOf(const MCEventCondition& ask)
     return {.Ask = MCEventAsk::Not, .Among = {ask}};
 }
 
+size_t ScriptConditions::sizeOf(const MCEventCondition& ask)
+{
+    size_t size = 1;
+    std::ranges::for_each(ask.Among, [&size](const MCEventCondition& one) { size += sizeOf(one); });
+    return size;
+}
+
 Conditions ScriptConditions::partsOfAll(const MCEventCondition& ask)
 {
     return isOf(ask, MCEventAsk::AllOf) ? ask.Among : Conditions{ask};
@@ -322,8 +329,11 @@ bool ScriptConditions::follows(const MCEventCondition& ask, const Conditions& kn
 MCEventCondition ScriptConditions::after(const MCEventAction& act, const MCEventCondition& ask)
 {
     const std::string name = nameSetBy(act);
+    const bool isAlarm = act.Act == MCEventAct::Alarm && act.IsFirst && act.IsSilent;
+    const bool isAsked =
+        isAlarm ? statesIn(ask).contains(std::string(ALARM_STATE)) : !name.empty() && namesIn(ask).contains(name);
 
-    if (name.empty() || !namesIn(ask).contains(name))
+    if (!isAsked)
     {
         return ask;
     }
@@ -370,6 +380,9 @@ MCEventCondition ScriptConditions::after(const MCEventAction& act, const MCEvent
         }
         case MCEventAsk::Timer:
             return answer(act.Seconds <= ask.Seconds);
+        // Its seconds are counted from then on.
+        case MCEventAsk::Alarm:
+            return ask.Seconds == 0 ? answer(ask.IsDone) : ask;
         default:
             return ask;
     }
@@ -422,6 +435,127 @@ std::string ScriptConditions::nameSetBy(const MCEventAction& act)
 std::string ScriptConditions::nameReadBy(const MCEventAction& act)
 {
     return act.Act == MCEventAct::Animation ? act.Named : std::string();
+}
+
+namespace
+{
+    std::string stateOf(std::string_view what, const MCEventThing& thing)
+    {
+        return thing.Cell.has_value() ? std::format("{} {},{}", what, thing.Cell->Col, thing.Cell->Row)
+                                      : std::format("{} {}", what, thing.Name);
+    }
+}
+
+std::string ScriptConditions::standingOf(const MCEventThing& thing)
+{
+    return stateOf("standing", thing);
+}
+
+std::string ScriptConditions::holderOf(const MCEventThing& thing)
+{
+    return stateOf("holder", thing);
+}
+
+std::string ScriptConditions::gateOf(const MCEventThing& thing)
+{
+    return stateOf("gate", thing);
+}
+
+std::set<std::string> ScriptConditions::statesSetBy(const MCEventAction& act)
+{
+    std::set<std::string> states;
+
+    switch (act.Act)
+    {
+        case MCEventAct::Alarm:
+            states.emplace(ALARM_STATE);
+            break;
+        case MCEventAct::BringIn:
+        case MCEventAct::Wake:
+            states.emplace(AWAKE_STATE);
+            break;
+        case MCEventAct::Destroy:
+        case MCEventAct::Damage:
+            std::ranges::transform(act.Things, std::inserter(states, states.end()), standingOf);
+            break;
+        case MCEventAct::Side:
+            std::ranges::transform(act.Things, std::inserter(states, states.end()), holderOf);
+            break;
+        case MCEventAct::Gate:
+            std::ranges::transform(act.Things, std::inserter(states, states.end()), gateOf);
+            break;
+        default:
+        {
+            if (std::string name = nameSetBy(act); !name.empty())
+            {
+                states.insert(std::move(name));
+            }
+
+            break;
+        }
+    }
+
+    return states;
+}
+
+std::set<std::string> ScriptConditions::statesIn(const MCEventCondition& ask)
+{
+    std::set<std::string> states;
+
+    switch (ask.Ask)
+    {
+        case MCEventAsk::Switch:
+        case MCEventAsk::Counter:
+        case MCEventAsk::Timer:
+            states.insert(ask.Event);
+            break;
+        case MCEventAsk::Objective:
+            states.insert(objectiveName(ask.Number));
+            break;
+        case MCEventAsk::Alarm:
+            states.emplace(ALARM_STATE);
+            break;
+        case MCEventAsk::Near:
+            states.emplace(AWAKE_STATE);
+            break;
+        case MCEventAsk::UnitsLeft:
+        {
+            if (ask.IsAwake)
+            {
+                states.emplace(AWAKE_STATE);
+            }
+
+            break;
+        }
+        case MCEventAsk::Destroyed:
+        case MCEventAsk::Damaged:
+            std::ranges::transform(ask.Things, std::inserter(states, states.end()), standingOf);
+            break;
+        case MCEventAsk::Captured:
+        {
+            std::ranges::transform(ask.Things, std::inserter(states, states.end()), standingOf);
+            std::ranges::transform(ask.Things, std::inserter(states, states.end()), holderOf);
+            break;
+        }
+        case MCEventAsk::Gate:
+        {
+            std::ranges::transform(ask.Things, std::inserter(states, states.end()), standingOf);
+            std::ranges::transform(ask.Things, std::inserter(states, states.end()), gateOf);
+            break;
+        }
+        default:
+            break;
+    }
+
+    std::ranges::for_each(ask.Among, [&states](const MCEventCondition& one) { states.merge(statesIn(one)); });
+    return states;
+}
+
+std::set<std::string> ScriptConditions::statesIn(const Conditions& asks)
+{
+    std::set<std::string> states;
+    std::ranges::for_each(asks, [&states](const MCEventCondition& one) { states.merge(statesIn(one)); });
+    return states;
 }
 
 std::string ScriptConditions::objectiveName(int32_t number)

@@ -263,6 +263,9 @@ void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own, const std:
     writer.objectiveTargets = map.objectiveTargetIds();
     writer.musicTrack = map.musicTrack;
     writer.namesForUnits = namesForUnits(map, known);
+    // The own script gives those to the units itself.
+    std::erase_if(writer.namesForUnits,
+                  [&own](const auto& named) { return own.shared.contains(lowerOf(named.first)); });
     std::vector<std::string> taken = own.words;
     std::ranges::transform(writer.namesForUnits, std::back_inserter(taken), &std::pair<std::string, int32_t>::first);
     writer.events = eventsScriptOf(map, taken);

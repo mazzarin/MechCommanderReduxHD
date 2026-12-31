@@ -26,6 +26,13 @@ namespace
     /// <summary>How near a repair bay a unit goes before it asks to be mended, in metres (a player's: 100).</summary>
     constexpr int32_t BayReach = 50;
     /// <summary>
+    /// Port fix (Redux HD): how near one its way can end in it, in metres. From farther off the game plans the way by the
+    /// map's areas, of which the ground under a building is none: up to 0.9.7 such a unit never set off.
+    /// </summary>
+    constexpr int32_t BayNear = 200;
+    /// <summary>How far before a bay, to the south as its way in is, one from farther off goes: two tiles.</summary>
+    constexpr int32_t BayFront = 256;
+    /// <summary>
     /// How long one that a bay took waits before it asks how it stands, in seconds: each order to go in begins its walk
     /// again.
     /// </summary>
@@ -372,6 +379,7 @@ endfunction;
     static integer BayCount;        // -1: not listed yet
     static integer Bay;             // the one it goes to, by its place in the list; -1 for none
     static real    Asked;           // when it last asked to be mended
+    static boolean Front;           // it goes to the ground before it first
     static boolean Away;            // it left its place for one
     static real    LeftX;
     static real    LeftY;
@@ -379,6 +387,7 @@ endfunction;
     constexpr std::string_view RepairInit = R"(        BayCount = -1;
         Bay = -1;
         Asked = 0.0;
+        Front = FALSE;
         Away = FALSE;
 )";
     constexpr std::string_view RepairOver = R"(
@@ -449,6 +458,8 @@ function GoesForRepairs(real Share) : boolean;
                 return(FALSE);
             endif;
 
+            Front = TRUE;
+
             if (NOT Away) then
                 LeftX = CurrentX;
                 LeftY = CurrentY;
@@ -479,6 +490,17 @@ function GoesForRepairs(real Share) : boolean;
             endif;
 
             getObjectPosition(Bays[Bay], Goal);
+
+            if (Front) then
+                if (distanceToObject(Me, Bays[Bay]) > {BayNear}) then
+                    if (WalkTo(Goal[0], Goal[1] - {BayFront}) <> FAILED) then
+                        return(TRUE);
+                    endif;
+                endif;
+
+                Front = FALSE;      // it is near, or can't get there: to the bay itself
+                setIntegerMemory(I_MOVE_STATUS, NOT_MOVING);
+            endif;
 
             if (WalkTo(Goal[0], Goal[1]) <> FAILED) then
                 return(TRUE);
@@ -1354,6 +1376,17 @@ code
 
         text.Line(3, std::format("BayCount = {};", unit.Bays.size()));
         text.Line(2, "endif;");
+
+        for (size_t i = 0; i < unit.Bays.size(); i++)
+        {
+            if (unit.ClosedBays.contains(unit.Bays[i]))
+            {
+                text.Line(2, std::format("if ({}) then", MCClosedBayOf(unit.Bays[i])));
+                text.Line(3, std::format("Bays[{}] = 0;", i));
+                text.Line(2, "endif;");
+            }
+        }
+
         text.Line(0, "");
 
         WriteEndsBeforeRepairs(text, lists);
@@ -1531,6 +1564,8 @@ code
 
             PutIn(head, "{Bays}", std::to_string(most));
             PutIn(head, "{BayReach}", std::format("{}.0", BayReach));
+            PutIn(head, "{BayNear}", std::format("{}.0", BayNear));
+            PutIn(head, "{BayFront}", std::format("{}.0", BayFront));
             PutIn(head, "{AskAgain}", std::to_string(AskAgain));
             PutIn(head, "{MendsVehicles}", std::to_string(MCMendsVehicles));
         }
@@ -1556,6 +1591,11 @@ code
 std::string MCGivenOrdersOf(int32_t unit)
 {
     return std::format("Unit{}Given", unit);
+}
+
+std::string MCClosedBayOf(int32_t part)
+{
+    return std::format("OrdersBayClosed_{}", part);
 }
 
 std::string MCTimesToldOf(int32_t unit)

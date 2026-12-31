@@ -46,6 +46,9 @@ namespace MCMissionFields
     inline constexpr std::string_view AlwaysKey = "always";
     inline constexpr std::string_view WithKey = "with";
     inline constexpr std::string_view PartsKey = "parts";
+    inline constexpr std::string_view SilentKey = "silent";
+    inline constexpr std::string_view HiddenKey = "hidden";
+    inline constexpr std::string_view AsleepKey = "asleep";
     /// <summary>For "at least": every one of them.</summary>
     inline constexpr std::array<std::string_view, 1> AllWord = {"all"};
     inline constexpr std::array<int32_t, 1> AllNumber = {0};
@@ -274,7 +277,7 @@ namespace MCMissionFields
 
                 if (!match)
                 {
-                    io.Flag("asleep", act.IsSilent);
+                    io.Flag(AsleepKey, act.IsSilent);
                 }
 
                 break;
@@ -294,7 +297,7 @@ namespace MCMissionFields
             case MCEventAct::Alarm:
             {
                 io.Either(key, act.IsFirst, MCEventWords::OnOff, MCNeed::Must);
-                io.Flag("silent", act.IsSilent);
+                io.Flag(SilentKey, act.IsSilent);
                 break;
             }
             case MCEventAct::Destroy:
@@ -310,7 +313,7 @@ namespace MCMissionFields
             {
                 io.Things(key, act.Things, MCEventLimit::Things);
                 io.Word(IsKey, act.Side, SidesOf(kind), MCNeed::Must);
-                io.Flag("hidden", act.IsSilent);
+                io.Flag(HiddenKey, act.IsSilent);
                 break;
             }
             case MCEventAct::Capture:
@@ -333,7 +336,7 @@ namespace MCMissionFields
 
                 if (!match)
                 {
-                    io.Flag("silent", act.IsSilent);
+                    io.Flag(SilentKey, act.IsSilent);
                     io.Number("spoken", act.Spoken, 1, MCEventLimit::Spoken);
                     io.Number("music", act.Music, 1, MCEventLimit::Music);
                 }
@@ -365,7 +368,7 @@ namespace MCMissionFields
                 if (!match)
                 {
                     io.Word("by", act.Team, MCEventWords::Callers);
-                    io.Number(SecondsKey, act.Seconds, 1, MCEventLimit::StrikeDelay);
+                    io.Number(SecondsKey, act.Seconds, MCEventLimit::SoonestStrike, MCEventLimit::StrikeDelay);
                     io.Number("scatter", act.Number, 1, MCEventLimit::Within);
                 }
 
@@ -407,7 +410,9 @@ namespace MCMissionFields
             {
                 io.Text(key, act.Named, MCNeed::Must, MCMissionLimit::Name);
                 DescribeKind(io, "change", act.Change, MCEventWords::Changes, MCNeed::Must);
-                io.Number(NumberKey, act.Number, -MCEventLimit::Count, MCEventLimit::Count, NoStart);
+                const bool isByChance = act.Change == MCCounterChange::ByChance;
+                io.Number(NumberKey, act.Number, isByChance ? 1 : -MCEventLimit::Count,
+                          isByChance ? MCEventLimit::Chance : MCEventLimit::Count, NoStart);
                 break;
             }
             case MCEventAct::Timer:

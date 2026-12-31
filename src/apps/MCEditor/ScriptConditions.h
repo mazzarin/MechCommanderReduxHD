@@ -28,6 +28,8 @@ namespace ScriptConditions
     MCEventCondition allOf(const Conditions& asks);
     MCEventCondition anyOf(const Conditions& asks);
     MCEventCondition notOf(const MCEventCondition& ask);
+    /// <summary>How many conditions <paramref name="ask"/> is, with those in it.</summary>
+    size_t sizeOf(const MCEventCondition& ask);
     /// <summary>What <paramref name="ask"/> comes to, one by one: those of an "all of", none of what is always so.</summary>
     Conditions partsOfAll(const MCEventCondition& ask);
 
@@ -49,6 +51,22 @@ namespace ScriptConditions
     std::string nameSetBy(const MCEventAction& act);
     /// <summary>The name of the counter whose number <paramref name="act"/> takes; empty for none.</summary>
     std::string nameReadBy(const MCEventAction& act);
+
+    /// <summary>
+    /// What of the mission <paramref name="act"/> changes that something can ask for in the same pass: the names above, the
+    /// alarm, who is awake, and how a building is.
+    /// </summary>
+    std::set<std::string> statesSetBy(const MCEventAction& act);
+    /// <summary>What of the mission <paramref name="ask"/> asks for, in the words of <see cref="statesSetBy"/>.</summary>
+    std::set<std::string> statesIn(const MCEventCondition& ask);
+    std::set<std::string> statesIn(const Conditions& asks);
+
+    inline constexpr std::string_view ALARM_STATE = "the alarm";
+    inline constexpr std::string_view AWAKE_STATE = "who is awake";
+    /// <summary>What a building's states are called: whether it stands, whose it is, and how a gate is.</summary>
+    std::string standingOf(const MCEventThing& thing);
+    std::string holderOf(const MCEventThing& thing);
+    std::string gateOf(const MCEventThing& thing);
     /// <summary>What an objective is called among those names, by its number from 1.</summary>
     std::string objectiveName(int32_t number);
     bool isObjectiveName(const std::string& name);

@@ -2,6 +2,7 @@
 #include "UnitBrain.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "MissionEvents.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "ObjectLibrary.h"
@@ -431,6 +432,7 @@ MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& un
     {
         script.RepairsAt = unit.repairsAt;
         script.Bays = map.repairBaysFor(objectIdClass(unit.id));
+        script.ClosedBays = baysClosedByEvents(map);
     }
 
     if (unit.focusFire)

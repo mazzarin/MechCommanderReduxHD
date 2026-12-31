@@ -38,12 +38,15 @@ struct ScriptValue
     std::string word;
     double number = 0.0;
     std::vector<ScriptValue> of;
+    /// <summary>Whether a number has a point in the script, "30.0": without one, the game divides it whole, and a timer of it
+    /// is over at once.</summary>
+    bool isReal = false;
 
     bool operator==(const ScriptValue&) const = default;
 
-    static ScriptValue ofNumber(double number)
+    static ScriptValue ofNumber(double number, bool isReal = false)
     {
-        return {.kind = Kind::Number, .word = {}, .number = number, .of = {}};
+        return {.kind = Kind::Number, .word = {}, .number = number, .of = {}, .isReal = isReal};
     }
 
     bool isName(std::string_view name) const { return kind == Kind::Name && word == name; }
@@ -53,6 +56,9 @@ struct ScriptValue
 
 /// <summary><paramref name="value"/> in one line, for a note and for what is compared by its text.</summary>
 std::string textOf(const ScriptValue& value);
+
+/// <summary>How many values <paramref name="value"/> is made of, itself among them.</summary>
+size_t sizeOf(const ScriptValue& value);
 
 /// <summary>A statement of a script, with those in it.</summary>
 struct ScriptStep

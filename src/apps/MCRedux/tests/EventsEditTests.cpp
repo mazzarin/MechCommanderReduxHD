@@ -380,6 +380,79 @@ TEST_CASE("Events box: a new line of every kind reads, and its text reads back")
     CHECK_EQ(offered, NewLines);
 }
 
+/// <summary>
+/// Whatever is chosen in a line, a number that is taken out of it or is past its ends is asked for: none goes to the mission
+/// as it was before, or as 0.
+/// </summary>
+TEST_CASE("Events box: a number that is emptied or too great is asked for, in every kind of line")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-numbers");
+    size_t numbers = 0;
+
+    const auto checkNumbers = [&numbers](const EventPartEdit& part, std::string_view kind)
+    {
+        if (!part.mistake().empty())
+        {
+            return;
+        }
+
+        for (const EventSetting& setting : part.settings())
+        {
+            if (setting.kind != EventSettingKind::Number)
+            {
+                continue;
+            }
+
+            const MCTest::Scope scope(std::format("{}: {}", kind, setting.caption));
+            numbers++;
+
+            for (const std::optional<int32_t> value :
+                 {std::optional<int32_t>(), std::optional(setting.least - 1), std::optional(setting.most + 1)})
+            {
+                EventPartEdit changed = part;
+                changed.setValue(setting.id, value);
+                CHECK(changed.mistake().contains(": t") || changed.mistake().contains(": there is only"));
+            }
+        }
+    };
+
+    for (const std::string_view text : {MatchText, SoloText})
+    {
+        const Map map(text);
+        EventsEdit edit(map.Get());
+        const size_t event = edit.add(std::nullopt);
+
+        for (const EventList list : Lists)
+        {
+            for (size_t kind = 0; kind < edit.editLine(event, list, std::nullopt).kinds().size(); kind++)
+            {
+                EventPartEdit part = edit.editLine(event, list, std::nullopt);
+                part.setKind(kind);
+                checkNumbers(part, part.kinds()[kind]);
+
+                for (const EventSetting& setting : part.settings())
+                {
+                    for (size_t choice = 0; setting.kind == EventSettingKind::Choice && choice < setting.choices.size();
+                         choice++)
+                    {
+                        EventPartEdit chosen = part;
+                        chosen.setValue(setting.id, static_cast<int32_t>(choice));
+                        checkNumbers(chosen, part.kinds()[kind]);
+                    }
+                }
+            }
+        }
+    }
+
+    constexpr size_t Fewest = 40;
+    CHECK(numbers >= Fewest);
+}
+
 TEST_CASE("Events box: events are added, copied, named, moved and taken out")
 {
     if (!MCEditorTestGame::HasEditor())

@@ -333,10 +333,8 @@ namespace
                 while (true)
                 {
                     ScriptValue same{.kind = ScriptValue::Kind::Two, .word = "==", .of = {of, value(0)}};
-                    one.value = one.value.of.empty() ? std::move(same)
-                                                     : ScriptValue{.kind = ScriptValue::Kind::Two,
-                                                                   .word = "or",
-                                                                   .of = {std::move(one.value), std::move(same)}};
+                    one.value =
+                        one.value.of.empty() ? std::move(same) : two("or", std::move(one.value), std::move(same));
                     needs(":");
 
                     if (!takes("case"))
@@ -348,6 +346,12 @@ namespace
                 one.then = steps({"endcase"}, depth + 1);
                 needs("endcase");
                 cases.push_back(std::move(one));
+
+                // Each is in the one before it.
+                if (depth + static_cast<int32_t>(cases.size()) > DEEPEST)
+                {
+                    fail();
+                }
             }
 
             needs("endswitch");
@@ -404,7 +408,7 @@ namespace
             if (isLess)
             {
                 read = read.kind == ScriptValue::Kind::Number
-                           ? ScriptValue::ofNumber(-read.number)
+                           ? ScriptValue::ofNumber(-read.number, read.isReal)
                            : ScriptValue{.kind = ScriptValue::Kind::Minus, .of = {std::move(read)}};
             }
 
@@ -466,8 +470,9 @@ namespace
                     fail();
                 }
 
+                const bool isReal = word.find_first_of(".e") != std::string::npos;
                 _at++;
-                return ScriptValue::ofNumber(number);
+                return ScriptValue::ofNumber(number, isReal);
             }
 
             if (!isName(word))
@@ -501,6 +506,12 @@ namespace
                 {
                     needs(",");
                 }
+            }
+
+            // A place needs its number.
+            if (!isCall && read.of.empty())
+            {
+                fail();
             }
 
             return read;
@@ -551,6 +562,13 @@ std::string textOf(const ScriptValue& value)
     return {};
 }
 
+size_t sizeOf(const ScriptValue& value)
+{
+    size_t size = 1;
+    std::ranges::for_each(value.of, [&size](const ScriptValue& one) { size += sizeOf(one); });
+    return size;
+}
+
 std::expected<std::vector<ScriptFunction>, std::string> scriptFunctionsOf(std::span<const ScriptLine> lines)
 {
     try
@@ -560,5 +578,10 @@ std::expected<std::vector<ScriptFunction>, std::string> scriptFunctionsOf(std::s
     catch (const Unread& unread)
     {
         return std::unexpected(unread.what);
+    }
+    catch (const std::exception& error)
+    {
+        // The machine has no room for it: the script stays as it is.
+        return std::unexpected(error.what());
     }
 }

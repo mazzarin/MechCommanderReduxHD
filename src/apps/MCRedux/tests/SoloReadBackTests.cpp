@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -43,6 +44,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -438,6 +440,24 @@ namespace
     constexpr std::string_view AceHuntLookouts = "4_1MXLP.ABI";
     constexpr std::string_view Returning =
         "            //---------------------------------------\r\n            // RETURN RESULT";
+
+    /// <summary>The events of <paramref name="document"/>'s mission in words, one after the other.</summary>
+    std::string eventsOf(const MapDocument& document)
+    {
+        const MCMissionSource mission = missionOf(*document.map);
+        std::string said;
+
+        for (const MCMissionEvent& event : mission.Events)
+        {
+            said += event.Name + "\n";
+            std::ranges::for_each(event.When, [&](const MCEventCondition& ask)
+                                  { said += "  " + MCEventSentence(ask, mission) + "\n"; });
+            std::ranges::for_each(event.Do, [&](const MCEventAction& act)
+                                  { said += "  - " + MCEventSentence(act, mission) + "\n"; });
+        }
+
+        return said;
+    }
 
     /// <summary>What no event does, so that a copy keeps what its script does by hand.</summary>
     constexpr std::string_view NoEventDoes =
@@ -1494,23 +1514,6 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     const MCEditorTestGame game("solo-events");
     game.TakeMapArchive();
     game.TakeUnitArchive();
-    const auto eventsOf = [](const MapDocument& document)
-    {
-        const MCMissionSource mission = missionOf(*document.map);
-        std::string said;
-
-        for (const MCMissionEvent& event : mission.Events)
-        {
-            said += event.Name + "\n";
-            std::ranges::for_each(event.When, [&](const MCEventCondition& ask)
-                                  { said += "  " + MCEventSentence(ask, mission) + "\n"; });
-            std::ranges::for_each(event.Do, [&](const MCEventAction& act)
-                                  { said += "  - " + MCEventSentence(act, mission) + "\n"; });
-        }
-
-        return said;
-    };
-
     const auto copied = [&](std::string_view room, const Change& change)
     {
         PutSolo(game, room, AceHunt, AceHuntScript,
@@ -1775,6 +1778,73 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     CHECK(TextOf(files, "data\\missions\\copyofmis0202_init.abi").contains("setSalvage(Building_"));
 }
 
+/// <summary>
+/// A unit that wakes counts from then on: an event that wakes one is before the one that counts, or after it, as in the
+/// script, and where a script does both ways it stays a script.
+/// </summary>
+TEST_CASE("Solo read back: units wake before or after what counts them as in the script")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Wakes =
+        "            if ((gametime > 29) and (gametime < 40)) then\r\n                  if (gametime > 33) then\r\n"
+        "                        setObjectActive(896,TRUE);\r\n                  endif;\r\n            endif;\r\n\r\n";
+    constexpr std::string_view Counts = "            if (numAlive(CLAN_FORCE) <= numInactive(CLAN_FORCE)) then\r\n"
+                                        "                  setObjectActive(Tower,FALSE);\r\n            endif;\r\n\r\n";
+    constexpr std::string_view CountsAgain =
+        "            if (numAlive(CLAN_FORCE) <= numInactive(CLAN_FORCE) + 1) then\r\n"
+        "                  setObjectActive(RBBoomBoom,FALSE);\r\n            endif;\r\n\r\n";
+    const MCEditorTestGame game("solo-wakes");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto copied =
+        [&game](std::string_view room, std::initializer_list<std::string_view> statements, bool isKept = false)
+    {
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [&statements, isKept](std::string& mission, std::string& script)
+                {
+                    Replace(mission, IsAwake, IsAsleep);
+
+                    if (isKept)
+                    {
+                        KeepAsScript(script);
+                    }
+
+                    std::ranges::for_each(statements, [&script](std::string_view one) { Put(script, Returning, one); });
+                });
+        MapDocument document;
+        OpenSolo(document, room);
+        const std::string events = eventsOf(document);
+        MCMissionSource mission = missionOf(*document.map);
+        mission.Events.clear();
+        return std::tuple(events, CopyOf(game, room, document).own, MCMissionText(mission));
+    };
+
+    constexpr std::string_view Wake = "  - Wake Mad Cat J 1\n";
+    constexpr std::string_view Off = "  - Turn off Tower\n";
+    const auto [first, firstOwn, firstMission] = copied("first", {Wakes, Counts});
+    CHECK_EQ(firstOwn, "");
+    REQUIRE(first.contains(Wake));
+    REQUIRE(first.contains(Off));
+    CHECK(first.find(Wake) < first.find(Off));
+    const auto [last, lastOwn, lastMission] = copied("last", {Counts, Wakes});
+    CHECK_EQ(lastOwn, "");
+    REQUIRE(last.contains(Wake));
+    REQUIRE(last.contains(Off));
+    CHECK(last.find(Wake) > last.find(Off));
+    const auto [between, betweenOwn, betweenMission] = copied("between", {Counts, Wakes, CountsAgain});
+    CHECK(betweenOwn.contains("numInactive"));
+    CHECK(!between.contains(Off));
+    CHECK(between.contains(Wake));
+    // The names that its events would have needed are gone with them.
+    const auto [kept, keptOwn, keptMission] = copied("kept", {Counts, Wakes, CountsAgain}, true);
+    CHECK_EQ(between, kept);
+    CHECK_EQ(betweenMission, keptMission);
+}
+
 /// <summary>The game stops as a mission starts at a train whose first car isn't along its track: one that the copy can't have
 /// takes the others with it.</summary>
 TEST_CASE("Solo read back: a train without its first car is not in a copy")
@@ -1927,8 +1997,21 @@ TEST_CASE("Solo read back: a unit's script has the mission's names in a copy too
     const SoloCopy counted = CopyOf(game, "counted");
     CHECK(!counted.isLost);
     CHECK_EQ(counted.own, "");
-    CHECK_EQ(scriptWords(TextOf(GameFiles(EditorDataPath() + "\\"), "data\\missions\\copyofcounted_VAR.ABI")),
-             std::vector<std::string>({"?"}));
+    // It is among the variables, once.
+    const std::string names =
+        TextOf(GameFiles(EditorDataPath() + "\\"), "data\\missions\\copyofcounted_VAR.ABI") + counted.script;
+    std::string withSignal;
+
+    for (const auto line : std::views::split(names, '\n'))
+    {
+        const std::string_view text(line.begin(), line.end());
+        withSignal += text.contains("Signal") ? std::string(text) + "\n" : "";
+    }
+
+    // Declared once and given its value once, though the unit's script and the mission's both have it.
+    CHECK_EQ(std::ranges::count(withSignal, '\n'), 2);
+    CHECK(withSignal.contains("eternal integer"));
+    CHECK(withSignal.contains("Signal = 0;"));
     CHECK_EQ(counted.mistake, "none");
 
     putNamed("signal", true);

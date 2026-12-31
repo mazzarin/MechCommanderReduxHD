@@ -1124,8 +1124,13 @@ bool ScriptMeaning::leaveOutGone(std::vector<std::string>& conditions) const
 {
     constexpr std::string_view Dead = "isdead(";
     constexpr std::array<std::string_view, 3> Never = {"isalive(", "iscaptured(", "not isdead("};
+    // Alone: of "isalive(#896)or..." the rest may be true.
     const auto asks = [this](std::string_view condition, std::string_view what)
-    { return condition.starts_with(what) && isOfGone(condition.substr(what.size())); };
+    {
+        constexpr std::array<std::string_view, 3> Ends = {")", ")==1", ")==true"};
+        return condition.starts_with(what) && isOfGone(condition.substr(what.size())) &&
+               std::ranges::contains(Ends, condition.substr((std::min)(condition.find(')'), condition.size())));
+    };
 
     if (std::ranges::any_of(
             conditions, [&](const std::string& condition)

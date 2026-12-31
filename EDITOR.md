@@ -983,6 +983,9 @@ An event has three lists. Each line of a list is a sentence.
    | **Happens each time** | Each time that the conditions of **When** become true |
    | **Happens all the while** | Again and again, while the conditions are true. Only a solo mission has this. |
 
+   **Happens each time** is not for an event that puts salvage in a building. **Happens all the while** is for actions
+   that keep something as it is, such as a gate that stays open. The box tells you if an action is not for it.
+
 10. Click **OK**.
 
 To change a line, double-click it. To change the sequence of the events or the lines, click **Up** and **Down**. **Copy**
@@ -1057,11 +1060,11 @@ A solo mission also has these actions:
 | **Turn a switch on or off** | A different event can wait for the [switch](#switches-counters-and-timers). |
 | **Change a counter** | The counter gets a different number. |
 | **Start a timer** | The timer starts at this time and goes down to 0. |
-| **Turn buildings on or off** | A turret that is off does not fire. A generator that is off gives no power. |
+| **Turn buildings on or off** | A turret that is off does not fire. To stop the turrets of a generator, select the turrets, not the generator. |
 | **Show or hide contacts** | The buildings are contacts on the map of the player, or they are not. |
 | **Change a building's picture** | The building shows a different picture, such as a gun that goes up. |
-| **Put salvage in a building** | The player gets these parts for the capture of the building or the vehicle. |
-| **Give the player a strike** | The player gets one more artillery strike, sensor probe or camera drone. |
+| **Put salvage in a building** | The player gets these parts for the capture of the building or the vehicle. A vehicle with parts can always be captured. |
+| **Give the player a strike** | The player gets more artillery strikes, sensor probes or camera drones. A player who has five or more of that type gets none. |
 | **Play a sound** | The game plays one of its sounds. |
 | **Close repair bays** | The repair bays do no more repairs. |
 | **End the mission** | The mission ends. The player wins or loses. |
@@ -1072,8 +1075,8 @@ Some actions have more settings in a solo mission:
   numbers**.
 - **Bring in units**: with **Asleep**, the units have no power until a different event wakes them.
 - **Call an artillery strike**: **The enemy** can call the strike. It then falls only where a unit of the enemy sees the
-  position. **Falls after** is the time to the strike: with 0, the strike has its usual time. With **Falls within**, the
-  strike falls at a random position near the place.
+  position. **Falls after** is the time to the strike: type 3 seconds or more, or type 0 for the usual time. With **Falls
+  within**, the strike falls at a random position near the place.
 - **Sound or stop the alarm**: the alarm can start without a sound.
 - **Move an objective's marker**: the marker can move with a unit or a train.
 
@@ -1734,9 +1737,9 @@ change. Their names tell you what they do, such as "Mission start", "HQ captured
 "Arrival 1". Many of them use [switches, counters and timers](#switches-counters-and-timers) with the names from the script.
 
 If the editor cannot make events from the script of a mission, your copy keeps these parts in the file
-`Data\Missions\NAME_OWN.abi`. NAME is the name of your map. Of the missions of the game, only Operation Excalibur Part 1
-and P S Banawe need this file. You can change it in a text editor. Refer to [Your Part of the Script of a
-Mission](#your-part-of-the-script-of-a-mission).
+`Data\Missions\NAME_OWN.abi`. NAME is the name of your map. Only two of the missions that come with the game need this
+file: `Op_Excalibur_p1` ("PRISON BREAK") and `P_S_BANAWE_v1` ("*EMERGENCY*"). You can change it in a text editor. Refer to
+[Your Part of the Script of a Mission](#your-part-of-the-script-of-a-mission).
 
 The events can occur a moment before or after the same part of the original script. If your copy does not have a part, or if
 a part can operate differently, a note tells you. Read the notes. Then [play the map](#play-without-a-player).
@@ -2156,8 +2159,12 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"when"` | One condition, or a list. The event occurs at the moment when all of them are true. You must write it. |
 | `"only if"` | One condition, or a list. The game examines them only at the moment of `"when"`. If one of them is not true, the event does not occur. |
 | `"do"` | One action, or a list of a maximum of 50 actions. They occur in the sequence of the list. You must write it. |
-| `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
+| `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. It cannot have `"salvage"`. |
 | `"always"` | `true` lets the event occur again and again while `"when"` is true. Only a solo mission has it, and an event cannot also have `"again"`. |
+
+An event with `"always"` can have the actions that keep something as it is, such as `"gate"`, `"power"` and `"switch"`. It
+cannot have `"wait"`, `"say"`, `"voice"`, `"orders"`, `"strike"`, `"earthquake"`, `"support"`, `"salvage"`, or `"bring in"`
+with `"asleep"`. It also cannot have `"chance"` in `"only if"`.
 
 A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host. Each
 computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
@@ -2206,7 +2213,7 @@ A solo mission also has these conditions:
   is `"captured"` or `"withdrawn"`, write `"at least"`.
 - In a solo mission, `"near"` can have the name of a unit. With `"train": 1` in place of `"who"`, it is the first train.
 - `"destroyed"` with `"train": 1` has the numbers of the cars, such as `[2, 3]`.
-- `"units left"` with `"awake": true` counts only the units that have power.
+- `"units left"` with `"awake": true` counts the units that have power, and the units that come into the battle later.
 - `"near"` can also have a position, such as `[120, 140]`.
 - For `"near"`, `"within"` sets the distance, from 1 to 5,000 meters.
 - For `"near"` and `"fighting"`, `"at least"` sets how many units are necessary. `"all"` is all of them.
@@ -2241,15 +2248,15 @@ A solo mission also has these actions:
 | Action | Result |
 |---|---|
 | `"switch": "ambush"`, `"is": "on"` | The switch goes on. `"off"` is also possible. |
-| `"counter": "captures"`, `"change": "add"`, `"number": 1` | The counter gets 1 more. A number below 0 takes away. `"set"` gives it the number. `"by chance"` gives it a number from 0 to this number. |
+| `"counter": "captures"`, `"change": "add"`, `"number": 1` | The counter gets 1 more. A number below 0 takes away. `"set"` gives it the number. `"by chance"` gives it a number from 0 to this number, which is from 1 to 9,999. |
 | `"timer": "help"`, `"seconds": 30` | The timer starts at 30 seconds. |
-| `"power": ["tower"]`, `"is": "off"` | The buildings go off. `"on"` is also possible. |
+| `"power": ["tower"]`, `"is": "off"` | The buildings go off. `"on"` is also possible. To stop the turrets of a generator, write the turrets, not the generator. |
 | `"contact": ["tower"]`, `"is": "shown"` | The buildings are contacts for the player when a unit sees them. With `"on sensors": true`, the sensors also find them. `"hidden"` is also possible. |
 | `"animation": ["gun"]`, `"picture": 3` | The buildings show this picture. `"plain"` is the picture at the start. `"with": "captures"` uses the number of a counter. |
-| `"salvage": "lab"`, `"parts": { "ER PPC": 3 }` | The player gets these parts for the capture of the building or the vehicle. |
-| `"support": "sensor probe"`, `"number": 1` | The player gets one more. `"small artillery"`, `"large artillery"`, `"camera drone"` and `"by chance"` are also possible. |
+| `"salvage": "lab"`, `"parts": { "ER PPC": 3 }` | The player gets these parts for the capture of the building or the vehicle. A vehicle with parts can always be captured. |
+| `"support": "sensor probe"`, `"number": 1` | The player gets one more. A player who has five or more gets none. `"small artillery"`, `"large artillery"`, `"camera drone"` and `"by chance"` are also possible. |
 | `"sound": "transmitter"` | The game plays the sound. `"alarm"`, `"perimeter alarm"`, `"orbital gun"` or the number of a sound are also possible. |
-| `"close repair bay": ["bay 1"]` | The repair bays do no more repairs. |
+| `"close repair bay": ["bay 1"]` | The repair bays do no more repairs. Units with `"repairs at"` go to a different bay. |
 | `"end mission": "won"` | The mission ends. `"lost"` and `"by its objectives"` are also possible. |
 
 These settings are for a solo mission only:
@@ -2258,8 +2265,9 @@ These settings are for a solo mission only:
   give the numbers of a voice and a piece of music.
 - `"bring in"` can have `"asleep": true`. The units then have no power until a different event wakes them.
 - `"strike"` can have `"by": "enemy"`. It then falls only where a unit of the enemy sees the position. `"seconds"` sets the
-  time before it falls, and `"scatter"` sets a distance in meters.
-- `"side"` can have `"hidden": true`. The buildings are then not contacts for the player.
+  time before it falls, from 3 to 60, and `"scatter"` sets a distance in meters.
+- `"side"` makes the buildings contacts for the player when a unit sees them. With `"hidden": true`, it does not change
+  their contacts. To remove a contact, use `"contact"` with `"hidden"`.
 - `"alarm"` can have `"silent": true`. The alarm then starts without a sound.
 - `"gate"` can be `"as it is"`. The gate then stays open or closed.
 - `"marker"` can have `"with"` and the name of a unit, or `"train"` and a number, in place of `"at"`.

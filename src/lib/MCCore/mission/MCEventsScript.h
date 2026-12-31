@@ -16,6 +16,7 @@
 #include "mission/MCScriptPlace.h"
 
 #include <cstdint>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -190,6 +191,9 @@ struct MCScriptVariable
     std::string Start;
 };
 
+/// <summary>The part numbers of the repair bays that <paramref name="events"/> close.</summary>
+std::set<int32_t> MCBaysClosedBy(const std::vector<MCScriptEvent>& events);
+
 /// <summary>The scripts' names of the numbers a test play reads for each event (<see cref="MCEventsScript::VariableOf"/>).</summary>
 namespace MCEventCount
 {
@@ -213,6 +217,9 @@ public:
     /// </summary>
     MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
                    const std::vector<int32_t>& awaited, bool isMatch);
+
+    /// <summary>The act of theirs that wins the objective at <paramref name="place"/>, the first where several do.</summary>
+    MCScriptAct WinOf(size_t place) const;
 
     /// <summary>The variables the events need, each with the value it starts at (none for one that needs none).</summary>
     std::vector<MCScriptVariable> Variables() const;

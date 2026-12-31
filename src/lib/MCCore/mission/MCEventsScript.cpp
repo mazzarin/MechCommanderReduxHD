@@ -1053,9 +1053,14 @@ namespace
                     Support(act);
                     break;
                 case MCEventAct::CloseBay:
-                    // Of the two lists that the enemy's units look for a bay in, it is in one.
+                    // Of the two lists that the enemy's units look for a bay in, it is in one; those with orders of the
+                    // editor's have lists of their own, and ask for this.
                     Each(act, 4,
-                         [](int32_t part) { return std::format("removeMechBay({0}); removeVehicleBay({0});", part); });
+                         [](int32_t part)
+                         {
+                             return std::format("removeMechBay({0}); removeVehicleBay({0}); {1} = TRUE;", part,
+                                                MCClosedBayOf(part));
+                         });
                     break;
                 case MCEventAct::End:
                     End(act.Ending);
@@ -1176,8 +1181,13 @@ namespace
         {
             AddKept(event.When, kept);
             AddKept(event.OnlyIf, kept);
-            std::ranges::for_each(event.Do,
-                                  [&kept](const MCScriptAct& act) { AddKept(KeptBy(act.Act, act.Variable), kept); });
+
+            for (const MCScriptAct& act : event.Do)
+            {
+                // A building's picture may be a counter's number.
+                const bool isRead = act.Act == MCEventAct::Animation && !act.Variable.empty();
+                AddKept(KeptBy(isRead ? MCEventAct::Counter : act.Act, act.Variable), kept);
+            }
         }
 
         return kept;
@@ -1260,6 +1270,25 @@ std::string MCEventsScript::RefusedOf(int32_t part)
     return std::format("Refused_{}", part);
 }
 
+std::set<int32_t> MCBaysClosedBy(const std::vector<MCScriptEvent>& events)
+{
+    std::set<int32_t> bays;
+
+    for (const MCScriptEvent& event : events)
+    {
+        for (const MCScriptAct& act : event.Do)
+        {
+            if (act.Act == MCEventAct::CloseBay)
+            {
+                std::ranges::copy_if(act.Parts, std::inserter(bays, bays.end()),
+                                     [](int32_t part) { return part != 0; });
+            }
+        }
+    }
+
+    return bays;
+}
+
 MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
                                const std::vector<int32_t>& awaited, bool isMatch)
     : _events(std::move(events)), _objectives(std::move(objectives)), _isMatch(isMatch)
@@ -1306,6 +1335,22 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
     std::ranges::sort(_waiting);
 }
 
+MCScriptAct MCEventsScript::WinOf(size_t place) const
+{
+    for (const MCScriptEvent& event : _events)
+    {
+        for (const MCScriptAct& act : event.Do)
+        {
+            if (act.Act == MCEventAct::Objective && act.IsOn && static_cast<size_t>(act.Number) == place)
+            {
+                return act;
+            }
+        }
+    }
+
+    return {};
+}
+
 std::vector<MCScriptVariable> MCEventsScript::Variables() const
 {
     std::vector<MCScriptVariable> variables;
@@ -1338,6 +1383,11 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
     for (const size_t place : _waiting)
     {
         variables.push_back({.Type = "static boolean", .Name = WonName(place), .Start = "FALSE"});
+    }
+
+    for (const int32_t bay : MCBaysClosedBy(_events))
+    {
+        variables.push_back({.Type = "eternal boolean", .Name = MCClosedBayOf(bay), .Start = "FALSE"});
     }
 
     if (HasAlarmSound())
@@ -1444,8 +1494,9 @@ std::string MCEventsScript::Functions() const
 
         for (const size_t place : _waiting)
         {
+            const MCScriptAct win = WinOf(place);
             text.Line(2, std::format("if ({}) then", CanBeGiven(place)));
-            MCActWriter(text, facts).Decide(place, true, 3);
+            MCActWriter(text, facts).Decide(place, true, 3, win.Spoken, win.Music, win.IsSilent);
             text.Line(2, "endif;");
         }
 

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -54,10 +55,18 @@ std::optional<MCEventThing> eventPlaceAt(const EditorMap& map, double x, double 
 /// <summary>Whether all of <paramref name="map"/> is less than <paramref name="radius"/> meters from a place.</summary>
 bool isPastEveryCorner(const EditorMap& map, double radius, double x, double y);
 
+/// <summary>What of a script is events of the map's.</summary>
+struct ScriptAsEvents
+{
+    /// <summary>Its lines that those are for: a copy doesn't need them.</summary>
+    std::set<size_t> lines;
+    /// <summary>The first line of the statement that each event, by its name, is for.</summary>
+    std::map<std::string, size_t> firstOf;
+};
+
 /// <summary>
 /// Gives <paramref name="map"/> an event, or a unit the time it comes in at, for each statement of a pass that does no more
 /// than that, among those that have <paramref name="lines"/>, what a save's script doesn't do.
 /// </summary>
-/// <returns>The lines of the script that those are for: a copy doesn't need them.</returns>
-std::set<size_t> readScriptEvents(EditorMap& map, const ScriptOutline& script, const std::set<size_t>& lines,
-                                  const ScriptedThings& things);
+ScriptAsEvents readScriptEvents(EditorMap& map, const ScriptOutline& script, const std::set<size_t>& lines,
+                                const ScriptedThings& things);

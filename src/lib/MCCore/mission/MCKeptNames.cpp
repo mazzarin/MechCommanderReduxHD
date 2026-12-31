@@ -44,19 +44,19 @@ namespace
     {
         const auto isLetter = [](char letter) { return (letter >= 'a' && letter <= 'z') || letter == '_'; };
         const auto isAny = [&isLetter](char letter) { return isLetter(letter) || (letter >= '0' && letter <= '9'); };
-        return !small.empty() && small.size() <= LongestName && isLetter(small.front()) &&
+        return !small.empty() && small.size() <= LongestName && isLetter(small.front()) && small.front() != '_' &&
                std::ranges::all_of(small, isAny);
     }
 
     /// <summary>
     /// Whether <paramref name="small"/> has a meaning in every mission's script, or begins as a name the map editor numbers:
-    /// "Event3Times", "Objective_0_Decided".
+    /// "Event3Times", "Objective_0_Decided", "Unit3Told".
     /// </summary>
     bool IsScripts(std::string_view small)
     {
-        constexpr std::array<std::string_view, 12> Numbered = {"event",  "held",     "any",   "objective",
-                                                               "obj_",   "refused_", "order", "told",
-                                                               "switch", "counter",  "timer", "own"};
+        constexpr std::array<std::string_view, 14> Numbered = {"event",    "held",  "any",  "objective", "obj_",
+                                                               "refused_", "order", "told", "switch",    "counter",
+                                                               "timer",    "own",   "unit", "lop"};
         return MCScriptWords.contains(std::format(" {} ", small)) ||
                std::ranges::any_of(
                    Numbered, [small](std::string_view start)
