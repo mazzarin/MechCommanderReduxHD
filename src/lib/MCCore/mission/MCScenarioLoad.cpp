@@ -8,6 +8,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCUploadSlots.h"
 #include "abl/MCAblEffects.h"
 #include "abl/MCAblRuntime.h"
 #include "ai/MCGlobalMap.h"
@@ -25,6 +26,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
 #include "lib/MCSameMaths.h"
+#include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopSession.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
@@ -619,7 +621,7 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // windows, rather than in the mission's first frame. Port-only (Redux HD): refused there, it's tried again with room
     // made; refused still, the load goes on to its end for its way back to say so, or the game closes saying so (a
     // match, a mission named on the command line).
-    const MCGroundUpload ground = MCTerrainUploadGroundWithRetries();
+    const MCGroundUpload ground = MCTerrainUploadGroundWithRetries(ShowLoadingBar);
 
     if (!ground.Refused.empty())
     {
@@ -629,8 +631,19 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
                                   .Up = ground.Up});
     }
 
+    if (!ground.Up && MCUploadBatch::SaysDeviceLost(ground.Refused))
+    {
+        Fatal(-1, std::format("The ground can't go up to the GPU: {}", ground.Refused));
+    }
+
     if (!ground.Up && !Mission()->TakeGroundRefused())
     {
+        // A match is left first: its players don't wait on this one's answer, and it's shown (MCShowsStopBox).
+        if (MultiPlayer() != nullptr && MultiPlayer()->SessionManager != nullptr)
+        {
+            MultiPlayer()->SessionManager->LeaveSession();
+        }
+
         MCSayFatal(std::format("{}\n\n{}", MCMission::NoGraphicsMemoryText, ground.Refused));
         std::exit(EXIT_FAILURE);
     }

@@ -5,6 +5,7 @@
 #include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMods.h"
 #include "logistics/MCModsAsk.h"
@@ -420,6 +421,13 @@ namespace
         if (refusal == MCMissionSave::MCRefusal::BattleGone || refusal == MCMissionSave::MCRefusal::NoGraphicsMemory)
         {
             MCSaves::ShowSavedGame(0);
+
+            // The mission can be begun again as it was launched: its drop in its slots (MCMissionLaunch::PutBack kept it).
+            if (refusal == MCMissionSave::MCRefusal::NoGraphicsMemory && !MCDeploy::PutBackKept())
+            {
+                SDL_Log("Mission save: its drop didn't all go back in its slots");
+            }
+
             return;
         }
 

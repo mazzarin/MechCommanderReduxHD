@@ -20,6 +20,7 @@
 #include "gui/MCScreenChange.h"
 #include "iface/MCBattleNotice.h"
 #include "iface/MCBattleModel.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -1668,6 +1669,7 @@ TEST_CASE_ISOLATED("game: a save whose ground the GPU refuses says so, over the 
     CHECK(Scenario() == nullptr);
     CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
     CHECK(!GamePaused);
+    CHECK(MCDeploy::CanBegin());
     Refused().PressMain();
     FinishChange();
 

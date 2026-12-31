@@ -243,6 +243,24 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (MCHdArt::FillGpu): the fill from its first folder again, the opening's too, its reads dropped; what's up
+    /// stays, and isn't read again.
+    /// </summary>
+    void RewindFill(State& state)
+    {
+        {
+            std::scoped_lock lock(state.Ahead.Lock);
+            DropGpuReads(state.Ahead);
+        }
+
+        state.GpuAsked.clear();
+        state.GpuOrderAsked = 0;
+        state.BriefingFillAsked = 0;
+        state.LoadFoldersAsked = 0;
+        RewindOpening(state);
+    }
+
+    /// <summary>
     /// Port-only (the opening): the player's mechs' part archives brought up to date: those placed, in the order placed
     /// (as of PlacedGeneration), then those the load handed that aren't the mission's (LoadFolders); a change has the
     /// order built again (BuildOpening).
@@ -655,17 +673,7 @@ namespace MCHdArtParts
             // them (what's up stays, and isn't read again).
             if (!fits && state.GpuFits)
             {
-                {
-                    std::scoped_lock lock(ahead.Lock);
-                    DropGpuReads(ahead);
-                }
-
-                state.GpuAsked.clear();
-                // Its folders from the first again too, should the mission fit again: those whose reads were dropped.
-                state.GpuOrderAsked = 0;
-                state.BriefingFillAsked = 0;
-                state.LoadFoldersAsked = 0;
-                RewindOpening(state);
+                RewindFill(state);
             }
 
             state.GpuFits = fits;
@@ -1041,6 +1049,14 @@ void MCHdArt::FinishLoadFill(const std::function<void()>& shown, bool waitForGpu
 void MCHdArt::LoadUnitsMade()
 {
     TheState().GpuMissionKnown = true;
+}
+
+void MCHdArt::PicturesOffGpu()
+{
+    if (State& state = TheState(); state.GpuFillOn)
+    {
+        RewindFill(state);
+    }
 }
 
 void MCHdArt::GroundOnGpu()

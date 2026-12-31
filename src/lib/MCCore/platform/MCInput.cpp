@@ -256,6 +256,13 @@ namespace
         }
 
         input.Down[vk] = down;
+
+        // (The next press is asked of afresh: MCInput::SetSystemCtrl.)
+        if (vk == VK_CONTROL && !down)
+        {
+            input.SystemHadCtrl = false;
+            input.CtrlUpSince.reset();
+        }
     }
 
     /// <summary>The shown part of the logical screen (the display's view, or 640x480 without one).</summary>
@@ -898,7 +905,14 @@ namespace
             input.CtrlUpSince = now;
         }
 
-        return input.SystemHadCtrl && now - *input.CtrlUpSince >= LostAfterMs;
+        if (!input.SystemHadCtrl || now - *input.CtrlUpSince < LostAfterMs)
+        {
+            return false;
+        }
+
+        // (Once a press, whatever comes of it.)
+        input.SystemHadCtrl = false;
+        return true;
     }
 
     /// <summary>Port-only (Redux HD): the Ctrl the game holds down let go, by SDL first, then to the game as its release.</summary>
@@ -906,6 +920,8 @@ namespace
     {
         SDL_Log("MCInput: Ctrl is up and its release never came: let go");
         MCFrameLog::Note("Ctrl's release never came: let go");
+        // (The others held come up without it: F1's release with Ctrl is another command's.)
+        SDL_SetModState(static_cast<SDL_Keymod>(SDL_GetModState() & ~(SDL_KMOD_CTRL | SDL_KMOD_GUI)));
         SDL_ResetKeyboard();
         SDL_Event event;
 
@@ -914,14 +930,16 @@ namespace
             MCInput::HandleEvent(event);
         }
 
-        // (SDL didn't have it down.)
+        // Still down where SDL already had it up: the menus took its release (they opened with it held), as they'd take
+        // one made up here, so this one goes to the game past them.
         if (state().Down[VK_CONTROL])
         {
-            SDL_Event up{};
+            SDL_KeyboardEvent up{};
             up.type = SDL_EVENT_KEY_UP;
-            up.key.scancode = SDL_SCANCODE_LCTRL;
-            up.key.key = SDLK_LCTRL;
-            MCInput::HandleEvent(up);
+            up.scancode = SDL_SCANCODE_LCTRL;
+            up.key = SDLK_LCTRL;
+            handleKey(up, false);
+            setKey(VK_RCONTROL, false);
         }
     }
 }

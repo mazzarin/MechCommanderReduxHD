@@ -6,6 +6,7 @@
 #include "logistics/MCLoadingMenu.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
 #include "main/MCFanCampaign.h"
@@ -2306,6 +2307,9 @@ auto MCMission::PutBackAtBriefing(MCMissionLaunch& launch, const std::string& sc
     {
         SDL_Log("Mission: the campaign launched into %s can't be put back: %s", scenarioName.c_str(),
                 back.error().c_str());
+        BringLogistics();
+        MCMainMenuModel::ToMainMenu();
+        return;
     }
 
     if (const int32_t shown = GlobalLog()->SetUpBriefingScreen(); shown != 0)
@@ -2343,6 +2347,13 @@ auto MCMission::LeaveUndrawn(const std::string& scenarioName) -> void
 
 auto MCMission::TellLaunchStopped(std::string_view text) -> void
 {
+    // (The main menu's, its campaign not put back: PutBackAtBriefing.)
+    if (!MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing))
+    {
+        MCRmlDialogs::Show({.Text = std::string(text)});
+        return;
+    }
+
     MCRmlDialogs::Show({.Text = std::string(text),
                         .Main = std::string(MCLogistics::SaveAgainWord),
                         .Other = std::string(MCMenuScreens::CancelWord),

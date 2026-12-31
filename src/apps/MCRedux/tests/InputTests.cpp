@@ -934,6 +934,45 @@ TEST_CASE("input: a Ctrl whose release never comes is let go once the system has
     MCInput::PumpMessages();
     CHECK(seen == (Keys{{WM_KEYDOWN, VK_CONTROL}, {WM_KEYUP, VK_CONTROL}}));
 
+    // One pressed again before the pump looks (by a program that makes keys up) starts afresh: never the system's, it stays.
+    held = true;
+    ctrl(true);
+    MCInput::PumpMessages();
+    held = false;
+    ctrl(false);
+    ctrl(true);
+    MCInput::PumpMessages();
+    SDL_Delay(PastAReleaseMs);
+    MCInput::PumpMessages();
+    CHECK(MCInput::IsKeyDown(VK_CONTROL));
+    ctrl(false);
+
+    // A menu that opened with it held takes the release, and would take one made up: the game's told past it, once.
+    seen.clear();
+    held = true;
+    ctrl(true);
+    MCInput::PumpMessages();
+    int32_t taken = 0;
+    MCInput::SetEventLayer(
+        [&taken](const SDL_Event& event)
+        {
+            taken += event.type == SDL_EVENT_KEY_UP ? 1 : 0;
+            return true;
+        });
+    held = false;
+    ctrl(false);
+    CHECK_EQ(taken, 1);
+    CHECK(MCInput::IsKeyDown(VK_CONTROL));
+    MCInput::PumpMessages();
+    SDL_Delay(PastAReleaseMs);
+    MCInput::PumpMessages();
+    CHECK(!MCInput::IsKeyDown(VK_CONTROL));
+    SDL_Delay(PastAReleaseMs);
+    MCInput::PumpMessages();
+    CHECK(seen == (Keys{{WM_KEYDOWN, VK_CONTROL}, {WM_KEYUP, VK_CONTROL}}));
+    CHECK_EQ(taken, 1);
+    MCInput::SetEventLayer({});
+
     MCInput::SetSystemCtrl({});
     MCInput::SetWindowProc({});
     MCInput::Reset();

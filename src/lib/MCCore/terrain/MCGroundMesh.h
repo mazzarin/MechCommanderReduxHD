@@ -210,6 +210,6 @@ struct MCGroundUpload
 /// <summary>
 /// Port-only (Redux HD): <see cref="MCTerrainUploadGround"/> at a mission's load, tried again where the GPU's driver
 /// refuses it (no memory for it just then: the mission before's ground and HD art may still be there), the room it can
-/// make made first (MCRenderer::MakeRoom).
+/// make made first (MCRenderer::MakeRoom), a frame shown by <paramref name="present"/> after it. Not with its device lost.
 /// </summary>
-MCGroundUpload MCTerrainUploadGroundWithRetries();
+MCGroundUpload MCTerrainUploadGroundWithRetries(const std::function<void()>& present = {});

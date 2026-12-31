@@ -18,6 +18,7 @@
 #include "platform/MCFrameLog.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSoftwareRenderer.h"
+#include "platform/MCUploadSlots.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
 #include "terrain/MCMapBlockManager.h"
@@ -1232,7 +1233,7 @@ std::expected<void, std::string> MCTerrainUploadGround()
     return {};
 }
 
-MCGroundUpload MCTerrainUploadGroundWithRetries()
+MCGroundUpload MCTerrainUploadGroundWithRetries(const std::function<void()>& present)
 {
     MCGroundUpload ground;
 
@@ -1250,13 +1251,25 @@ MCGroundUpload MCTerrainUploadGroundWithRetries()
         SDL_Log("The ground didn't go up to the GPU (try %d of %d): %s", ground.Tries, GroundUploadTries,
                 ground.Refused.c_str());
 
+        if (MCUploadBatch::SaysDeviceLost(ground.Refused))
+        {
+            return ground;
+        }
+
+        // (Only a renderer refuses it.) After the last too: what went up of it goes.
+        MCRenderer::Hardware()->MakeRoom();
+
+        // SDL's Vulkan gives memory let go of back to the driver as a frame is shown.
+        if (present)
+        {
+            present();
+        }
+
         if (ground.Tries == GroundUploadTries)
         {
             return ground;
         }
 
-        // (Only a renderer refuses it.)
-        MCRenderer::Hardware()->MakeRoom();
         SDL_Delay(GroundRetryPauseMs);
     }
 }

@@ -449,6 +449,12 @@ public:
     void Clear();
 
     /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="error"/>, a refused submission's, says the driver lost the device: no
+    /// try after it can do, and what it was given may still run.
+    /// </summary>
+    static bool SaysDeviceLost(std::string_view error);
+
+    /// <summary>
     /// Port-only, for the tests: the next <paramref name="count"/> submissions of the ground's uploads are refused, as a
     /// driver with no memory for them refuses them.
     /// </summary>

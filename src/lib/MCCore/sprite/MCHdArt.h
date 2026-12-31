@@ -1468,6 +1468,13 @@ namespace MCHdArt
     void LoadUnitsMade();
 
     /// <summary>
+    /// Port-only (Redux HD; <see cref="FillGpu"/>): every HD picture is off the GPU, let go of to make room for a load's
+    /// ground (MCRenderer::MakeRoom): the fill puts the mission's up again from its first, those the briefing had put up
+    /// too, before the load ends.
+    /// </summary>
+    void PicturesOffGpu();
+
+    /// <summary>
     /// Port-only (<see cref="FillGpu"/>): a load has put its mission's ground on the GPU (MCTerrainUploadGround): the fill
     /// decides whether the mission fits once the card has been read again after it (the next room noted,
     /// <see cref="NoteGpuRoom"/>), so its room holds the ground (20 Nov, the A10's 4 GB card: the fill decided before a 2x

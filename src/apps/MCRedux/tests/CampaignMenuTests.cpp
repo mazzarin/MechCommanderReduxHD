@@ -54,6 +54,7 @@
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
+#include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
@@ -77,6 +78,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
+#include "platform/MCUploadSlots.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlDialog.h"
@@ -3025,6 +3027,7 @@ namespace
     /// <summary>The ports of a match whose guest has loaded before its host, and of a launcher's guest's host lost.</summary>
     constexpr std::string_view SlowHostPort = "28129";
     constexpr std::string_view LauncherLostLoadingPort = "28131";
+    constexpr std::string_view GroundRefusedPort = "28143";
     /// <summary>The port of a launcher's match a player leaves as the others are still asked for its mission.</summary>
     constexpr std::string_view LaunchersLeaverPort = "28139";
     /// <summary>The port of a launcher's match whose start names a player already gone.</summary>
@@ -5835,6 +5838,64 @@ TEST_CASE_ISOLATED(
     }
 
     CHECK(ended);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match whose ground the GPU refuses at every try can't play on here: the game leaves its session
+/// first, so no player waits for this one, then says why (the box, which a session keeps back: MCShowsStopBox) and ends.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose ground the GPU refuses is left, then the game says why and closes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    struct MCStopped
+    {
+    };
+
+    constexpr int32_t EveryTry = 1000;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    PlanMatch(ann, GroundRefusedPort);
+
+    if (MCRenderer::Hardware() == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+        return;
+    }
+
+    REQUIRE(MCInSession);
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t hostId = game.SessionManager->MyPlayerID;
+    game.SendReadyForBattle();
+    SendCheckIn(ann, hostId, MCMPMessageType::ReadyForBattle, game.SessionManager->GetPlayer(ann.Id())->PlayerNumber);
+    std::string said;
+    bool inSession = true;
+    MCFatalHook = [&said, &inSession](std::string_view report)
+    {
+        said = std::string(report);
+        inSession = MCInSession;
+        throw MCStopped{};
+    };
+
+    MCUploadBatch::RefuseGroundForTests(EveryTry);
+    bool stopped = false;
+
+    try
+    {
+        static_cast<void>(MCTestGuest::SettleUntil([&game] { return game.InMission; }));
+    }
+    catch (const MCStopped&)
+    {
+        stopped = true;
+    }
+
+    MCFatalHook = nullptr;
+    CHECK(stopped);
+    CHECK(said.starts_with(MCMission::NoGraphicsMemoryText));
+    CHECK(!inSession);
 }
 
 /// <summary>

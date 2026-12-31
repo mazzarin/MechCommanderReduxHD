@@ -6911,6 +6911,8 @@ void MCVulkanRenderer::MakeRoom()
         DropHdPicture(_HdPictures.begin());
     }
 
+    MCHdArt::PicturesOffGpu();
+
     for (SharedPage& spare : _SparePages)
     {
         Release(spare.Texture);

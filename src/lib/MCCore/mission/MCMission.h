@@ -501,17 +501,18 @@ private:
     int32_t PrepareStart(const std::string& scenarioName);
     /// <summary>
     /// Port-only (Redux HD): the company put back as <paramref name="launch"/> launched it into
-    /// <paramref name="scenarioName"/>, at its briefing with its drop in its slots.
+    /// <paramref name="scenarioName"/>, at its briefing with its drop in its slots; at the main menu if its campaign
+    /// doesn't go back.
     /// </summary>
-    static void PutBackAtBriefing(MCMissionLaunch& launch, const std::string& scenarioName);
+    void PutBackAtBriefing(MCMissionLaunch& launch, const std::string& scenarioName);
     /// <summary>
     /// Port-only (Redux HD): the mission loaded with its ground refused (<see cref="GroundRefused"/>) taken out, unplayed,
     /// its company back at its briefing.
     /// </summary>
     void LeaveUndrawn(const std::string& scenarioName);
     /// <summary>
-    /// Port-only (Redux HD 0.9.1): why a launch stopped (<paramref name="text"/>), over the briefing again; TRY AGAIN is
-    /// BEGIN MISSION.
+    /// Port-only (Redux HD 0.9.1): why a launch stopped (<paramref name="text"/>), over the briefing again, where TRY
+    /// AGAIN is BEGIN MISSION.
     /// </summary>
     static void TellLaunchStopped(std::string_view text);
     /// <summary>

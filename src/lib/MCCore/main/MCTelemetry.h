@@ -288,8 +288,6 @@ namespace MCTelemetry
         Components,
         /// <summary>The mission's results (its .pkk), which a load after a mission applies, couldn't be opened.</summary>
         NoResults,
-        /// <summary>Port-only (Redux HD): the GPU's driver refused the mission's ground: the record's Driver says why.</summary>
-        Ground,
         /// <summary>A mission save (save/MCMissionSave.h): its fan campaign isn't installed.</summary>
         NeedsPackage,
         /// <summary>Its campaign, as it was at the launch, wouldn't load.</summary>
@@ -299,6 +297,9 @@ namespace MCTelemetry
         BattleDamaged,
         BattleMap,
         BattleUnread,
+        /// <summary>Port-only (Redux HD): the GPU's driver refused the mission's ground: the record's Driver says why.</summary>
+        Ground,
+        // (A new one goes last: a crash record keeps them by number.)
     };
 
     /// <summary>

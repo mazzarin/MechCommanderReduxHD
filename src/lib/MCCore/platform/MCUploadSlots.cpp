@@ -24,14 +24,16 @@ namespace
     /// Lets go of <paramref name="commands"/>, which the driver refused to run. SDL's Vulkan keeps such a command buffer,
     /// and with it every texture and buffer it names, for good: the ground's (hundreds of megabytes) would stay beside the
     /// next try's. The driver never took it, so cancelling it gives them back. (Metal and Direct3D let go of their own.)
+    /// Not with the device lost, which may still have it running: nothing of it is touched again.
     /// </summary>
     void LetGoRefused(SDL_GPUDevice& device, SDL_GPUCommandBuffer& commands)
     {
-        if (const char* const driver = SDL_GetGPUDeviceDriver(&device); driver != nullptr && driver == VulkanDriver)
-        {
-            // (The refusal's words are what's said: the cancel's own error would take their place.)
-            const std::string refused = SDL_GetError();
+        // (The refusal's words are what's said: the cancel's own error would take their place.)
+        const std::string refused = SDL_GetError();
 
+        if (const char* const driver = SDL_GetGPUDeviceDriver(&device);
+            driver != nullptr && driver == VulkanDriver && !MCUploadBatch::SaysDeviceLost(refused))
+        {
             if (!SDL_CancelGPUCommandBuffer(&commands))
             {
                 SDL_Log("MCUploadBatch: a refused command buffer isn't let go of: %s", SDL_GetError());
@@ -902,6 +904,11 @@ void MCUploadBatch::Carry(std::shared_ptr<const MCUploadSlots::MCLease> lease, s
 
         _CarriedBytes += bytes;
     }
+}
+
+bool MCUploadBatch::SaysDeviceLost(std::string_view error)
+{
+    return error.contains("VK_ERROR_DEVICE_LOST");
 }
 
 void MCUploadBatch::RefuseGroundForTests(int32_t count)
