@@ -214,6 +214,13 @@ namespace
         return name != nullptr ? std::string(name.get()) : std::string(symbol);
     }
 
+    /// <summary>Where the function <paramref name="address"/> is in starts; null for one not known.</summary>
+    const void* FunctionOf(uintptr_t address)
+    {
+        Dl_info found{};
+        return dladdr(reinterpret_cast<const void*>(address), &found) != 0 ? found.dli_saddr : nullptr;
+    }
+
     /// <summary>The call at <paramref name="call"/>, as the reports have it.</summary>
     std::string CallText(uintptr_t call)
     {
@@ -590,7 +597,12 @@ namespace
 
         std::vector<std::string> GameStack() override
         {
-            if (_Game == MACH_PORT_NULL || _Game == pthread_mach_thread_np(pthread_self()))
+            if (_Game == MACH_PORT_NULL)
+            {
+                return {};
+            }
+
+            if (_Game == pthread_mach_thread_np(pthread_self()))
             {
                 return Stack();
             }
@@ -635,13 +647,14 @@ namespace
             // Each function's frame holds its caller's, and after it where it returns to.
 #if defined(__arm64__)
             uintptr_t frame = arm_thread_state64_get_fp(state);
-            std::vector<std::string> calls = {CallText(arm_thread_state64_get_pc(state))};
+            const uintptr_t stoodAt = arm_thread_state64_get_pc(state);
             const uintptr_t link = arm_thread_state64_get_lr(state) & AddressBits;
 #else
             uintptr_t frame = state.__rbp;
-            std::vector<std::string> calls = {CallText(state.__rip)};
+            const uintptr_t stoodAt = state.__rip;
             const uintptr_t link = 0;
 #endif
+            std::vector<std::string> calls = {CallText(stoodAt)};
 
             for (bool isFirst = true; calls.size() < MostStackCalls; isFirst = false)
             {
@@ -654,8 +667,9 @@ namespace
 
                 const uintptr_t caller = _GameStack[at + 1] & AddressBits;
 
-                // A function that calls nothing, as a wait in the system, keeps no frame: who called it is in the register.
-                if (isFirst && link != 0 && link != caller)
+                // A function that calls nothing, as a wait in the system, keeps no frame: who called it is in the register,
+                // which in any other holds a place in the function itself.
+                if (isFirst && link != 0 && link != caller && FunctionOf(link - 1) != FunctionOf(stoodAt))
                 {
                     calls.push_back(CallText(link - 1));
                 }

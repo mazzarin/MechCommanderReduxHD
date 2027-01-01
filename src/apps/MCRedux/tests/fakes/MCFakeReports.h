@@ -45,6 +45,8 @@ namespace MCReportsTest
         /// <summary>The calls a frozen game is in, and how many times they were looked at.</summary>
         std::vector<std::string> GameStack;
         int GameStackLooks = 0;
+        bool EndsInLook = false;
+        std::vector<std::byte> BlackBoxInLook;
         /// <summary>The computer as this platform's backend reads it (none: the stand-in MacBook Air below).</summary>
         std::optional<MCTelemetry::MCMachine> Machine;
         /// <summary>The black box's file: it outlives a backend, as a file does a run.</summary>
@@ -146,6 +148,13 @@ namespace MCReportsTest
         std::vector<std::string> GameStack() override
         {
             _Log->GameStackLooks++;
+
+            // As the system's file has it then, the game ended in the middle of a look.
+            if (_Log->EndsInLook)
+            {
+                _Log->BlackBoxInLook = *_Log->BlackBox;
+            }
+
             return _Log->GameStack;
         }
 

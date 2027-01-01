@@ -1915,16 +1915,32 @@ TEST_CASE("reports: a frozen game's report has the calls it was in, as last look
     reports.Log->GameStack = {"MCRedux +0x3c4d"};
     stand(std::chrono::seconds(6));
     CHECK_EQ(reports.Log->GameStackLooks, 2);
+    // A look that says nothing leaves the last.
+    reports.Log->GameStack.clear();
+    stand(std::chrono::seconds(10));
+    CHECK_EQ(reports.Log->GameStackLooks, 3);
     CHECK(Holds(endAndSend(), R"("what":"No crash record: frozen","frames":["MCRedux +0x3c4d"])"));
 
     // Windows' word that it stopped answering says no calls of its own.
+    reports.Log->GameStack = {"MCRedux +0x3c4d"};
     MCTelemetry::Beat();
     stand(std::chrono::seconds(6));
     reports.Log->Ending = {.Record = MCTelemetry::MCCrash{.What = "Windows: it stopped answering", .Frames = {}}};
     CHECK(Holds(endAndSend(), R"("what":"Windows: it stopped answering","frames":["MCRedux +0x3c4d"])"));
     reports.Log->Ending = {};
 
+    // A start that held what the look waits for, so that the heartbeat stood still with it: frozen, at whatever time.
+    reports.Log->EndsInLook = true;
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Beat();
+    stand(std::chrono::seconds(6));
+    *reports.Log->BlackBox = reports.Log->BlackBoxInLook;
+    reports.Log->EndsInLook = false;
+    CHECK(Holds(endAndSend(), R"("what":"No crash record: frozen","frames":[])"));
+
     // It went on again, and ended some other way.
+    reports.Log->GameStack = {"MCRedux +0x3c4d"};
     MCTelemetry::Beat();
     stand(std::chrono::seconds(6));
     MCTelemetry::Frame(16.0);

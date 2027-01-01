@@ -903,7 +903,12 @@ namespace
 
         std::vector<std::string> GameStack() override
         {
-            if (_Game == nullptr || GetThreadId(_Game) == GetCurrentThreadId())
+            if (_Game == nullptr)
+            {
+                return {};
+            }
+
+            if (GetThreadId(_Game) == GetCurrentThreadId())
             {
                 return Stack();
             }

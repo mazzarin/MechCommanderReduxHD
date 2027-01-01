@@ -252,6 +252,11 @@ namespace
         uint32_t Process;
         /// <summary>1 for a run that another program started and may close (a launcher's).</summary>
         uint32_t Launched;
+        /// <summary>
+        /// 1 while the heartbeat looks at a frozen game's calls: still 1 at the run's end, the game held what the look waited
+        /// for, and the heartbeat with it. It was frozen, however little of it was counted.
+        /// </summary>
+        uint32_t StillLooking;
         /// <summary>The calls a frozen game was in (MCBackend::GameStack), the innermost first, a line each.</summary>
         std::array<char, 4096> StillStack;
     };
@@ -2321,6 +2326,7 @@ namespace
             if (noStill)
             {
                 previous.Launched = 0;
+                previous.StillLooking = 0;
                 previous.StillStack = {};
             }
 
@@ -2380,7 +2386,7 @@ namespace
 
         const bool loading = run->Phase == MCPhase::Starting || run->Phase == MCPhase::Loading;
         const uint32_t frozenLoad = run->Launched != 0 ? FrozenLaunchedLoadSeconds : FrozenLoadSeconds;
-        const bool frozen = run->StillSeconds >= (loading ? frozenLoad : FrozenSeconds);
+        const bool frozen = run->StillSeconds >= (loading ? frozenLoad : FrozenSeconds) || run->StillLooking != 0;
 
         // Where it stood, a slow start or load the player gave up on too.
         const std::vector<std::string> stuckIn =
@@ -2594,6 +2600,7 @@ auto MCTelemetry::Beat() -> void
     if (!HeartbeatSeen.has_value() || HeartbeatSeen->Rounds != rounds || Resting.load(std::memory_order_relaxed))
     {
         HeartbeatSeen = MCHeartbeatSeen{.Rounds = rounds, .Changed = now};
+        Box.get().StillStack.front() = '\0';
     }
 
     Box.get().StillSeconds =
@@ -2604,7 +2611,15 @@ auto MCTelemetry::Beat() -> void
     if (Box.get().StillSeconds >= FrozenSeconds && now >= HeartbeatSeen->NextStack)
     {
         HeartbeatSeen->NextStack = now + StillStackPeriod;
-        SetStack(Box.get().StillStack, Backend->GameStack());
+        Box.get().StillLooking = 1;
+
+        // One that said nothing leaves what the last did.
+        if (const std::vector<std::string> calls = Backend->GameStack(); !calls.empty())
+        {
+            SetStack(Box.get().StillStack, calls);
+        }
+
+        Box.get().StillLooking = 0;
     }
 }
 
