@@ -653,8 +653,9 @@ public:
     /// for under its player's hand. None for this game's own seat, or no such seat.
     /// </summary>
     MCOptionalRef<const MCCoopCompany> SeatToShow(size_t seat);
-    /// <summary>The newest revision told here: a state's held under the player's hand (MCPlanningActions::HandBusy) too.</summary>
-    uint32_t NewestRevision() const;
+    /// <summary>What the seats are at here, another number as any of them is told anew: by a state of it, one held under
+    /// the player's hand (MCPlanningActions::HandBusy) too, or by the host's whole save.</summary>
+    uint64_t SeatsToldAt() const;
     /// <summary>Player <paramref name="from"/>'s seat, when it's another player's than this game's.</summary>
     std::optional<size_t> OtherSeatOf(uint32_t from) const;
 
@@ -1208,6 +1209,8 @@ private:
     /// back to the seat as it's read. None for a planning's seats until its first order, held as their images read.
     /// </summary>
     std::vector<MCCoopUnsaved> _SeatUnsaved;
+    /// <summary>The whole saves the images held came from, counted (<see cref="SeatsToldAt"/>).</summary>
+    uint32_t _SavesHeld = 0;
     /// <summary>Seat <paramref name="seat"/> as last saved: its image read, with what it leaves out; none when it doesn't read (logged).</summary>
     std::optional<MCCoopCompany> SeatAsSaved(size_t seat);
     /// <summary>

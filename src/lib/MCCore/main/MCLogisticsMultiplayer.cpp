@@ -863,19 +863,19 @@ auto MCLogistics::FollowCoopDeploys() -> void
         return;
     }
 
-    const uint32_t revision = session->get().NewestRevision();
+    const uint64_t toldAt = session->get().SeatsToldAt();
     const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
     const bool follows =
         MCCampaignMenu::Shown() && screen.has_value() && screen->get().Tab() == MCCampaignScreen::MCTab::Briefing;
 
     for (auto& [from, deploy] : CoopDeploys)
     {
-        if (deploy.SeenAt == revision || (deploy.Shown && !follows))
+        if (deploy.SeenAt == toldAt || (deploy.Shown && !follows))
         {
             continue;
         }
 
-        deploy.SeenAt = revision;
+        deploy.SeenAt = toldAt;
         const uint32_t playerID = from.first;
         const MCCoopSeatUnit unit =
             MultiPlayer()->SessionManager->GetPlayer(playerID) != nullptr
@@ -942,7 +942,7 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
         sameUnit =
             earlier.has_value() && earlier->IsMech == unpacked->IsMech && earlier->SeatUnit == unpacked->SeatUnit;
         deploy = {.Message = std::vector(message.begin(), message.end()),
-                  .SeenAt = MCCoopSession::Current()->get().NewestRevision(),
+                  .SeenAt = MCCoopSession::Current()->get().SeatsToldAt(),
                   .Shown = coopUnit.Found(),
                   .Record = coopUnit.Record};
     }

@@ -858,6 +858,7 @@ void MCCoopSession::HoldImages(MCCoopImages images)
     _Newer = {};
     _Unread.clear();
     _States.Begin(_SeatImages);
+    ++_SavesHeld;
 }
 
 bool MCCoopSession::KeepSave(std::span<const uint8_t> save)
@@ -2968,9 +2969,10 @@ namespace
     }
 }
 
-uint32_t MCCoopSession::NewestRevision() const
+uint64_t MCCoopSession::SeatsToldAt() const
 {
-    return _HeldSeatStates.empty() ? Revision : _HeldSeatStates.back().Head.Revision;
+    const uint32_t revision = _HeldSeatStates.empty() ? Revision : _HeldSeatStates.back().Head.Revision;
+    return uint64_t{_SavesHeld} << std::numeric_limits<uint32_t>::digits | revision;
 }
 
 std::optional<size_t> MCCoopSession::OtherSeatOf(uint32_t from) const

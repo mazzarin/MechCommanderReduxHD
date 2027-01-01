@@ -157,6 +157,7 @@ namespace
     constexpr std::string_view UnlistedMechPort = "29503";
     constexpr std::string_view BusyHandPort = "29505";
     constexpr std::string_view LateStatePort = "29510";
+    constexpr std::string_view UnreadPagesPort = "29515";
     constexpr std::string_view OrdersByRowPort = "29474";
     constexpr std::string_view ReplacePort = "29601";
     constexpr std::string_view UnkeptCopyPort = "29602";
@@ -10885,7 +10886,10 @@ TEST_CASE_ISOLATED("game: another co-op player's placed unit follows its seat, a
         ResourcePoints--;
     };
 
-    const std::vector<MCIronsides> changes = ChangeIronsidesInTurn({repaired, spent});
+    constexpr uint8_t ArmorSaved = 2;
+    const auto saved = [](MCCoopCompany& company)
+    { company.ForceMechList->Mechs.front()->Armor[0].CurArmor = ArmorSaved; };
+    const std::vector<MCIronsides> changes = ChangeIronsidesInTurn({repaired, spent, saved});
     REQUIRE(sent.SeatUnit != 0U);
     const auto shown = [slot] { return std::dynamic_pointer_cast<MCLogMech>(MCDeploy::SlotUnit(slot)); };
 
@@ -10925,15 +10929,88 @@ TEST_CASE_ISOLATED("game: another co-op player's placed unit follows its seat, a
     // A change of the seat's that leaves the unit as it was: the same unit.
     const std::shared_ptr<MCLogMech> mended = shown();
     const uint32_t revision = Session().Revision;
-    TellIronsides(changes.back());
+    TellIronsides(changes[1]);
     CHECK_EQ(Session().Revision, revision + 1);
     MCPlanningActions::Tend();
     CHECK(shown() == mended);
+
+    // The host's whole save come after it was placed, with no state of the seat told: as that has it.
+    MCCoopImages images{.Seats = Session().SeatImages(), .Openings = {}};
+    images.Seats[IronsideSeat] = changes.back().Image;
+    Session().HoldImages(std::move(images));
+    MCPlanningActions::Tend();
+    REQUIRE(shown() != nullptr);
+    CHECK_EQ(shown()->Armor[0].CurArmor, ArmorSaved);
     CHECK_EQ(MCCoopCompany::ImagesRead(), companiesRead);
 
     GlobalLog()->HandleLostPlayer(ironside->Id(), 0);
     CHECK(MCDeploy::SlotUnit(slot) == nullptr);
     CHECK(GlobalLog()->CoopDeploys.empty());
+}
+
+/// <summary>
+/// Port fix (Redux HD): another player's change reads their company again on no page of a co-op guest's but TRADE, which
+/// shows it whole, as it opens: CLASSIC read it to know TRADE's pictures, whatever its page.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's pages read no other player's company whole but TRADE's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(UnreadPagesPort);
+    const MCIronsides spent = ChangeIronsides(
+        [](MCCoopCompany& company)
+        {
+            const MCCoopSeatInUse inUse(company);
+            ResourcePoints--;
+        });
+    const auto shown = []() -> MCCampaignScreen& { return MCCampaignMenu::Screen()->get(); };
+    Settle();
+
+    const MCAsGuestOf guest(*ironside);
+    const uint64_t companiesRead = MCCoopCompany::ImagesRead();
+    const uint32_t revision = Session().Revision;
+    TellIronsides(spent);
+    REQUIRE_EQ(Session().Revision, revision + 1);
+
+    for (const bool classic : {true, false})
+    {
+        const MCTest::Scope named(classic ? "CLASSIC" : "MODERN");
+
+        if (shown().Classic().has_value() != classic)
+        {
+            MCScreenInput::RealKey(SDL_SCANCODE_F7);
+            REQUIRE(SettleUntil([&] { return shown().Classic().has_value() == classic; }));
+        }
+
+        for (const MCTab tab : {MCTab::Purchasing, MCTab::MechBay, MCTab::Briefing})
+        {
+            shown().ChooseTab(tab);
+            REQUIRE(SettleUntil([&] { return shown().Tab() == tab; }));
+            Settle();
+
+            if (classic)
+            {
+                // As it comes back from a window over it.
+                shown().Classic()->get().Resume(tab);
+                Settle();
+            }
+
+            CHECK_EQ(MCCoopCompany::ImagesRead(), companiesRead);
+        }
+    }
+
+    shown().ChooseTab(MCTab::Trade);
+    REQUIRE(SettleUntil([&] { return shown().Tab() == MCTab::Trade; }));
+    Settle();
+    CHECK_EQ(MCCoopCompany::ImagesRead(), companiesRead + 1);
 }
 
 /// <summary>
