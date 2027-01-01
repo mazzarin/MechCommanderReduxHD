@@ -726,6 +726,11 @@ void MCPlanningActions::Tend()
     if (session.has_value() && !TheWasBusy)
     {
         session->get().TakeHeldSeatStates();
+
+        if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+        {
+            logistics->ShowWaitingDeploys();
+        }
     }
 
     // Outside a co-op planning nothing is out, held or to send.

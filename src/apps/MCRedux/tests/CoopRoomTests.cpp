@@ -155,6 +155,7 @@ namespace
     constexpr std::string_view UnlistedVehiclePort = "29499";
     constexpr std::string_view BoughtVehiclePort = "29501";
     constexpr std::string_view UnlistedMechPort = "29503";
+    constexpr std::string_view BusyHandPort = "29505";
     constexpr std::string_view OrdersByRowPort = "29474";
     constexpr std::string_view ReplacePort = "29601";
     constexpr std::string_view UnkeptCopyPort = "29602";
@@ -10662,78 +10663,164 @@ TEST_CASE_ISOLATED("game: a co-op player's unlisted vehicle comes as its seat's 
     CHECK_EQ(vehicles.size(), Unlisted.size());
 }
 
-/// <summary>
-/// OB-331: a vehicle another player bought since a co-op guest last read that seat, which waits unread
-/// (MCCoopSession::TakeStateUnread), comes as itself too as it's dropped.
-/// </summary>
+namespace
+{
+    /// <summary>
+    /// OB-331: a vehicle another player bought since a co-op guest last read that seat, which waits unread
+    /// (MCCoopSession::TakeStateUnread), comes as itself too as it's dropped.
+    /// </summary>
+    void UnitsComeAsTheyAre(bool handBusy)
+    {
+        constexpr std::string_view Bought = "PV21150";
+        const MCTestGame::KeepPrefs keptPrefs;
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned);
+        const std::unique_ptr<Guest> ironside = PlanWithIronside(handBusy ? BusyHandPort : BoughtVehiclePort);
+        uint32_t number = 0;
+        std::string name;
+        uint8_t nameIndex = 0;
+        // A 'Mech the guest has already, its armor changed too.
+        constexpr uint8_t ArmorLeft = 1;
+        uint32_t mechNumber = 0;
+        MCDeployForce mechSent{.IsMech = true};
+        const MCIronsides purchase = ChangeIronsides(
+            [&](MCCoopCompany& company)
+            {
+                const MCCoopSeatInUse inUse(company);
+                const std::shared_ptr<MCLogVehicle> vehicle =
+                    GlobalLog()->ForceVehicleList->AddVehicle(Bought, false, false, false);
+                vehicle->Assigned = true;
+                GlobalLog()->NumberHoldings();
+                GlobalLog()->GiveSeatNumbers();
+                number = vehicle->SeatNumber;
+                name = vehicle->FileName;
+                nameIndex = static_cast<uint8_t>(vehicle->NameIndex);
+                MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
+                mech.Armor[0].CurArmor = ArmorLeft;
+                mechNumber = mech.SeatNumber;
+                std::shared_ptr<MCLogWarrior> pilot;
+                GlobalLog()->AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot);
+                mechSent.NameIndex = static_cast<uint8_t>(mech.NameIndex);
+                mechSent.NameVariant = static_cast<uint8_t>(mech.NameVariant);
+                mechSent.PilotNameIndex = static_cast<uint8_t>(pilot->NameIndex);
+                mechSent.SeatUnit = mech.SeatNumber;
+            });
+        REQUIRE(mechNumber != 0);
+        REQUIRE(number != 0);
+
+        const MCAsGuestOf guest(*ironside);
+        TellIronsides(purchase);
+        const auto& seat = Session().Campaign.Seats[IronsideSeat].Company;
+        const auto holds = [&seat, number]
+        { return std::ranges::contains(seat.ForceVehicleList->Vehicles, number, &MCLogVehicle::SeatNumber); };
+        REQUIRE(!holds());
+
+        const size_t slot = MCDeploy::Slots - 1;
+        mechSent.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots);
+        mechSent.Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots);
+        const auto freeHand = []
+        {
+            // (Busy for the frame it's said in and the next.)
+            MCPlanningActions::Tend();
+            MCPlanningActions::Tend();
+            REQUIRE(!MCPlanningActions::HandBusy());
+        };
+
+        if (handBusy)
+        {
+            MCPlanningActions::Busy();
+        }
+
+        GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(mechSent));
+        const auto mechShown = [slot] { return std::dynamic_pointer_cast<MCLogMech>(MCDeploy::SlotUnit(slot)); };
+
+        if (handBusy)
+        {
+            // Not read under the hand; as it is once the hand's free, in the place of the one shown till then.
+            CHECK(!holds());
+            REQUIRE(mechShown() != nullptr);
+            CHECK(mechShown()->Armor[0].CurArmor != ArmorLeft);
+
+            // The one just bought, which no list names: in one place, and in another it's taken out of again meanwhile.
+            const auto placeBought = [&](size_t at)
+            {
+                GlobalLog()->HandleDeployForceMessage(
+                    ironside->Id(), PackDeployForce({.Lance = static_cast<uint8_t>(at / MCDeploy::GroupSlots),
+                                                     .Slot = static_cast<uint8_t>(at % MCDeploy::GroupSlots),
+                                                     .NameIndex = std::numeric_limits<uint8_t>::max(),
+                                                     .SeatUnit = number}));
+                CHECK(MCDeploy::SlotUnit(at) == nullptr);
+            };
+
+            const auto takeOut = [&](size_t at)
+            {
+                GlobalLog()->HandleRemoveForceMessage(ironside->Id(),
+                                                      PackRemoveForce(static_cast<uint8_t>(at / MCDeploy::GroupSlots),
+                                                                      static_cast<uint8_t>(at % MCDeploy::GroupSlots)));
+            };
+
+            const size_t left = slot - 1;
+            const size_t taken = slot - 2;
+            placeBought(taken);
+            takeOut(taken);
+            placeBought(left);
+            freeHand();
+            CHECK(MCDeploy::SlotUnit(taken) == nullptr);
+            REQUIRE(MCDeploy::SlotUnit(left) != nullptr);
+            CHECK_EQ(MCDeploy::SlotUnit(left)->FileName, name);
+            CHECK(GlobalLog()->WaitingDeploys.empty());
+            takeOut(left);
+        }
+
+        REQUIRE(mechShown() != nullptr);
+        CHECK_EQ(mechShown()->Armor[0].CurArmor, ArmorLeft);
+        const auto othersUnits = []
+        {
+            size_t units = 0;
+
+            for (size_t player = 0; player < MCLogistics::SidePlayers; player++)
+            {
+                const auto& mechs = GlobalLog()->MpMechLists[0][player];
+                const auto& vehicles = GlobalLog()->MpVehicleLists[0][player];
+                units += (mechs != nullptr ? mechs->Mechs.size() : 0) +
+                         (vehicles != nullptr ? vehicles->Vehicles.size() : 0);
+            }
+
+            return units;
+        };
+
+        CHECK_EQ(othersUnits(), 1U);
+
+        // The vehicle in the same place with no removal between: one unit there still.
+        const std::vector<uint8_t> vehicleSent =
+            PackDeployForce({.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                             .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
+                             .NameIndex = nameIndex,
+                             .SeatUnit = number});
+        GlobalLog()->HandleDeployForceMessage(ironside->Id(), vehicleSent);
+        CHECK(holds());
+        const std::shared_ptr<MCLogPart> shown = MCDeploy::SlotUnit(slot);
+        REQUIRE(shown != nullptr);
+        CHECK_EQ(shown->FileName, name);
+        CHECK_EQ(othersUnits(), 1U);
+    }
+}
+
 TEST_CASE_ISOLATED("game: another player's unlisted vehicle just bought comes as itself to a co-op guest")
 {
-    if (!MCTestGame::Available())
+    if (MCTestGame::Available())
     {
-        return;
+        UnitsComeAsTheyAre(false);
     }
+}
 
-    constexpr std::string_view Bought = "PV21150";
-    const MCTestGame::KeepPrefs keptPrefs;
-    std::optional<MCTestGame::PinnedSaves> pinned;
-    StartRoomGame(pinned);
-    const std::unique_ptr<Guest> ironside = PlanWithIronside(BoughtVehiclePort);
-    uint32_t number = 0;
-    std::string name;
-    uint8_t nameIndex = 0;
-    // A 'Mech the guest has already, its armor changed too.
-    constexpr uint8_t ArmorLeft = 1;
-    uint32_t mechNumber = 0;
-    MCDeployForce mechSent{.IsMech = true};
-    const MCIronsides purchase = ChangeIronsides(
-        [&](MCCoopCompany& company)
-        {
-            const MCCoopSeatInUse inUse(company);
-            const std::shared_ptr<MCLogVehicle> vehicle =
-                GlobalLog()->ForceVehicleList->AddVehicle(Bought, false, false, false);
-            vehicle->Assigned = true;
-            GlobalLog()->NumberHoldings();
-            GlobalLog()->GiveSeatNumbers();
-            number = vehicle->SeatNumber;
-            name = vehicle->FileName;
-            nameIndex = static_cast<uint8_t>(vehicle->NameIndex);
-            MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
-            mech.Armor[0].CurArmor = ArmorLeft;
-            mechNumber = mech.SeatNumber;
-            std::shared_ptr<MCLogWarrior> pilot;
-            GlobalLog()->AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot);
-            mechSent.NameIndex = static_cast<uint8_t>(mech.NameIndex);
-            mechSent.NameVariant = static_cast<uint8_t>(mech.NameVariant);
-            mechSent.PilotNameIndex = static_cast<uint8_t>(pilot->NameIndex);
-            mechSent.SeatUnit = mech.SeatNumber;
-        });
-    REQUIRE(mechNumber != 0);
-    REQUIRE(number != 0);
-
-    const MCAsGuestOf guest(*ironside);
-    TellIronsides(purchase);
-    const auto& seat = Session().Campaign.Seats[IronsideSeat].Company;
-    const auto holds = [&seat, number]
-    { return std::ranges::contains(seat.ForceVehicleList->Vehicles, number, &MCLogVehicle::SeatNumber); };
-    REQUIRE(!holds());
-
-    const size_t slot = MCDeploy::Slots - 1;
-    mechSent.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots);
-    mechSent.Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots);
-    GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(mechSent));
-    const std::shared_ptr<MCLogPart> mechShown = MCDeploy::SlotUnit(slot);
-    REQUIRE(mechShown != nullptr);
-    CHECK_EQ(static_cast<const MCLogMech&>(*mechShown).Armor[0].CurArmor, ArmorLeft);
-    GlobalLog()->HandleRemoveForceMessage(ironside->Id(), PackRemoveForce(mechSent.Lance, mechSent.Slot));
-    GlobalLog()->HandleDeployForceMessage(ironside->Id(),
-                                          PackDeployForce({.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
-                                                           .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
-                                                           .NameIndex = nameIndex,
-                                                           .SeatUnit = number}));
-    CHECK(holds());
-    const std::shared_ptr<MCLogPart> shown = MCDeploy::SlotUnit(slot);
-    REQUIRE(shown != nullptr);
-    CHECK_EQ(shown->FileName, name);
+/// <summary>Port fix (Redux HD): the same with the guest's hand on something as it's placed, which left it off its DEPLOY.</summary>
+TEST_CASE_ISOLATED("game: another player's unit placed while a co-op guest's hand is busy shows once it's free")
+{
+    if (MCTestGame::Available())
+    {
+        UnitsComeAsTheyAre(true);
+    }
 }
 
 /// <summary>

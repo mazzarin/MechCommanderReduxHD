@@ -797,6 +797,7 @@ auto MCLogistics::DestroyMultiplayer() -> void
     }
 
     MpMissionName.clear();
+    WaitingDeploys.clear();
 
     NetMechNames.clear();
     NetWarriorNames.clear();
@@ -816,6 +817,74 @@ auto MCLogistics::DestroyMultiplayer() -> void
 }
 
 auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const uint8_t> message) -> void
+{
+    const std::optional<MCDeployForce> unpacked = UnpackDeployForce(message);
+    const std::shared_ptr<MCFidpPlayer> sender = MultiPlayer()->SessionManager->GetPlayer(playerID);
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in a co-op campaign the unit is
+    // its sender's seat's own, which every game holds: that seat's drop takes it whatever the name lists hold (they
+    // show it on DEPLOY as a match's).
+    if (unpacked.has_value() && sender != nullptr && MCCoopSession::Playing())
+    {
+        if (unpacked->SeatUnit.has_value())
+        {
+            MCCoopSession::TakeDropPlaced(playerID, unpacked->Lance, unpacked->Slot, unpacked->IsMech,
+                                          *unpacked->SeatUnit);
+        }
+        else
+        {
+            SDL_Log("MCLogistics: player %u's co-op deploy message (lance %u, place %u) names no unit of its seat",
+                    playerID, unpacked->Lance, unpacked->Slot);
+        }
+    }
+
+    ShowDeployed(playerID, message);
+}
+
+auto MCLogistics::ShowWaitingDeploys() -> void
+{
+    if (WaitingDeploys.empty() || MultiPlayer() == nullptr || MultiPlayer()->SessionManager == nullptr ||
+        MCPlanningActions::HandBusy())
+    {
+        return;
+    }
+
+    for (auto& [from, message] : std::exchange(WaitingDeploys, {}))
+    {
+        const uint32_t playerID = from.first;
+        const std::optional<MCDeployForce> force = UnpackDeployForce(message);
+
+        if (!force.has_value() || !force->SeatUnit.has_value() || !MCCoopSession::Playing() ||
+            MultiPlayer()->SessionManager->GetPlayer(playerID) == nullptr)
+        {
+            continue;
+        }
+
+        const auto held = [&]
+        {
+            if (!force->IsMech)
+            {
+                return MCCoopSession::SeatVehicle(playerID, *force->SeatUnit) != nullptr;
+            }
+
+            const MCCoopSession::MCSeatMech mech =
+                MCCoopSession::SeatMech(playerID, *force->SeatUnit, force->PilotNameIndex);
+            return mech.Mech != nullptr && mech.Pilot != nullptr;
+        };
+
+        if (held())
+        {
+            ShowDeployed(playerID, message);
+        }
+        else
+        {
+            // (Its seat's state is still on its way.)
+            WaitingDeploys.emplace(from, std::move(message));
+        }
+    }
+}
+
+auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> message) -> void
 {
     const std::optional<MCDeployForce> unpacked = UnpackDeployForce(message);
     const std::shared_ptr<MCFidpPlayer> sender = MultiPlayer()->SessionManager->GetPlayer(playerID);
@@ -857,20 +926,22 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
                                           !VehicleProfileOf(force).empty());
     };
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in a co-op campaign the unit is
-    // its sender's seat's own, which every game holds: that seat's drop takes it whatever the name lists hold (they
-    // show it on DEPLOY as a match's).
-    if (unpacked.has_value() && sender != nullptr && MCCoopSession::Playing())
+    // Port fix (Redux HD): one the seat hasn't got as this game holds it, or that came with the player's hand on something
+    // (the seat isn't read then: MCCoopSession::SeatToShow), is shown again once it can be; it stayed off DEPLOY.
+    if (unpacked.has_value() && unpacked->SeatUnit.has_value() && MCCoopSession::Playing() &&
+        unpacked->Lance < NumLances && unpacked->Slot < LanceSlots)
     {
-        if (unpacked->SeatUnit.has_value())
+        const std::pair waiting(playerID, unpacked->Lance * LanceSlots + unpacked->Slot);
+        const bool found =
+            unpacked->IsMech ? coopMech.Mech != nullptr && coopMech.Pilot != nullptr : coopVehicle != nullptr;
+
+        if (found && !MCPlanningActions::HandBusy())
         {
-            MCCoopSession::TakeDropPlaced(playerID, unpacked->Lance, unpacked->Slot, unpacked->IsMech,
-                                          *unpacked->SeatUnit);
+            WaitingDeploys.erase(waiting);
         }
         else
         {
-            SDL_Log("MCLogistics: player %u's co-op deploy message (lance %u, place %u) names no unit of its seat",
-                    playerID, unpacked->Lance, unpacked->Slot);
+            WaitingDeploys.insert_or_assign(waiting, std::vector(message.begin(), message.end()));
         }
     }
 
@@ -908,6 +979,10 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
         SDL_Log("MCLogistics: dropped a deploy message from player %u", playerID);
         return;
     }
+
+    // Port fix (Redux HD): the player's unit there before goes first, as a remove message takes it: one put over it left
+    // it in the player's lists, its MechWarrior and its HD art with it.
+    RemoveForceAtDropSlot(static_cast<int32_t>(force.Lance * LanceSlots + force.Slot), playerID, teammate);
 
     if (!force.IsMech)
     {
@@ -960,6 +1035,7 @@ auto MCLogistics::HandleRemoveForceMessage(uint32_t playerID, std::span<const ui
     if (MCCoopSession::Playing())
     {
         MCCoopSession::TakeDropEmptied(playerID, *slotIndex);
+        WaitingDeploys.erase({playerID, static_cast<size_t>(*slotIndex)});
     }
 
     const MCDropSlot& dropSlot =

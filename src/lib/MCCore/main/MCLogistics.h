@@ -21,7 +21,9 @@
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCSharpLines.h"
 
+#include <map>
 #include <set>
+#include <utility>
 
 class MCCoopSession;
 class MCFidpMessage;
@@ -646,6 +648,13 @@ public:
     void HandleRemoveForceMessage(uint32_t playerID, std::span<const uint8_t> message);
 
     /// <summary>
+    /// Port fix (Redux HD): shows the co-op units whose deploy messages came while this game couldn't look at their seats
+    /// as they are (<see cref="WaitingDeploys"/>), once it can: the first frame the player's hand is free
+    /// (MCPlanningActions::Tend).
+    /// </summary>
+    void ShowWaitingDeploys();
+
+    /// <summary>
     /// A line came into the multiplayer game's chat with the menus up: the chat button blinks, and its sound, unless the
     /// chat is on show.
     /// </summary>
@@ -824,6 +833,9 @@ protected:
     /// <summary>Empties drop slot <paramref name="slot"/> of the player's (or, without <paramref name="teamTable"/>, the opponents') table.</summary>
     bool RemoveForceAtDropSlot(int32_t slot, uint32_t playerID, bool teamTable);
 
+    /// <summary>Puts the unit of the deploy message <paramref name="message"/> in its drop slot (<see cref="HandleDeployForceMessage"/>).</summary>
+    void ShowDeployed(uint32_t playerID, std::span<const uint8_t> message);
+
 public:
     /// <summary>A world position on the map.</summary>
     struct DropZonePosition
@@ -945,6 +957,11 @@ public:
     std::array<std::array<MCDropSlot, LanceSlots>, NumLances> DropSlots{};
     /// <summary>The drop slots of the players not on the local player's team (multiplayer).</summary>
     std::array<std::array<MCDropSlot, LanceSlots>, NumLances> OpponentDropSlots{};
+    /// <summary>
+    /// Port fix (Redux HD): the co-op deploy messages not shown yet, or not as their seat has the unit, by the player and
+    /// the drop place (<see cref="ShowWaitingDeploys"/>).
+    /// </summary>
+    std::map<std::pair<uint32_t, size_t>, std::vector<uint8_t>> WaitingDeploys;
     /// <summary>The current mission's map file.</summary>
     std::string MissionFileName;
     /// <summary>The cost of an armor point (the purchase file's PurchaseCosts).</summary>
