@@ -517,18 +517,18 @@ auto MCTerrain::LookerVertex(const MCVector3D& looker) -> MCLookerVertex
     const int32_t col = static_cast<int32_t>(std::floor(static_cast<float>(gridX)));
     const int32_t row = static_cast<int32_t>(std::floor(static_cast<float>(gridY)));
 
-    Assert(TileOnMap(row, col), 0, " Map Tile out of bounds ");
-    const uint32_t cellsA = GameMap().Map[GameMap().Width * row + col].Cells;
-    Assert(TileOnMap(row, col + 1), 0, " Map Tile out of bounds ");
-    const uint32_t cellsB = GameMap().Map[GameMap().Width * row + col + 1].Cells;
-    Assert(TileOnMap(row + 1, col + 1), 0, " Map Tile out of bounds ");
-    const uint32_t cellsC = GameMap().Map[GameMap().Width * (row + 1) + col + 1].Cells;
-    Assert(TileOnMap(row + 1, col), 0, " Map Tile out of bounds ");
-    const uint32_t cellsD = GameMap().Map[GameMap().Width * (row + 1) + col].Cells;
+    // OB-325 (fixed): the original read corners outside the map's memory for a looker at its edge (see TerrainNormalAt).
+    // Only those on the map count; the highest sets the sight radius.
+    uint32_t level = 0;
 
-    // The highest of the four corners sets the sight radius.
-    const uint32_t level =
-        std::max({(cellsA >> 7) & 0x3f, (cellsB >> 7) & 0x3f, (cellsC >> 7) & 0x3f, (cellsD >> 7) & 0x3f});
+    for (const auto& [down, across] : {std::pair{0, 0}, std::pair{0, 1}, std::pair{1, 1}, std::pair{1, 0}})
+    {
+        if (TileOnMap(row + down, col + across))
+        {
+            level = std::max(level, (GameMap().Map[GameMap().Width * (row + down) + col + across].Cells >> 7) & 0x3f);
+        }
+    }
+
     return {.Row = row, .Col = col, .Level = level};
 }
 

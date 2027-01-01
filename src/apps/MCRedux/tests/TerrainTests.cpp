@@ -17,6 +17,7 @@
 #include "main/MCMissionGlobals.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "mission/MCScenario.h"
 #include "object/MCObjectBlockManager.h"
 #include "object/MCObjectSystem.h"
 #include "terrain/MCMapBlockManager.h"
@@ -315,6 +316,30 @@ TEST_CASE("terrain: a looker marks the vertices around it as seen by its own sid
     CHECK(view.ClanVisibleBits->GetFlag(12, 2));
     CHECK(!view.ClanVisibleBits->GetFlag(2, 12));
     CHECK(!view.ISVisibleBits->GetFlag(12, 2));
+}
+
+/// <summary>OB-325: a looker in the map's last row and column sees from the corners that are on the map.</summary>
+TEST_CASE("terrain: a looker at the map's edge reads no ground outside it")
+{
+    constexpr int32_t Side = 8;
+    constexpr uint8_t InnerSphere = 1;
+    constexpr float WholeCircle = 360.0f;
+    TinyTerrain terrain(Side);
+    MCTestContextScope scope;
+    auto land = std::make_unique<MCTerrain>();
+    land->ISVisibleBits = std::make_unique<MCByteFlag>(Side, Side, false);
+    MCTerrain& view = *land;
+    scope.Context().SetTerrain(std::move(land));
+    const auto before = std::exchange(VisualRangeTable, {});
+    VisualRangeTable[0] = 1;
+
+    view.MarkSeen(TinyTerrain::At(3.5f, 7.5f), MCVector3D(), WholeCircle, 0.0f, InnerSphere);
+    view.MarkSeen(TinyTerrain::At(7.5f, 7.5f), MCVector3D(), WholeCircle, 0.0f, InnerSphere);
+    VisualRangeTable = before;
+
+    CHECK(view.ISVisibleBits->GetFlag(7, 3));
+    CHECK(view.ISVisibleBits->GetFlag(7, 7));
+    CHECK(!view.ISVisibleBits->GetFlag(3, 3));
 }
 
 /// <summary>

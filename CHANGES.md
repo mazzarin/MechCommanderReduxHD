@@ -512,7 +512,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - Clicking, moving or jumping toward a point past the edge of the map, or a missed shot landing off the map, no longer
   reads and writes memory outside the map.
-- A vehicle or 'Mech at the very edge of the map no longer reads the slope of ground outside it (OB-325), as a co-op
+- A vehicle or 'Mech at the very edge of the map no longer reads the slope or the height of ground outside it (OB-325), as a co-op
   guest's vehicles did when the host's game went silent and they drove on to the edge.
 - A unit still slowing down as its way is planned again, or Elementals with more than one move queued, no longer stops the
   game with "Bad Move Goal" (OB-327): it plans its way again from where it is.
