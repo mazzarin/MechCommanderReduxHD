@@ -65,6 +65,9 @@ public:
     /// <summary>Frees the inventory and the widgets in the original's order.</summary>
     ~MCLogMech() override;
 
+    /// <summary>Another mech the same as this one, its components too, in no list and with no pilot.</summary>
+    [[nodiscard]] std::shared_ptr<MCLogMech> Copied() const;
+
     /// <summary>The pilot modifier: the pilot's rank against the mech's weight class.</summary>
     int32_t CalcPilotModifier();
 
@@ -170,6 +173,9 @@ public:
     std::weak_ptr<MCLogWarrior> NetworkPilot;
 
 private:
+    /// <summary><see cref="Copied"/>'s.</summary>
+    MCLogMech(const MCLogMech& other);
+
     /// <summary>
     /// CalcStatus's body (0 where its armor reads none) and its head's share, the factor with no wounds read.
     /// </summary>

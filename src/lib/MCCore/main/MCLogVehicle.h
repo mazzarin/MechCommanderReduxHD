@@ -51,4 +51,8 @@ public:
     std::string WeightClassName;
     /// <summary>The armor rating shown (string table 0x4f/0x51/0x64..0x66 by armor tonnage), cut at 14 characters.</summary>
     std::string ArmorClassName;
+
+private:
+    /// <summary><see cref="Copied"/>'s.</summary>
+    MCLogVehicle(const MCLogVehicle& other);
 };

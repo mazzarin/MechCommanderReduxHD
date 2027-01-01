@@ -9,6 +9,13 @@ MCLogPart::MCLogPart() = default;
 
 MCLogPart::~MCLogPart() = default;
 
+MCLogPart::MCLogPart(const MCLogPart& other)
+    : std::enable_shared_from_this<MCLogPart>()
+    , MCLogPartFacts(other)
+    , Inventory(other.Inventory != nullptr ? other.Inventory->Copied() : nullptr)
+{
+}
+
 MCLogMech::MCLogMech()
 {
     PartType = 1;
@@ -17,6 +24,17 @@ MCLogMech::MCLogMech()
 MCLogMech::~MCLogMech()
 {
     Inventory.reset();
+}
+
+MCLogMech::MCLogMech(const MCLogMech& other) = default;
+
+auto MCLogMech::Copied() const -> std::shared_ptr<MCLogMech>
+{
+    // (The copying constructor is the class's own: make_shared can't reach it.)
+    const std::shared_ptr<MCLogMech> copy(new MCLogMech(*this));
+    copy->PilotIndex = -1;
+    copy->NetworkPilot.reset();
+    return copy;
 }
 
 auto MCLogMech::CalcPilotModifier() -> int32_t

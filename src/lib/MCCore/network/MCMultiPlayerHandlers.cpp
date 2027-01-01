@@ -2164,7 +2164,8 @@ void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg)
                 // A strike off the map, or by a commander not in the game or with no side here, is dropped.
                 const int32_t commanderId = MCWorldStateChunk::ArtilleryCommander(chunk.Type);
 
-                if (!CellOnMap(chunk.TileRow, chunk.TileCol) || !HasArtillerySide(commanderId))
+                // (The side first: a game with none has no map to look on either.)
+                if (!HasArtillerySide(commanderId) || !CellOnMap(chunk.TileRow, chunk.TileCol))
                 {
                     Dropped("an artillery strike off the map or with no side here", fromID);
                     break;

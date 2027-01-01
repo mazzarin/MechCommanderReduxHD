@@ -7,6 +7,14 @@ MCLogWarrior::MCLogWarrior() = default;
 
 MCLogWarrior::~MCLogWarrior() = default;
 
+MCLogWarrior::MCLogWarrior(const MCLogWarrior& other) = default;
+
+auto MCLogWarrior::Copied() const -> std::shared_ptr<MCLogWarrior>
+{
+    // (The copying constructor is the class's own: make_shared can't reach it.)
+    return std::shared_ptr<MCLogWarrior>(new MCLogWarrior(*this));
+}
+
 auto MCLogWarrior::CalcRank() -> void
 {
     // Evaluated in the x87's precision, as the original did.

@@ -2590,9 +2590,10 @@ TEST_CASE("network: a client skips update entries that name movers, turrets or e
     CHECK_EQ(mover->TotalDamageTaken, 0.0f);
 
     // A world event of a type the game doesn't have, and a kill of kind 7 (the pilot counts six kinds and the
-    // elementals), change nothing.
-    std::vector<uint8_t> world = Message(MCMPMessageType::WorldStateUpdate, {0, 0, 0, 0, 0, 0, 2, 0});
-    PutWord(world, 12);
+    // elementals), change nothing; nor does the last strike type's, a side this game hasn't.
+    std::vector<uint8_t> world = Message(MCMPMessageType::WorldStateUpdate, {0, 0, 0, 0, 0, 0, 3, 0});
+    PutWord(world, MCWorldStateChunk::NumTypes);
+    PutWord(world, MCWorldStateChunk::LastComputerArtillery);
     PutWord(world, MCWorldStateChunk::PilotKillStat | 7u << 4);
     HandleAppWorldStateUpdate(1, world);
 

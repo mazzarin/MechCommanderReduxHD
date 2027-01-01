@@ -16,8 +16,10 @@ public:
 
     MCLogWarrior();
     ~MCLogWarrior();
-    MCLogWarrior(const MCLogWarrior&) = delete;
     MCLogWarrior& operator=(const MCLogWarrior&) = delete;
+
+    /// <summary>Another pilot the same as this one (its id too), in no list.</summary>
+    [[nodiscard]] std::shared_ptr<MCLogWarrior> Copied() const;
 
     /// <summary>The rank from the skills, weighted by <c>SkillWeightings</c> and cut by <c>WarriorRankScale</c>.</summary>
     void CalcRank();
@@ -85,4 +87,8 @@ public:
     /// <see cref="MCLogistics::ShiftPilots"/> take).
     /// </summary>
     int32_t ListIndex = 0;
+
+private:
+    /// <summary><see cref="Copied"/>'s.</summary>
+    MCLogWarrior(const MCLogWarrior& other);
 };

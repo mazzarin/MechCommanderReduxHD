@@ -1124,3 +1124,68 @@ TEST_CASE("abl runtime: a match script's events, in shared codes too, each run b
         }
     }
 }
+
+/// <summary>
+/// OB-334 (fixed): a contact exactly 157.5 degrees to a unit's right is in one of the eight directions orders.abx sorts it
+/// into, as one at -157.5 is: its tests leave out 157.5 itself, and ended the game there.
+/// </summary>
+TEST_CASE_ISOLATED("game: a contact at exactly 157.5 degrees is in one of a script's eight directions")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float LeftOut = 157.5f;
+    constexpr float Distance = 1000.0f;
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> uller = GetMoverFromPartId(896);
+    const std::shared_ptr<MCMover> lead = GetMoverFromPartId(0x200);
+    REQUIRE(uller != nullptr);
+    REQUIRE(lead != nullptr);
+    const auto at = [&uller](double turn)
+    {
+        return uller->GetPosition() + MCVector3D{static_cast<float>(Distance * std::cos(turn)),
+                                                 static_cast<float>(Distance * std::sin(turn)), 0.0f};
+    };
+
+    const auto off = [&](double turn) { return std::abs(uller->RelFacingTo(at(turn), -1) - LeftOut); };
+
+    // The turn whose angle comes out at 157.5 to the bit: ever finer steps about the nearest.
+    double nearest = 0.0;
+
+    for (double step = 0.1; step > 1e-9 && off(nearest) != 0.0f; step /= 10.0)
+    {
+        const double middle = nearest;
+
+        for (int32_t i = -40; i <= 40; ++i)
+        {
+            if (const double turn = middle + i * step; off(turn) < off(nearest))
+            {
+                nearest = turn;
+            }
+        }
+    }
+
+    MCVector3D place = at(nearest);
+    lead->SetPosition(place);
+    REQUIRE_EQ(uller->RelFacingTo(lead->GetPosition(), -1), LeftOut);
+
+    MCAblRuntime& abl = *AblRuntime();
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    constexpr std::string_view Path = "data\\missions\\leftout.abl";
+    files.AddFile(Path,
+                  Returns("var\r\n    real range;\r\n    real angle;\r\n    integer side;\r\n",
+                          "    side = 0;\r\n    getcontactrelativeposition(range, angle);\r\n"
+                          "    if ((angle > 112.5) and (angle < 157.5)) then\r\n        side = 1;\r\n    endif;\r\n"
+                          "    if (angle > 157.5) then\r\n        side = 2;\r\n    endif;\r\n",
+                          "side"));
+    const int32_t handle = abl.PreProcess(Path);
+    REQUIRE(handle >= 0);
+    const std::shared_ptr<MCAblModule> module = MCAblModule::Create(handle);
+    MCAblBrainScope brain(uller->Group, uller, static_cast<int32_t>(uller->ObjectClass), uller->GetPilot());
+    abl.Brain.SetContact(lead);
+    module->Execute();
+    CHECK_EQ(module->ReturnValue(), 1);
+}

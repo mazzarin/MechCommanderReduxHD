@@ -638,6 +638,8 @@ public:
     /// for under its player's hand. None for this game's own seat, or no such seat.
     /// </summary>
     MCOptionalRef<const MCCoopCompany> SeatToShow(size_t seat);
+    /// <summary>Player <paramref name="from"/>'s seat, when it's another player's than this game's.</summary>
+    std::optional<size_t> OtherSeatOf(uint32_t from) const;
 
     /// <summary>A trade out as an offer, and the players it's between (the host's: gone as either leaves their seat).</summary>
     struct MCOffer
@@ -725,6 +727,19 @@ public:
     /// force; null outside a co-op campaign and when the seat has none.
     /// </summary>
     static std::shared_ptr<const MCLogVehicle> SeatVehicle(uint32_t from, uint32_t number);
+
+    /// <summary>A 'Mech of another player's seat's force and the MechWarrior flying it; null for what it hasn't.</summary>
+    struct MCSeatMech
+    {
+        std::shared_ptr<const MCLogMech> Mech;
+        std::shared_ptr<const MCLogWarrior> Pilot;
+    };
+
+    /// <summary>
+    /// 'Mech <paramref name="number"/> of another player <paramref name="from"/>'s seat's force, as <see cref="SeatVehicle"/>,
+    /// and its MechWarrior where its name index's low byte is <paramref name="pilotNameIndex"/>, as their message says.
+    /// </summary>
+    static MCSeatMech SeatMech(uint32_t from, uint32_t number, uint8_t pilotNameIndex);
     /// <summary>Player <paramref name="from"/>'s drop place <paramref name="slot"/> (lance * 4 + place) emptied (RemoveForce).</summary>
     static void TakeDropEmptied(uint32_t from, int32_t slot);
 

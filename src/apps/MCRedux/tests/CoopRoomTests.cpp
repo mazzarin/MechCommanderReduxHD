@@ -154,6 +154,7 @@ namespace
     constexpr std::string_view WinVehiclePort = "29473";
     constexpr std::string_view UnlistedVehiclePort = "29499";
     constexpr std::string_view BoughtVehiclePort = "29501";
+    constexpr std::string_view UnlistedMechPort = "29503";
     constexpr std::string_view OrdersByRowPort = "29474";
     constexpr std::string_view ReplacePort = "29601";
     constexpr std::string_view UnkeptCopyPort = "29602";
@@ -10712,4 +10713,84 @@ TEST_CASE_ISOLATED("game: another player's unlisted vehicle just bought comes as
     const std::shared_ptr<MCLogPart> shown = MCDeploy::SlotUnit(slot);
     REQUIRE(shown != nullptr);
     CHECK_EQ(shown->FileName, name);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a co-op player's 'Mech and MechWarrior the net lists have none for (LosTech: Prometheus hires out
+/// four such) were left off the other players' DEPLOY, and a 'Mech the lists have another for showed as that one. Both
+/// come as their seat's own, and a MechWarrior other than the message's (changed since the seat was read) doesn't.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player's unlisted 'Mech and MechWarrior come as their seat's own")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // Past the lists' ends, as a campaign's own are numbered; 0 is another 'Mech's and another MechWarrior's.
+    constexpr int32_t PastTheLists = 232;
+    constexpr int32_t Anothers = 0;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(UnlistedMechPort);
+    const MCCoopCompany& company = Session().Campaign.Seats[IronsideSeat].Company;
+    const std::shared_ptr<MCLogMech> mech = company.ForceMechList->Mechs.front();
+    std::shared_ptr<MCLogWarrior> pilot;
+    REQUIRE_EQ(company.AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot), 0);
+    REQUIRE(pilot != nullptr);
+    REQUIRE(mech->SeatNumber != 0);
+    const size_t slot = MCDeploy::Slots - 1;
+    const auto shownFor = [&](uint8_t pilotNameIndex)
+    {
+        const MCDeployForce force{.IsMech = true,
+                                  .NameVariant = static_cast<uint8_t>(mech->NameVariant),
+                                  .Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                                  .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
+                                  .NameIndex = static_cast<uint8_t>(mech->NameIndex),
+                                  .PilotNameIndex = pilotNameIndex,
+                                  .SeatUnit = mech->SeatNumber};
+        GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(force));
+        return MCDeploy::SlotUnit(slot);
+    };
+
+    const auto empty = [&]
+    {
+        GlobalLog()->HandleRemoveForceMessage(ironside->Id(),
+                                              PackRemoveForce(static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                                                              static_cast<uint8_t>(slot % MCDeploy::GroupSlots)));
+        CHECK(MCDeploy::SlotUnit(slot) == nullptr);
+    };
+
+    for (const int32_t index : {PastTheLists, Anothers})
+    {
+        const MCTest::Scope named(std::format("name index {}", index));
+        mech->NameIndex = index;
+        pilot->NameIndex = index;
+        const std::shared_ptr<MCLogPart> shown = shownFor(static_cast<uint8_t>(index));
+        REQUIRE(shown != nullptr);
+        CHECK(shown != mech);
+        CHECK_EQ(shown->FileName, mech->FileName);
+        CHECK_EQ(shown->CurTonnage, mech->CurTonnage);
+        CHECK(!shown->LocalPart);
+        const auto& shownMech = static_cast<const MCLogMech&>(*shown);
+        CHECK_EQ(shownMech.PilotIndex, -1);
+        const std::shared_ptr<MCLogWarrior> aboard = shownMech.NetworkPilot.lock();
+        REQUIRE(aboard != nullptr);
+        CHECK(aboard != pilot);
+        CHECK_EQ(aboard->Callsign, pilot->Callsign);
+        CHECK(aboard->Id != pilot->Id);
+        empty();
+    }
+
+    // The message's MechWarrior isn't the one this game has aboard: the list's, not the seat's.
+    constexpr uint8_t Listed = 1;
+    const std::shared_ptr<MCLogPart> changed = shownFor(Listed);
+    REQUIRE(changed != nullptr);
+    const std::shared_ptr<MCLogWarrior> listed = static_cast<const MCLogMech&>(*changed).NetworkPilot.lock();
+    REQUIRE(listed != nullptr);
+    CHECK_EQ(listed->NameIndex, static_cast<int32_t>(Listed));
+    empty();
+    CHECK_EQ(company.ForceMechList->Mechs.front(), mech);
+    CHECK_EQ(mech->PilotIndex >= 0, true);
 }

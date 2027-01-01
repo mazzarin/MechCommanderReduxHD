@@ -107,7 +107,6 @@ class MCLogPart
 public:
     MCLogPart();
     virtual ~MCLogPart();
-    MCLogPart(const MCLogPart&) = delete;
     MCLogPart& operator=(const MCLogPart&) = delete;
 
     /// <summary>The part as a <typeparamref name="T"/> that shares its ownership (its list's).</summary>
@@ -118,4 +117,8 @@ public:
 
     /// <summary>The components.</summary>
     std::unique_ptr<MCInventoryList> Inventory;
+
+protected:
+    /// <summary>One the same as <paramref name="other"/>, its components too, in no list (the kinds' Copied).</summary>
+    MCLogPart(const MCLogPart& other);
 };

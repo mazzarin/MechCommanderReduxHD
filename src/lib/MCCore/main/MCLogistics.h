@@ -800,8 +800,13 @@ protected:
     /// <summary>The vehicle list of player <paramref name="playerID"/>; none when the player has none there.</summary>
     MCOptionalRef<MCLogVehicleList> FindMPVehicleList(uint32_t playerID, bool teammate);
 
-    /// <summary>Builds a mech (with its pilot and inventory) from a deploy force message.</summary>
-    std::shared_ptr<MCLogMech> AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployForce& force) const;
+    /// <summary>
+    /// Builds a mech (with its pilot and inventory) from a deploy force message: copies of <paramref name="coopMech"/> and
+    /// <paramref name="coopPilot"/>, its co-op seat's, where there are, else the net lists' by their name indexes.
+    /// </summary>
+    std::shared_ptr<MCLogMech> AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployForce& force,
+                                                         MCOptionalRef<const MCLogMech> coopMech,
+                                                         MCOptionalRef<const MCLogWarrior> coopPilot) const;
 
     /// <summary>
     /// The profile of a deploy force message's vehicle: the one it says, else its name index's in the list, else the list's

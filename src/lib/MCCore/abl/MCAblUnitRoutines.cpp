@@ -483,6 +483,21 @@ auto ExecHbGetContactStatus(MCAblRuntime& abl) -> MCAblTypeId
     return MCAblTypeId::Integer;
 }
 
+namespace
+{
+    /// <summary>
+    /// OB-334 (fixed): the angle to a contact as the scripts can take it. orders.abx sorts it into eight directions, and
+    /// its tests (below 157.5, then above 157.5) leave out 157.5 itself: a unit placing itself by its target with the
+    /// target exactly there ended the game (" Bad Relative Position in Tactic. "). It counts as just below, as -157.5
+    /// does on the other side.
+    /// </summary>
+    auto ScriptContactAngle(float angle) -> float
+    {
+        constexpr float LeftOut = 157.5f;
+        return angle == LeftOut ? std::nextafter(LeftOut, 0.0f) : angle;
+    }
+}
+
 auto ExecHbGetContactRelativePosition(MCAblRuntime& abl) -> MCAblTypeId
 {
     abl.GetCodeToken();
@@ -500,7 +515,7 @@ auto ExecHbGetContactRelativePosition(MCAblRuntime& abl) -> MCAblTypeId
     {
         MCVector3D contactPosition = abl.Brain.Contact()->GetPosition();
         range[0] = static_cast<float>(abl.Brain.Object()->DistanceFrom(contactPosition));
-        angle[0] = abl.Brain.Object()->RelFacingTo(abl.Brain.Contact()->GetPosition(), -1);
+        angle[0] = ScriptContactAngle(abl.Brain.Object()->RelFacingTo(contactPosition, -1));
         abl.Top().Integer = 0;
     }
 

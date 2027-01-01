@@ -820,6 +820,13 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
             ? MCCoopSession::SeatVehicle(playerID, *unpacked->SeatUnit)
             : nullptr;
 
+    // Port fix (Redux HD): so are a co-op player's 'Mech and its MechWarrior. One the lists have none for was left off
+    // DEPLOY, and a 'Mech they have another for (a campaign's own, numbered as one of 1998's) showed as that one.
+    const MCCoopSession::MCSeatMech coopMech =
+        unpacked.has_value() && unpacked->IsMech && unpacked->SeatUnit.has_value()
+            ? MCCoopSession::SeatMech(playerID, *unpacked->SeatUnit, unpacked->PilotNameIndex)
+            : MCCoopSession::MCSeatMech{};
+
     // Issue #25: the message comes from another machine, so everything it indexes is checked first (a lance past the
     // drop slots, a unit or pilot no list names, a sender already gone, or a list for it not made yet).
     const auto valid = [&]
@@ -833,8 +840,9 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
 
         if (force.IsMech)
         {
-            return static_cast<size_t>(force.NameIndex) * 3 + force.NameVariant < NetMechNames.size() &&
-                   force.PilotNameIndex < NetWarriorNames.size();
+            return (coopMech.Mech != nullptr ||
+                    static_cast<size_t>(force.NameIndex) * 3 + force.NameVariant < NetMechNames.size()) &&
+                   (coopMech.Pilot != nullptr || force.PilotNameIndex < NetWarriorNames.size());
         }
 
         // A vehicle always comes, as another if need be (VehicleProfileOf): every game numbers the units by the slots
@@ -904,7 +912,8 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
     }
     else
     {
-        const std::shared_ptr<MCLogMech> mech = AddMechFromNetworkMessage(*mechList, force);
+        const std::shared_ptr<MCLogMech> mech =
+            AddMechFromNetworkMessage(*mechList, force, MCOptionalOf(coopMech.Mech), MCOptionalOf(coopMech.Pilot));
         mech->LocalPart = false;
         part = mech;
 
@@ -1830,15 +1839,38 @@ auto MCLogistics::FindMPVehicleList(uint32_t playerID, bool teammate) -> MCOptio
     return **found;
 }
 
-auto MCLogistics::AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployForce& force) const
+auto MCLogistics::AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployForce& force,
+                                            MCOptionalRef<const MCLogMech> coopMech,
+                                            MCOptionalRef<const MCLogWarrior> coopPilot) const
     -> std::shared_ptr<MCLogMech>
 {
-    // netmechs.rsp lists three variants per mech name.
-    const size_t nameIndex = static_cast<size_t>(force.NameIndex) * 3 + force.NameVariant;
-    const std::shared_ptr<MCLogMech> mech = list.AddMech(NetListItem(NetMechNames, nameIndex), false, true,
-                                                         MultiPlayer()->HomeTeamGroupID == SideGroupID(force));
+    std::shared_ptr<MCLogMech> mech;
+
+    if (coopMech.has_value())
+    {
+        mech = coopMech->get().Copied();
+        list.AddMech(mech, false);
+    }
+    else
+    {
+        // netmechs.rsp lists three variants per mech name.
+        const size_t nameIndex = static_cast<size_t>(force.NameIndex) * 3 + force.NameVariant;
+        mech = list.AddMech(NetListItem(NetMechNames, nameIndex), false, true,
+                            MultiPlayer()->HomeTeamGroupID == SideGroupID(force));
+    }
+
     // The pilot goes into the network pilot list (unsorted, so at its head).
-    MpWarriorList->AddWarrior(NetListItem(NetWarriorNames, force.PilotNameIndex), false);
+    if (coopPilot.has_value())
+    {
+        const std::shared_ptr<MCLogWarrior> copy = coopPilot->get().Copied();
+        copy->Id = GlobalLog()->NextWarriorID++;
+        MpWarriorList->AddWarrior(copy, false);
+    }
+    else
+    {
+        MpWarriorList->AddWarrior(NetListItem(NetWarriorNames, force.PilotNameIndex), false);
+    }
+
     std::shared_ptr<MCLogWarrior> pilot;
     MpWarriorList->GetWarriorInfo(0, pilot);
     mech->NetworkPilot = pilot;

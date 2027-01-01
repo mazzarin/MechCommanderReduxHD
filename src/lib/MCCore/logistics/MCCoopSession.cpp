@@ -2957,36 +2957,39 @@ void MCCoopSession::SeatChanged(size_t seat)
     MCDeploy::Changed();
 }
 
+namespace
+{
+    /// <summary>The part of <paramref name="parts"/> with co-op seat number <paramref name="number"/>; null for none.</summary>
+    template <typename T>
+    std::shared_ptr<const T> NumberedIn(const std::vector<std::shared_ptr<T>>& parts, uint32_t number)
+    {
+        const auto found = std::ranges::find(parts, number, [](const auto& part) { return part->SeatNumber; });
+        return found != parts.end() ? *found : nullptr;
+    }
+}
+
+std::optional<size_t> MCCoopSession::OtherSeatOf(uint32_t from) const
+{
+    const std::optional<size_t> seat = Campaign.SeatOf(from);
+    // This game's own seat is in use by its screens, not in its company.
+    return seat != OwnSeatIn ? seat : std::nullopt;
+}
+
 std::shared_ptr<const MCLogVehicle> MCCoopSession::SeatVehicle(uint32_t from, uint32_t number)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
+    const std::optional<size_t> seat = current.has_value() ? current->get().OtherSeatOf(from) : std::nullopt;
 
-    if (!current.has_value())
+    if (!seat.has_value())
     {
         return nullptr;
     }
 
     MCCoopSession& session = *current;
-    const std::optional<size_t> seat = session.Campaign.SeatOf(from);
-
-    // This game's own seat is in use by its screens, not in its company.
-    if (!seat.has_value() || seat == session.OwnSeatIn)
-    {
-        return nullptr;
-    }
-
     const auto held = [&session, seat, number]() -> std::shared_ptr<const MCLogVehicle>
     {
         const std::unique_ptr<MCLogVehicleList>& force = session.Campaign.Seats[*seat].Company.ForceVehicleList;
-
-        if (force == nullptr)
-        {
-            return nullptr;
-        }
-
-        const auto found =
-            std::ranges::find(force->Vehicles, number, [](const auto& vehicle) { return vehicle->SeatNumber; });
-        return found != force->Vehicles.end() ? *found : nullptr;
+        return force != nullptr ? NumberedIn(force->Vehicles, number) : nullptr;
     };
 
     if (const std::shared_ptr<const MCLogVehicle> vehicle = held(); vehicle != nullptr)
@@ -2997,6 +3000,53 @@ std::shared_ptr<const MCLogVehicle> MCCoopSession::SeatVehicle(uint32_t from, ui
     // One bought since its seat was last read (TakeStateUnread): read now, unless the player's hand is on something.
     static_cast<void>(session.SeatToShow(*seat));
     return held();
+}
+
+MCCoopSession::MCSeatMech MCCoopSession::SeatMech(uint32_t from, uint32_t number, uint8_t pilotNameIndex)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    const std::optional<size_t> seat = current.has_value() ? current->get().OtherSeatOf(from) : std::nullopt;
+
+    if (!seat.has_value())
+    {
+        return {};
+    }
+
+    MCCoopSession& session = *current;
+    const auto held = [&session, seat, number, pilotNameIndex]
+    {
+        const MCCoopCompany& company = session.Campaign.Seats[*seat].Company;
+        MCSeatMech found;
+
+        if (company.ForceMechList == nullptr || company.AssignedWarriorList == nullptr)
+        {
+            return found;
+        }
+
+        found.Mech = NumberedIn(company.ForceMechList->Mechs, number);
+        std::shared_ptr<MCLogWarrior> pilot;
+
+        // (A message says the low byte of its pilot's name index: another's is a pilot changed since.)
+        if (found.Mech != nullptr && found.Mech->PilotIndex >= 0 &&
+            company.AssignedWarriorList->GetWarriorInfo(found.Mech->PilotIndex, pilot) == 0 && pilot != nullptr &&
+            static_cast<uint8_t>(pilot->NameIndex) == pilotNameIndex)
+        {
+            found.Pilot = pilot;
+        }
+
+        return found;
+    };
+
+    MCSeatMech found = held();
+
+    if (found.Mech == nullptr || found.Pilot == nullptr)
+    {
+        // Bought, hired or changed since its seat was last read: as SeatVehicle.
+        static_cast<void>(session.SeatToShow(*seat));
+        found = held();
+    }
+
+    return found;
 }
 
 void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number)
