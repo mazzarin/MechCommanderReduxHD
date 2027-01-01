@@ -1222,7 +1222,7 @@ void MCTradeClassic::PaintAll(MCPainter& painter) const
     scratch.PaintPane(painter);
     const auto row = [&painter](const MCRow& shown) { MCClassicInventory::PaintRow(painter, shown, 0, 1); };
 
-    for (const MCCoopHoldings& holdings : MCTradeTable::Everyones(false))
+    for (const MCCoopHoldings& holdings : MCTradeTable::Everyones())
     {
         std::ranges::for_each(holdings.Mechs().Mechs, [&row](const auto& mech) { row({.Mech = mech}); });
         std::ranges::for_each(holdings.MechWarriors().Warriors,

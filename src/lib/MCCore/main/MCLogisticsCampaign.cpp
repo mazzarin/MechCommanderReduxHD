@@ -1543,9 +1543,12 @@ namespace
         return packets;
     }
 
-    /// <summary>The entry of <paramref name="packets"/> numbered <paramref name="number"/> in its co-op seat.</summary>
+    /// <summary>
+    /// The entry of <paramref name="packets"/> numbered <paramref name="number"/> in its co-op seat, and its pilot; of the
+    /// spares (<paramref name="spare"/>) only one assigned, which the load puts in the force.
+    /// </summary>
     std::optional<int32_t> NumberedPacket(MCPacketFile& file, std::span<const int32_t> packets, uint32_t number,
-                                          int32_t& pilot)
+                                          bool spare, int32_t& pilot)
     {
         for (const int32_t packet : packets)
         {
@@ -1553,7 +1556,8 @@ namespace
 
             if (file.SeekPacket(packet) == 0 && profile.Open(file, file.GetPacketSize()) == 0 &&
                 profile.SeekBlock("General") == 0 &&
-                profile.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0) == number)
+                profile.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0) == number &&
+                (!spare || profile.Read<bool>("Assigned").value_or(false)))
             {
                 pilot = profile.Read<int32_t>("Pilot").value_or(-1);
                 return packet;
@@ -1582,16 +1586,17 @@ auto MCLogistics::ReadSavedUnit(std::string_view name, std::span<const uint8_t> 
     // (The force's entries are numbered on from the spares', and its vehicles may be among them.)
     const auto spares =
         static_cast<int32_t>(ReadForceCount(file, spare.Block, spare.Count, " could not read a count "));
-    std::vector<int32_t> units = mech ? ForcePackets(file, "AssMechs", "NumAssMechs", spare.Prefix, spares)
-                                      : ForcePackets(file, "AssVehicles", "NumAssVehicles", spare.Prefix, spares);
-
-    if (!mech)
-    {
-        std::ranges::copy(ForcePackets(file, spare.Block, spare.Count, spare.Prefix, 0), std::back_inserter(units));
-    }
-
+    const std::vector<int32_t> units = mech ? ForcePackets(file, "AssMechs", "NumAssMechs", spare.Prefix, spares)
+                                            : ForcePackets(file, "AssVehicles", "NumAssVehicles", spare.Prefix, spares);
     int32_t pilotIndex = -1;
-    const std::optional<int32_t> unit = number != 0 ? NumberedPacket(packets, units, number, pilotIndex) : std::nullopt;
+    std::optional<int32_t> unit =
+        number != 0 ? NumberedPacket(packets, units, number, false, pilotIndex) : std::nullopt;
+
+    if (!unit.has_value() && !mech && number != 0)
+    {
+        unit = NumberedPacket(packets, ForcePackets(file, spare.Block, spare.Count, spare.Prefix, 0), number, true,
+                              pilotIndex);
+    }
 
     if (!unit.has_value())
     {

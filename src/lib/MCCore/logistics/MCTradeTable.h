@@ -143,11 +143,10 @@ public:
     /// <summary>How many of <paramref name="thing"/> its side has left off the table, that it may hand over.</summary>
     int32_t Left(MCSide side, const MCCoopTraded& thing) const;
     /// <summary>
-    /// What every player here holds, to read its pictures ahead: as it is now, for TRADE as it opens
-    /// (<paramref name="opening"/>); else as last read, no company read again for it (what one has bought since came from
-    /// the store, whose pictures are read too).
+    /// What every player here holds as last read, to read its pictures ahead: no company is read again for it (what one
+    /// has bought since came from the store, whose pictures are read too).
     /// </summary>
-    static std::vector<MCCoopHoldings> Everyones(bool opening);
+    static std::vector<MCCoopHoldings> Everyones();
     /// <summary>
     /// What <paramref name="side"/> has left off the table of <paramref name="kind"/>, in the order its lists have it.
     /// </summary>

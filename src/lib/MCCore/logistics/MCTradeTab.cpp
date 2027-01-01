@@ -318,7 +318,7 @@ std::vector<std::string> MCTradeTab::PicturesAhead()
 {
     std::vector<std::string> sources;
 
-    for (const MCCoopHoldings& holdings : MCTradeTable::Everyones(true))
+    for (const MCCoopHoldings& holdings : MCTradeTable::Everyones())
     {
         std::ranges::move(MCLogisticsTabs::PicturesOf(holdings.MechWarriors()), std::back_inserter(sources));
         std::ranges::move(MCLogisticsTabs::PicturesOf(holdings.Parts()), std::back_inserter(sources));

@@ -63,6 +63,12 @@ namespace
         // (What it sells for is worked out as it's offered: MCStore::Offer.)
         mech.CalcBR();
     }
+
+    void Give(const MCCoopUnsaved::MCVehicle& of, MCLogVehicle& vehicle)
+    {
+        vehicle.BaseVehicleResourcePoints = of.Price;
+        vehicle.CalcVehicleCost();
+    }
 }
 
 void MCCoopUnsaved::GiveTo(MCLogMech& mech) const
@@ -71,6 +77,14 @@ void MCCoopUnsaved::GiveTo(MCLogMech& mech) const
         of != Mechs.end() && CouldHaveArrived(mech, of->Arrived))
     {
         Give(*of, mech);
+    }
+}
+
+void MCCoopUnsaved::GiveTo(MCLogVehicle& vehicle) const
+{
+    if (const auto of = std::ranges::find(Vehicles, vehicle.SeatNumber, &MCVehicle::Number); of != Vehicles.end())
+    {
+        Give(*of, vehicle);
     }
 }
 
@@ -125,8 +139,7 @@ void MCCoopUnsaved::GiveTo(const MCCoopCompany& company) const
                 Numbered(company.ForceVehicleList->Vehicles, company.VehicleList->Vehicles, of.Number);
             vehicle != nullptr)
         {
-            vehicle->BaseVehicleResourcePoints = of.Price;
-            vehicle->CalcVehicleCost();
+            Give(of, *vehicle);
         }
         else
         {

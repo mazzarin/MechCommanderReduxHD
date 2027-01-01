@@ -343,7 +343,7 @@ MCCoopTraded MCTradeTable::TradedOf(const MCLogInventoryItem& part)
     return {.Kind = MCCoopThing::Part, .Thing = part.MasterID};
 }
 
-std::vector<MCCoopHoldings> MCTradeTable::Everyones(bool opening)
+std::vector<MCCoopHoldings> MCTradeTable::Everyones()
 {
     std::vector<MCCoopHoldings> all;
     const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
@@ -355,17 +355,10 @@ std::vector<MCCoopHoldings> MCTradeTable::Everyones(bool opening)
 
     for (const size_t seat : session->get().SeatsHere())
     {
-        if (session->get().OwnSeatIn == seat)
+        if (session->get().OwnSeatIn != seat)
         {
-            continue;
+            all.emplace_back(session->get().Campaign.Seats[seat].Company);
         }
-
-        if (opening)
-        {
-            static_cast<void>(session->get().SeatToShow(seat));
-        }
-
-        all.emplace_back(session->get().Campaign.Seats[seat].Company);
     }
 
     return all;

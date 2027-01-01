@@ -1147,6 +1147,8 @@ private:
         /// <summary>Whether its host told the seat's lightest drop with it (a change's), and that; none: none.</summary>
         bool Weighed = false;
         std::optional<float> Lightest;
+        /// <summary>Another seat's held under the player's hand: the state read and its image checked, for <see cref="SeatUnit"/>; none where it isn't one.</summary>
+        std::optional<MCCoopSeatState> Read;
     };
 
     /// <summary>The session, a guest's; none (logged) when this game hosts or holds none.</summary>

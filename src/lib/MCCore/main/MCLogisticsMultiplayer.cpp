@@ -870,12 +870,14 @@ auto MCLogistics::FollowCoopDeploys() -> void
 
     for (auto& [from, deploy] : CoopDeploys)
     {
-        if (deploy.SeenAt == toldAt || (deploy.Shown && !follows))
+        if (deploy.Shown ? deploy.SeenAt == toldAt || !follows
+                         : deploy.SeenAt == toldAt && deploy.DropAt == MCDeploy::Revision())
         {
             continue;
         }
 
         deploy.SeenAt = toldAt;
+        deploy.DropAt = MCDeploy::Revision();
         const uint32_t playerID = from.first;
         const MCCoopSeatUnit unit =
             MultiPlayer()->SessionManager->GetPlayer(playerID) != nullptr
@@ -943,7 +945,8 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
             earlier.has_value() && earlier->IsMech == unpacked->IsMech && earlier->SeatUnit == unpacked->SeatUnit;
         deploy = {.Message = std::vector(message.begin(), message.end()),
                   .SeenAt = MCCoopSession::Current()->get().SeatsToldAt(),
-                  .Shown = coopUnit.Found(),
+                  .DropAt = MCDeploy::Revision(),
+                  .Shown = false,
                   .Record = coopUnit.Record};
     }
 
@@ -1011,6 +1014,12 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
     part->DropLance = force.Lance;
     part->DropSlot = force.Slot;
     dropSlot.Part = part;
+
+    if (const auto deploy = CoopDeploys.find({playerID, force.Lance * LanceSlots + force.Slot});
+        deploy != CoopDeploys.end())
+    {
+        deploy->second.Shown = coopUnit.Found();
+    }
 
     // The same unit sent or shown again stays in BRIEFING's box.
     if (const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();

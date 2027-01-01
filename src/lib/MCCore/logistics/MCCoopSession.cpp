@@ -2564,6 +2564,16 @@ void MCCoopSession::TakeSeatState(MCToldState told, bool mayWait)
     if (holding)
     {
         // (The host's already, so this game's save's: HeldSave.)
+        if (!own)
+        {
+            told.Read = MCReadCoopState(told.State);
+
+            if (told.Read.has_value() && MCCoopImageRefusal(told.Read->Image).has_value())
+            {
+                told.Read.reset();
+            }
+        }
+
         _HeldSeatStates.push_back(std::move(told));
         NoteUnwritten();
         return;
@@ -3030,22 +3040,19 @@ MCCoopSeatUnit MCCoopSession::SeatUnit(uint32_t from, bool mech, uint32_t number
     }
 
     // The newest told: one behind the player's busy screen (TakeSeatState), else the one held.
-    std::optional<MCCoopSeatState> waiting;
-
-    if (const auto held =
-            std::ranges::find(session._HeldSeatStates, *seat, [](const MCToldState& state) { return state.Head.Seat; });
-        held != session._HeldSeatStates.end())
+    const auto held =
+        std::ranges::find(session._HeldSeatStates, *seat, [](const MCToldState& state) { return state.Head.Seat; });
+    const bool waiting = held != session._HeldSeatStates.end() && held->Read.has_value();
+    const auto giveUnsaved = [&](auto& part)
     {
-        waiting = MCReadCoopState(held->State);
-
-        if (waiting.has_value() && MCCoopImageRefusal(waiting->Image).has_value())
+        if (waiting || *seat < session._SeatUnsaved.size())
         {
-            waiting.reset();
+            (waiting ? held->Read->Unsaved : session._SeatUnsaved[*seat]).GiveTo(part);
         }
-    }
+    };
 
     std::optional<MCLogistics::MCSavedUnit> read = MCLogistics::ReadSavedUnit(
-        "a co-op seat", waiting.has_value() ? waiting->Image : session._SeatImages[*seat], mech, number, known);
+        "a co-op seat", waiting ? held->Read->Image : session._SeatImages[*seat], mech, number, known);
 
     // (None without an engine, as MCCoopCompany::FromImage takes none.)
     if (!read.has_value() || (read->Mech != nullptr && MCMechBay::EngineOf(*read->Mech) == nullptr))
@@ -3055,17 +3062,17 @@ MCCoopSeatUnit MCCoopSession::SeatUnit(uint32_t from, bool mech, uint32_t number
 
     unit.Same = read->Mech == nullptr && read->Vehicle == nullptr;
     unit.Record = std::move(read->Record);
-    unit.Vehicle = read->Vehicle;
+
+    if (read->Vehicle != nullptr)
+    {
+        giveUnsaved(*read->Vehicle);
+        unit.Vehicle = read->Vehicle;
+    }
 
     if (read->Mech != nullptr)
     {
         MCCoopCopiesInFileOrder(*read->Mech);
-
-        if (waiting.has_value() || *seat < session._SeatUnsaved.size())
-        {
-            (waiting.has_value() ? waiting->Unsaved : session._SeatUnsaved[*seat]).GiveTo(*read->Mech);
-        }
-
+        giveUnsaved(*read->Mech);
         unit.Mech = read->Mech;
         board(read->Pilot);
     }

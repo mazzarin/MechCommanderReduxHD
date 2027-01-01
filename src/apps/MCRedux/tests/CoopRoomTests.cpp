@@ -10691,6 +10691,7 @@ namespace
         StartRoomGame(pinned);
         const std::unique_ptr<Guest> ironside = PlanWithIronside(handBusy ? BusyHandPort : BoughtVehiclePort);
         uint32_t number = 0;
+        uint32_t spareNumber = 0;
         std::string name;
         uint8_t nameIndex = 0;
         // A 'Mech the guest has already, its armor changed too.
@@ -10704,9 +10705,12 @@ namespace
                 const std::shared_ptr<MCLogVehicle> vehicle =
                     GlobalLog()->ForceVehicleList->AddVehicle(Bought, false, false, false);
                 vehicle->Assigned = true;
+                const std::shared_ptr<MCLogVehicle> spare =
+                    GlobalLog()->VehicleList->AddVehicle(Bought, false, false, false);
                 GlobalLog()->NumberHoldings();
                 GlobalLog()->GiveSeatNumbers();
                 number = vehicle->SeatNumber;
+                spareNumber = spare->SeatNumber;
                 name = vehicle->FileName;
                 nameIndex = static_cast<uint8_t>(vehicle->NameIndex);
                 MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
@@ -10824,6 +10828,34 @@ namespace
         REQUIRE(shown != nullptr);
         CHECK_EQ(shown->FileName, name);
         CHECK_EQ(othersUnits(), 1U);
+
+        // One not in the force yet isn't shown.
+        REQUIRE(spareNumber != 0);
+        const auto place = [&](size_t at, uint32_t unit)
+        {
+            GlobalLog()->HandleDeployForceMessage(
+                ironside->Id(), PackDeployForce({.Lance = static_cast<uint8_t>(at / MCDeploy::GroupSlots),
+                                                 .Slot = static_cast<uint8_t>(at % MCDeploy::GroupSlots),
+                                                 .NameIndex = nameIndex,
+                                                 .SeatUnit = unit}));
+        };
+
+        const size_t other = slot - 3;
+        place(other, spareNumber);
+        CHECK(MCDeploy::SlotUnit(other) == nullptr);
+
+        // One come for a place another player's unit has goes there once that's out of it.
+        const auto inTheWay = std::make_shared<MCLogVehicle>();
+        inTheWay->CommanderID = MCLogistics::SidePlayers;
+        auto& dropSlot = GlobalLog()->DropSlots[other / MCDeploy::GroupSlots][other % MCDeploy::GroupSlots];
+        dropSlot.Part = inTheWay;
+        place(other, number);
+        CHECK(MCDeploy::SlotUnit(other) == inTheWay);
+        dropSlot.Part.reset();
+        MCDeploy::Changed();
+        MCPlanningActions::Tend();
+        REQUIRE(MCDeploy::SlotUnit(other) != nullptr);
+        CHECK_EQ(MCDeploy::SlotUnit(other)->FileName, name);
         CHECK(!holds());
         CHECK_EQ(MCCoopCompany::ImagesRead(), companiesRead);
     }

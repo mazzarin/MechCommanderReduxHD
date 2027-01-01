@@ -991,6 +991,8 @@ public:
         std::vector<uint8_t> Message;
         /// <summary>What the seats were at as its own was last looked at for it (MCCoopSession::SeatsToldAt).</summary>
         uint64_t SeenAt = 0;
+        /// <summary>The drop's revision then (MCDeploy::Revision): one whose place another had is tried again as it changes.</summary>
+        uint64_t DropAt = 0;
         /// <summary>Whether it shows as its seat has it; not yet, where the seat hadn't got it here as it was placed.</summary>
         bool Shown = false;
         /// <summary>The records it shows (MCSavedUnit::Record); none on the host, which holds the seats themselves.</summary>

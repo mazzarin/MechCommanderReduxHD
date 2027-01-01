@@ -11,6 +11,7 @@
 #include <vector>
 
 struct MCCoopCompany;
+class MCLogVehicle;
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a company's unsaved parts, by its things' numbers
@@ -53,6 +54,8 @@ struct MCCoopUnsaved
     void GiveTo(const MCCoopCompany& company) const;
     /// <summary>A 'Mech's given to <paramref name="mech"/>, read from the image on its own.</summary>
     void GiveTo(MCLogMech& mech) const;
+    /// <summary>A vehicle's, as a 'Mech's.</summary>
+    void GiveTo(MCLogVehicle& vehicle) const;
 
     std::vector<MCMech> Mechs;
     std::vector<MCVehicle> Vehicles;
