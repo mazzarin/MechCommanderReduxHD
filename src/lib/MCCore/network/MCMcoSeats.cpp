@@ -47,6 +47,11 @@ namespace
     /// MCO stopped answering for (the game tries again itself, so no "Try again later").
     /// </summary>
     constexpr std::string_view UnreachableLine = "MechCommander Online can't be reached.";
+    /// <summary>Port-only (Redux HD): the host's own chat's line, MCO having refused its room: its name, or another reason.</summary>
+    constexpr std::string_view HostNameTakenLine =
+        "Your player name is taken in MechCommander Online, so this room isn't listed there. Leave and type another.";
+    constexpr std::string_view HostRefusedLine =
+        "MechCommander Online didn't take this room, so it isn't listed there.";
 
     /// <summary>A player's line of MCO's room as the session words it ("Clanner: text"); a picture's, its sayer named in it.</summary>
     std::string SaidAs(const MCMcoChatLine& line)
@@ -128,6 +133,9 @@ namespace
         bool Live = false;
         /// <summary>The room was given up as MCO stopped answering (MCMcoSeen::BothUnreachable).</summary>
         bool Unreachable = false;
+        /// <summary>Port-only (Redux HD): MCO refused the room (MCMcoSeen::BothRefusal), and that its host was told.</summary>
+        MCMcoBothRefusal Refusal = MCMcoBothRefusal::None;
+        bool SaidRefusal = false;
         /// <summary>MCO's waiting players, and what the guests were last told of them.</summary>
         std::vector<MCMcoSeats::MCWaiting> Waiting;
         std::map<uint32_t, std::vector<MCMcoSeats::MCWaiting>> ToldWaiting;
@@ -416,6 +424,7 @@ namespace
 
             Host.Live = live;
             Host.Unreachable = seen.BothUnreachable;
+            Host.Refusal = seen.BothRefusal;
         }
     }
 
@@ -914,6 +923,23 @@ namespace
         MCRoomEnd::HandToMco(MCMcoApi::Printable(handed.Host));
     }
 
+    /// <summary>Port-only (Redux HD): the host told once, in its own chat, that MCO refused the room, and what to do.</summary>
+    void SayRefused()
+    {
+        // Not yet asked: the refusal is the last game's, this one's ask clearing it.
+        if (!Host.Asked || Host.Refusal == MCMcoBothRefusal::None || Host.SaidRefusal)
+        {
+            return;
+        }
+
+        if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
+        {
+            chat->get().AddMcoLine(MCChatView::AsChatBytes(
+                Host.Refusal == MCMcoBothRefusal::NameTaken ? HostNameTakenLine : HostRefusedLine));
+            Host.SaidRefusal = true;
+        }
+    }
+
     void TendHost(MCMultiPlayer& game, MCSessionManager& manager)
     {
         MCInternetGame& internet = *manager.Internet;
@@ -969,6 +995,12 @@ namespace
             LetWaitingGo(game, manager);
 
             const bool inRoom = !game.InLogistics && !game.PrepareScenarioReceived;
+
+            // In the room, where the host can do as it says.
+            if (inRoom && !game.InMission)
+            {
+                SayRefused();
+            }
 
             if (!game.InMission && (!Host.Asked || (inRoom && Clock::now() - Host.AskedAt >= MCMcoSeats::RehostEvery)))
             {
@@ -2059,9 +2091,15 @@ bool MCMcoSeats::LetInFailed()
 void MCMcoSeats::MatchStarts()
 {
     if (const std::shared_ptr<MCMultiPlayer> game = InternetGame();
-        game != nullptr && game->SessionManager->IsHost && !Host.RoomId.empty())
+        game != nullptr && game->SessionManager->IsHost && Host.Asked)
     {
-        MCMcoRooms::Now().StartBoth(true);
+        // Its room may come yet, asked for as the battle began.
+        MCMcoRooms::Now().BattleBegins();
+
+        if (!Host.RoomId.empty())
+        {
+            MCMcoRooms::Now().StartBoth(true);
+        }
     }
 }
 

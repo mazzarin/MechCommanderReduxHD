@@ -9,6 +9,7 @@
 
 #include "network/MCMcoApi.h"
 #include "network/MCMcoBridge.h"
+#include "network/MCMcoRoomPing.h"
 #include "network/MCMcoKeys.h"
 #include "platform/MCServiceSignaling.h"
 #include <atomic>
@@ -87,6 +88,8 @@ struct MCMcoSetup
     /// </summary>
     static constexpr std::chrono::milliseconds DefaultStockRefresh{120000};
     std::chrono::milliseconds StockRefresh = DefaultStockRefresh;
+    /// <summary>Port-only (Redux HD): when a room's ping is measured.</summary>
+    MCMcoRoomPing::MCTimes RoomPing;
 };
 
 /// <summary>
@@ -107,6 +110,16 @@ struct MCMcoBoth
     /// <summary>The internet session's port in the game's own network, and the links MCO's guests come in on there.</summary>
     uint16_t GamePort = 0;
     MCMcoBridge::MCCarry Carry;
+};
+
+/// <summary>Port-only (Redux HD): why MCO refused the internet game's room, where its host can do something about it.</summary>
+enum class MCMcoBothRefusal : uint8_t
+{
+    None,
+    /// <summary>The host's name is another player's there.</summary>
+    NameTaken,
+    /// <summary>Another refusal of MCO's own (its words in the log).</summary>
+    Refused,
 };
 
 /// <summary>Where the player stands with MCO.</summary>
@@ -277,6 +290,13 @@ struct MCMcoSeen
     /// MCO stopped answering its polls; cleared as the game's room is hosted there again.
     /// </summary>
     bool BothUnreachable = false;
+    /// <summary>Port-only (Redux HD): MCO refused the internet game's room; cleared as the game asks for it again.</summary>
+    MCMcoBothRefusal BothRefusal = MCMcoBothRefusal::None;
+    /// <summary>
+    /// Port-only (Redux HD): the guest's name MCO refused as another player's (none: it took the last one), so nothing of
+    /// MCO's lists until another is asked with (<see cref="MCMcoRooms::OpenLobby"/>).
+    /// </summary>
+    std::string NameTaken;
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): the seats the game has taken, one more each time: a line
     /// said is sent only from the seat it was said in.
@@ -436,6 +456,11 @@ public:
     /// <summary>The internet game's match is over (its scenario ended): MCO's session closed, the room waiting again.</summary>
     void BothMatchOver();
     /// <summary>
+    /// Port-only (Redux HD): the internet game's battle begins, MCO's match on or not: no room's ping until it's over
+    /// (<see cref="BothMatchOver"/>).
+    /// </summary>
+    void BattleBegins() { _Battle = true; }
+    /// <summary>
     /// Port-only (Redux HD): the host's LET IN came to nothing, none of MCO's players let in having joined the game
     /// (MCMcoSeats::ArriveWait, or they all left MCO's room): MCO's match called off, the room waiting again, and LET IN
     /// said to have failed when <paramref name="failed"/> (one let in still waits in the room); with all gone there's
@@ -540,6 +565,8 @@ public:
     static constexpr std::string_view StartedFormat = "{} has started.";
     static constexpr std::string_view NoMatchText = "Couldn't connect to the match. Try again.";
     static constexpr std::string_view OtherDataText = "This room plays other game data than yours.";
+    static constexpr std::string_view NameTakenText =
+        "That player name is taken in MechCommander Online. Type another.";
     static constexpr std::string_view NoBuildText = "MechCommander Online names no build for its Redux rooms.";
     static constexpr std::string_view GoneText = "The room has closed.";
     /// <summary>A room the joining line can't name (gone from the list as it's asked).</summary>
@@ -627,7 +654,7 @@ private:
     MCMcoApi::MCResult<std::optional<MCMcoApi::MCRoom>> ListedRoom(const std::string& roomId);
     void DoJoin(const std::string& roomId, std::string password);
     void DoHost(const std::string& name, int32_t maxPlayers, std::string password);
-    void DoHostBoth(MCMcoBoth both);
+    void DoHostBoth(MCMcoBoth both, uint64_t asked);
     void DoDescribe(const std::string& description, int32_t maxPlayers);
     void DoSit(const std::string& roomId, const std::string& name, int32_t maxPlayers, std::string password);
     /// <summary>
@@ -666,7 +693,7 @@ private:
     void DoStartBoth(bool battle);
     void DoKick(const std::string& clientId);
     void DoHandOnBoth(const std::string& clientId);
-    void DoTakeBoth(MCMcoBoth both);
+    void DoTakeBoth(MCMcoBoth both, uint64_t asked);
     /// <summary>The internet game's room (or the quiet seat being taken over) left, quietly.</summary>
     void DoLeaveBoth();
     /// <summary>A quiet seat being taken over (<see cref="TakeBoth"/>), as a poll found its room: hosted now, or not yet.</summary>
@@ -716,6 +743,23 @@ private:
     void MatchGone();
     /// <summary>The room left behind (closed, or the player taken out), with why.</summary>
     void LeftRoom(std::string why);
+    /// <summary>
+    /// Port-only (Redux HD): what MCO said to <paramref name="registered"/>, asked under the player's
+    /// <paramref name="name"/>: whether the name is another's kept for the screens (<see cref="MCMcoSeen::NameTaken"/>).
+    /// </summary>
+    template <typename Answer> void HearName(const MCMcoApi::MCResult<Answer>& registered, const std::string& name)
+    {
+        HearName(registered ? std::nullopt : MCOptionalRef<const MCMcoApi::MCError>(registered.error()), name);
+    }
+
+    void HearName(MCOptionalRef<const MCMcoApi::MCError> refused, const std::string& name);
+    /// <summary>
+    /// Port-only (Redux HD): the internet game's room isn't on MCO, for what it last said to the player
+    /// (<see cref="HearName"/>), unless another game's has been asked for since.
+    /// </summary>
+    void SayBothRefused(uint64_t asked);
+    /// <summary>Port-only (Redux HD): an internet game's room asked for afresh; its number.</summary>
+    uint64_t AsksBoth();
     void Refused(const MCMcoApi::MCError& error);
     void Refused(std::string text);
     /// <summary>Signs the player out where MCO says their sign-in is no longer good.</summary>
@@ -782,6 +826,12 @@ private:
     /// has told it yet: told once, as the player's ping.
     /// </summary>
     std::optional<MCMcoApi::MCMilliseconds> _Ping;
+    /// <summary>Port-only (Redux HD): the ping told while the player waits in an HD room.</summary>
+    MCMcoRoomPing _RoomPing;
+    /// <summary>Port-only (Redux HD): the name MCO last refused as another's, this thread's.</summary>
+    std::string _NameTaken;
+    /// <summary>Port-only (Redux HD): how MCO last answered the player's registration or hosting, this thread's.</summary>
+    MCMcoBothRefusal _Refusal = MCMcoBothRefusal::None;
     /// <summary>The match a guest played last (not played again while its start signal stays).</summary>
     std::string _Played;
     std::unique_ptr<MCMcoBridge::MCGuest> _Guest;
@@ -811,6 +861,10 @@ private:
     std::atomic<int> _LeavesAsked = 0;
     /// <summary>Port-only (Redux HD): how many joins (<see cref="Join"/>) were asked and haven't run yet.</summary>
     std::atomic<int> _JoinsAsked = 0;
+    /// <summary>Port-only (Redux HD): how many internet games' rooms were asked for.</summary>
+    std::atomic<uint64_t> _BothsAsked = 0;
+    /// <summary>Port-only (Redux HD): see <see cref="BattleBegins"/>.</summary>
+    std::atomic<bool> _Battle = false;
     /// <summary>Port-only (Redux HD): the internet game the room is (the host's), its description and seats told.</summary>
     std::optional<MCMcoBoth> _Both;
     std::string _Described;
@@ -833,6 +887,7 @@ private:
     {
         MCMcoBoth Both;
         std::chrono::steady_clock::time_point Until;
+        uint64_t Asked = 0;
     };
 
     std::optional<MCTaking> _Taking;

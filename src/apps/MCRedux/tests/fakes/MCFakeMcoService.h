@@ -137,6 +137,8 @@ namespace MCFakeMcoService
             std::string RoomId;
             std::string Name;
             std::string HostClient;
+            /// <summary>Port-only (Redux HD): its host's continent, as MCO says it ("EU"); none said.</summary>
+            std::string HostRegion;
             int32_t MaxPlayers = MCMcoApi::RoomMost;
             std::string Password;
             std::string Build;
@@ -186,6 +188,27 @@ namespace MCFakeMcoService
         };
 
         // What the tests set.
+
+        /// <summary>Port-only (Redux HD): an HD room's polls ask its players for their ping (room_ping).</summary>
+        std::atomic<bool> AsksRoomPing = false;
+        /// <summary>Port-only (Redux HD): a room hosted is named by its first poll only, not by the registration's answer.</summary>
+        std::atomic<bool> NamesRoomLate = false;
+        /// <summary>Port-only (Redux HD): a room hosted is refused with this HTTP status (0: taken).</summary>
+        std::atomic<int> HostingRefused = 0;
+
+        /// <summary>Port-only (Redux HD): <paramref name="name"/> is another player's: refused, as MCO does (HTTP 409).</summary>
+        void TakeName(std::string name)
+        {
+            const std::scoped_lock lock(_Lock);
+            _NamesTaken.insert(std::move(name));
+        }
+
+        /// <summary>Port-only (Redux HD): the room pings told, each "its number, ms or 'failed', relay".</summary>
+        std::vector<std::string> RoomPings() const
+        {
+            const std::scoped_lock lock(_Lock);
+            return _RoomPings;
+        }
 
         /// <summary>The account is signed in on another computer: activate refuses without take_over.</summary>
         std::atomic<bool> ActiveElsewhere = false;
@@ -806,6 +829,7 @@ namespace MCFakeMcoService
             return {{"room_id", room.RoomId},
                     {"name", room.Name},
                     {"host", host},
+                    {"host_region", room.HostRegion},
                     {"engine", room.Engine},
                     {"engine_build", room.Build},
                     {"engine_content", room.Content},
@@ -1125,6 +1149,16 @@ namespace MCFakeMcoService
                     return Error(HttpUnauthorized, "peer_auth_failed", "Unknown player.");
                 }
 
+                if (const int refused = HostingRefused; refused != 0 && fields["is_host"] == "1")
+                {
+                    return Error(refused, "no_hosting", "You can't host a room.");
+                }
+
+                if (_NamesTaken.contains(fields["username"]))
+                {
+                    return Error(HttpConflict, MCMcoApi::NameTakenCode, "That player name is already in use.");
+                }
+
                 MCPeer& peer = _Peers[client];
 
                 // Port-only (Redux HD): a leaving for another seat than the player's leaves it alone.
@@ -1176,9 +1210,15 @@ namespace MCFakeMcoService
                     AppendLine(room->first, Event("joined", peer.Username));
                 }
 
-                return {HttpOk, Success({{"peer_token", peer.PeerToken},
-                                         {"peer", PeerJson(peer)},
-                                         {"room_join_order", peer.JoinOrder}})};
+                Json answer = Success(
+                    {{"peer_token", peer.PeerToken}, {"peer", PeerJson(peer)}, {"room_join_order", peer.JoinOrder}});
+
+                if (NamesRoomLate)
+                {
+                    answer["peer"].erase("room_id");
+                }
+
+                return {HttpOk, answer};
             }
 
             const auto known = _Peers.find(client);
@@ -1321,6 +1361,23 @@ namespace MCFakeMcoService
 
                 answer["messages"] = messages;
                 answer["last_id"] = _MessageId;
+
+                if (AsksRoomPing && fields.contains("room_ping_protocol"))
+                {
+                    if (fields["room_ping_sequence"] == std::to_string(_RoomPings.size() + 1))
+                    {
+                        _RoomPings.push_back(
+                            std::format("{} {} {}", fields["room_ping_sequence"],
+                                        fields.contains("room_ping_ms") ? "ms" : fields["room_ping_result"],
+                                        fields["room_ping_relay"]));
+                    }
+
+                    answer["room_ping"] = {{"room_id", room->first},
+                                           {"seat", peer.JoinOrder},
+                                           {"next_sequence", _RoomPings.size() + 1},
+                                           {"host", RelayHost},
+                                           {"port", RelayPort}};
+                }
 
                 if (std::optional<Json> ask = HostAskJson(room->second, peer))
                 {
@@ -1493,6 +1550,8 @@ namespace MCFakeMcoService
         /// </summary>
         mutable std::mutex _HeldLock;
         std::string _Held;
+        std::set<std::string> _NamesTaken;
+        std::vector<std::string> _RoomPings;
         std::string _AccountClient = std::string(MCMcoApi::ClientIdDigits, 'c');
         std::string _AccountToken;
         std::map<std::string, MCPeer> _Peers;

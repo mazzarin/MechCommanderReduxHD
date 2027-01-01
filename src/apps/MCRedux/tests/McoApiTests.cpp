@@ -243,6 +243,7 @@ TEST_CASE("mco api: the lobby's poll names the player's identity and reads its r
                              {{{"room_id", "r1"},
                                {"name", "Redux night"},
                                {"host", "HOST"},
+                               {"host_region", "EU"},
                                {"engine", "redux"},
                                {"engine_build", "official-0.2.1.61"},
                                {"engine_content", "abc"},
@@ -263,6 +264,7 @@ TEST_CASE("mco api: the lobby's poll names the player's identity and reads its r
     CHECK_EQ(redux.RoomId, std::string("r1"));
     CHECK_EQ(redux.Name, std::string("Redux night"));
     CHECK_EQ(redux.Host, std::string("HOST"));
+    CHECK_EQ(redux.HostRegion, std::string("EU"));
     CHECK_EQ(redux.Engine, std::string(MCMcoApi::ReduxEngine));
     CHECK_EQ(redux.EngineBuild, std::string("official-0.2.1.61"));
     CHECK_EQ(redux.EngineContent, std::string("abc"));
@@ -273,6 +275,7 @@ TEST_CASE("mco api: the lobby's poll names the player's identity and reads its r
     CHECK(!redux.AdmissionClosed);
     const MCMcoApi::MCRoom& gold = lobby->Rooms[1];
     CHECK_EQ(gold.Engine, std::string("gold"));
+    CHECK(gold.HostRegion.empty());
     CHECK_EQ(gold.Players, 1);
     CHECK_EQ(gold.MaxPlayers, 6);
     CHECK(!gold.InGame);
@@ -966,6 +969,72 @@ TEST_CASE("mco api: a running match's poll tells the player's round trip to the 
     {
         CHECK(!Field(mco.Asked().at(asked).Post.Body, "latency_ms").has_value());
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): an HD room's poll that asks for the player's ping is told it with its number and relay, or that the
+/// relay didn't answer; one for another room or a relay that isn't one is no ask, and a stock room's is never read.
+/// </summary>
+TEST_CASE("mco api: an HD room's poll asks for the player's ping and is told it; a stock room's isn't")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    MCMcoApi::MCSeat seat{
+        .Room = "Solaris Night", .RoomId = RoomId, .Ready = true, .Engine = std::string(MCMcoApi::ReduxHdEngine)};
+    const Json ask = {
+        {"room_id", RoomId}, {"seat", 3}, {"next_sequence", 7}, {"host", "relay.example.com"}, {"port", 4443}};
+    const auto polled = [&](const Json& asked)
+    {
+        mco.AnswerJson(Success({{"room_ping", asked}}));
+        const auto state = service.RoomPoll(peer, seat);
+        REQUIRE(state);
+        return state->RoomPing;
+    };
+
+    const std::optional<MCMcoApi::MCRoomPingOffer> offer = polled(ask);
+    REQUIRE(offer.has_value());
+    CHECK_EQ(offer->Scope.JoinOrder, int64_t{3});
+    CHECK_EQ(offer->NextSequence, int64_t{7});
+    CHECK_EQ(offer->Scope.Host, std::string("relay.example.com"));
+    CHECK_EQ(offer->Scope.Port, uint16_t{4443});
+    CHECK(Field(mco.Asked().back().Post.Body, "room_ping_protocol") == std::optional<std::string>("2"));
+    CHECK(!Field(mco.Asked().back().Post.Body, "room_ping_id").has_value());
+
+    const auto told = [&](std::optional<MCMcoApi::MCMilliseconds> took, std::string_view field)
+    {
+        const MCMcoApi::MCRoomPingReport report{.Offer = *offer, .RoundTrip = took};
+        mco.AnswerJson(Success());
+        REQUIRE(service.RoomPoll(peer, seat, {}, false, std::nullopt, std::cref(report)));
+        const std::string body = mco.Asked().back().Post.Body;
+        CHECK(Field(body, "room_ping_id") == std::optional<std::string>(RoomId));
+        CHECK(Field(body, "room_ping_seat") == std::optional<std::string>("3"));
+        CHECK(Field(body, "room_ping_sequence") == std::optional<std::string>("7"));
+        return Field(body, field);
+    };
+
+    CHECK(told(MCMcoApi::MCMilliseconds(42.25), "room_ping_ms") == std::optional<std::string>("42.250"));
+    CHECK(told(MCMcoApi::MCMilliseconds(0.02), "room_ping_ms") == std::optional<std::string>("0.100"));
+    CHECK(told(std::nullopt, "room_ping_result") == std::optional<std::string>("failed"));
+    CHECK(told(MCMcoApi::MCMilliseconds(5000.0), "room_ping_result") == std::optional<std::string>("failed"));
+
+    for (const auto& [field, value] : std::vector<std::pair<std::string, Json>>{{"room_id", std::string(32, 'f')},
+                                                                                {"seat", 0},
+                                                                                {"next_sequence", 0},
+                                                                                {"host", "10.0.0.1"},
+                                                                                {"host", "relay"},
+                                                                                {"port", 80},
+                                                                                {"port", 70000}})
+    {
+        Json other = ask;
+        other[field] = value;
+        CHECK(!polled(other).has_value());
+    }
+
+    CHECK(!polled(Json("relay")).has_value());
+    seat.Engine = std::string(MCMcoApi::ReduxEngine);
+    CHECK(!polled(ask).has_value());
+    CHECK(!Field(mco.Asked().back().Post.Body, "room_ping_protocol").has_value());
 }
 
 /// <summary>

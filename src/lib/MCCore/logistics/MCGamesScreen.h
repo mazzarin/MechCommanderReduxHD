@@ -352,6 +352,11 @@ private:
     void JoinMco(const MCListedGame& game, std::string password);
     /// <summary>Each frame: what MCO says, as it changes: the room, its waits, its match, its refusals.</summary>
     void TendMco();
+    /// <summary>
+    /// Port-only (Redux HD): each frame, a player name MCO refused as another's: said once a name, its box then typed in
+    /// again; and MCO asked again under another, once the player has left the box.
+    /// </summary>
+    void TendMcoName();
     /// <summary>The room's players and line, or the list again once out of it.</summary>
     void ShowMcoRoom(const MCMcoSeen& seen);
     /// <summary>Port-only (Redux HD): a locked room's password or a private game's code no longer asked for.</summary>
@@ -472,6 +477,9 @@ private:
     std::set<std::string> _PairedBefore;
     /// <summary>The games claiming the room since its host last changed (paired before, once it changes again).</summary>
     std::set<std::string> _WindowCodes;
+    /// <summary>Port-only (Redux HD): the name MCO refused as another's (MCMcoSeen::NameTaken), and the last one said.</summary>
+    std::string _McoNameTaken;
+    std::string _McoNameSaid;
     std::string _McoRefusalSaid;
     std::string _McoLeftSaid;
 

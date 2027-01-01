@@ -511,6 +511,7 @@
     <ClCompile Include="network\MCMcoContent.cpp" />
     <ClCompile Include="network\MCMcoKeys.cpp" />
     <ClCompile Include="network\MCMcoRelay.cpp" />
+    <ClCompile Include="network\MCMcoRoomPing.cpp" />
     <ClCompile Include="network\MCMcoRooms.cpp" />
     <ClCompile Include="network\MCMcoSeats.cpp" />
     <ClCompile Include="network\MCMcoSwitch.cpp" />
@@ -1284,6 +1285,7 @@
     <ClInclude Include="network\MCMcoContent.h" />
     <ClInclude Include="network\MCMcoKeys.h" />
     <ClInclude Include="network\MCMcoRelay.h" />
+    <ClInclude Include="network\MCMcoRoomPing.h" />
     <ClInclude Include="network\MCMcoRooms.h" />
     <ClInclude Include="network\MCMcoSeats.h" />
     <ClInclude Include="network\MCMcoSwitch.h" />

@@ -159,6 +159,8 @@ public:
     void Open();
     /// <summary>INTERNET: the player's name, under which MCO's lobby is joined as a guest.</summary>
     void SetGuestName(std::string name) { _GuestName = std::move(name); }
+    /// <summary>Port-only (Redux HD): INTERNET: MCO's lobby asked again under <paramref name="guestName"/>, the last name refused.</summary>
+    void AskMcoAgain(std::string guestName);
     /// <summary>Stops listening; the games stay as last heard.</summary>
     void Close();
     bool IsOpen() const { return _Open; }

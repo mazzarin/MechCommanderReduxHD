@@ -4,6 +4,7 @@
 #include "MCTest.h"
 #include "fakes/MCFakeMcoRelay.h"
 #include "fakes/MCFakeMcoService.h"
+#include "network/MCMcoRoomPing.h"
 #include "network/MCMcoRooms.h"
 
 #include <atomic>
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <system_error>
 #include <thread>
 
 // Port-only (Redux HD; SPEC-mco-rooms.md): MechCommander Online in the game (network/MCMcoRooms.h) against a stand-in
@@ -2697,4 +2699,373 @@ TEST_CASE("mco rooms: a guest already in its internet game's MCO room as an ordi
     CHECK_EQ(guest.Seen().SeatRoom, roomId);
     CHECK_EQ(mco.Asked("register_peer"), registered);
     CHECK(mco.SeatOf(roomId, "SHINOBI").has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD): MCO keeps each name a guest had for that guest: an internet game's host under another's name is
+/// told so, whether it's a new guest, a kept one's next start or one renamed in the lobby; asked again under a name of its
+/// own, its room is there, the refusal gone from the moment it's asked.
+/// </summary>
+TEST_CASE("mco rooms: an internet game's host whose name is another player's is told so, and under another is hosted")
+{
+    enum class MCFrom
+    {
+        NewGuest,
+        KeptGuest,
+        Lobby,
+    };
+
+    for (const MCFrom from : {MCFrom::NewGuest, MCFrom::KeptGuest, MCFrom::Lobby})
+    {
+        MCService mco;
+        const auto keys = std::make_shared<MCMemoryKeys>();
+
+        if (from == MCFrom::KeptGuest)
+        {
+            MCMcoRooms first(TestSetup(mco, keys));
+            first.OpenLobby("FALCON");
+            REQUIRE(Within(HeardMs, [&] { return first.Seen().Listed; }));
+        }
+
+        MCMcoRooms host(TestSetup(mco, keys));
+
+        if (from == MCFrom::Lobby)
+        {
+            host.OpenLobby("ANN");
+            REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+        }
+
+        mco.TakeName("FALCON");
+        MCMcoBoth both = SteelRain();
+        both.GuestName = "FALCON";
+        host.HostBoth(both);
+        REQUIRE(Within(HeardMs, [&] { return host.Seen().BothRefusal == MCMcoBothRefusal::NameTaken; }));
+        CHECK_EQ(host.Seen().NameTaken, std::string("FALCON"));
+        CHECK(!host.Seen().Room.has_value());
+        CHECK(mco.RoomIds().empty());
+
+        both.GuestName = "HAWK";
+        host.HostBoth(both);
+        CHECK(host.Seen().BothRefusal == MCMcoBothRefusal::None);
+        REQUIRE(Within(HeardMs, [&] { return HostsBoth(host); }));
+        CHECK(host.Seen().BothRefusal == MCMcoBothRefusal::None);
+        CHECK(host.Seen().NameTaken.empty());
+        CHECK_EQ(mco.SeatOf(OnlyRoom(mco), "HAWK").has_value(), true);
+    }
+}
+
+/// <summary>Port-only (Redux HD): MCO not answering is no refusal: the host isn't told to do anything about it.</summary>
+TEST_CASE("mco rooms: an internet game's room MCO can't be asked for isn't refused")
+{
+    MCService mco;
+    mco.Unreachable = true;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    MCMcoBoth both = SteelRain();
+    both.GuestName = "FALCON";
+    const uint64_t before = host.Seen().Revision;
+    host.HostBoth(both);
+    // The ask, then the name heard of: two changes.
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Revision >= before + 2; }));
+    CHECK(host.Seen().BothRefusal == MCMcoBothRefusal::None);
+    CHECK(host.Seen().NameTaken.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet game's room MCO itself refuses is told to its host; one it's too busy for, fails at or
+/// wants a sign-in for isn't.
+/// </summary>
+TEST_CASE("mco rooms: only MCO's own refusal of an internet game's room is told to its host")
+{
+    for (const auto& [status, told] :
+         std::vector<std::pair<int, bool>>{{403, true}, {401, false}, {408, false}, {429, false}, {500, false}})
+    {
+        MCService mco;
+        MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+        host.OpenLobby("ANN");
+        REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+        mco.HostingRefused = status;
+        const size_t asked = mco.Asked("register_peer");
+        host.HostBoth(SteelRain());
+        REQUIRE(Within(HeardMs, [&] { return mco.Asked("register_peer") > asked; }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK_EQ(host.Seen().BothRefusal == MCMcoBothRefusal::Refused, told);
+        CHECK(host.Seen().NameTaken.empty());
+    }
+}
+
+/// <summary>Port-only (Redux HD): a measure that fails on its own thread is no answer, and ends no game.</summary>
+TEST_CASE("mco rooms: a room's ping whose measure can't start its own thread is told as failed")
+{
+    const MCMcoRoomPing::MCMeasure measure = []() -> std::optional<MCMcoApi::MCMilliseconds>
+    { throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again)); };
+    const MCMcoApi::MCRoomPingOffer offer{
+        .Scope = {.RoomId = std::string(32, 'a'), .JoinOrder = 1, .Host = "relay.example.com", .Port = 4443},
+        .NextSequence = 1};
+    MCMcoRoomPing ping({.FirstMost = std::chrono::milliseconds(0)});
+    const MCMcoRoomPing::Clock::time_point now = MCMcoRoomPing::Clock::now();
+    ping.Follow(offer, false, measure, now);
+    // Done by the next poll, it goes with it: nothing followed between.
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       ping.Collect(now);
+                       return ping.Due(now).has_value();
+                   }));
+    CHECK(!ping.Due(now)->get().RoundTrip.has_value());
+}
+
+/// <summary>Port-only (Redux HD): a room MCO names only as it's first polled is hosted all the same.</summary>
+TEST_CASE("mco rooms: an internet game's room is hosted though only its first poll names it")
+{
+    MCService mco;
+    mco.NamesRoomLate = true;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    MCMcoBoth both = SteelRain();
+    both.GuestName = "ANN";
+    host.HostBoth(both);
+    REQUIRE(Within(HeardMs, [&] { return HostsBoth(host); }));
+    CHECK_EQ(host.Seen().Room->RoomId, OnlyRoom(mco));
+    CHECK(host.Seen().BothRefusal == MCMcoBothRefusal::None);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a room's ping is measured soon after it's asked for, told until MCO asks for the next, then
+/// measured again when that's due; not while the player is in a match, and never told for another seat or once old.
+/// </summary>
+TEST_CASE("mco rooms: a room's ping is measured when due, told once, and not while its player is in a match")
+{
+    using namespace std::chrono_literals;
+    using Ping = MCMcoRoomPing;
+    std::atomic<int> measured = 0;
+    std::atomic<bool> answers = true;
+    const Ping::MCMeasure measure = [&]() -> std::optional<MCMcoApi::MCMilliseconds>
+    {
+        const bool answered = answers;
+        ++measured;
+        return answered ? std::optional(MCMcoApi::MCMilliseconds(40.0)) : std::nullopt;
+    };
+
+    MCMcoApi::MCRoomPingOffer offer{
+        .Scope = {.RoomId = std::string(32, 'a'), .JoinOrder = 1, .Host = "relay.example.com", .Port = 4443},
+        .NextSequence = 1};
+    Ping ping({.FirstMost = 2000ms,
+               .AgainLeast = 55000ms,
+               .AgainMost = 65000ms,
+               .FailedLeast = 15000ms,
+               .FailedMost = 22000ms,
+               .Fresh = 100000ms});
+    const Ping::Clock::time_point start = Ping::Clock::now();
+    // The measure's own thread: followed again until it's taken, at the one time.
+    const auto due = [&](Ping::Clock::time_point now)
+    {
+        return Within(HeardMs,
+                      [&]
+                      {
+                          ping.Collect(now);
+                          ping.Follow(offer, false, measure, now);
+                          return ping.Due(now).has_value();
+                      });
+    };
+
+    // Not in a match: then within its first 2 seconds.
+    ping.Follow(offer, true, measure, start);
+    ping.Follow(offer, true, measure, start + 3s);
+    CHECK_EQ(measured.load(), 0);
+    REQUIRE(due(start + 3s));
+    CHECK_EQ(measured.load(), 1);
+    CHECK(ping.Due(start + 3s)->get().Offer == offer);
+    CHECK(ping.Due(start + 3s)->get().RoundTrip == std::optional(MCMcoApi::MCMilliseconds(40.0)));
+    CHECK(!ping.Due(start + 104s).has_value());
+
+    // Told: the next, no sooner than 55 seconds on.
+    offer.NextSequence = 2;
+    ping.Follow(offer, false, measure, start + 57s);
+    CHECK(!ping.Due(start + 57s).has_value());
+    std::this_thread::sleep_for(20ms);
+    CHECK_EQ(measured.load(), 1);
+    answers = false;
+    REQUIRE(due(start + 69s));
+    CHECK_EQ(measured.load(), 2);
+    CHECK(!ping.Due(start + 69s)->get().RoundTrip.has_value());
+
+    // A relay that didn't answer: sooner.
+    offer.NextSequence = 3;
+    ping.Follow(offer, false, measure, start + 83s);
+    std::this_thread::sleep_for(20ms);
+    CHECK_EQ(measured.load(), 2);
+    answers = true;
+    REQUIRE(due(start + 92s));
+    CHECK_EQ(measured.load(), 3);
+
+    // Another seat in the room: the last one's ping isn't its. The room left: nothing to tell.
+    offer.Scope.JoinOrder = 2;
+    ping.Follow(offer, true, measure, start + 93s);
+    CHECK(!ping.Due(start + 93s).has_value());
+    REQUIRE(due(start + 96s));
+    ping.Clear();
+    CHECK(!ping.Due(start + 96s).has_value());
+    ping.Follow(std::nullopt, false, measure, start + 200s);
+    std::this_thread::sleep_for(20ms);
+    CHECK_EQ(measured.load(), 4);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a player waiting in an HD room tells MCO the ping it asks for, measured to the relay it names,
+/// one number after another; a relay that doesn't answer is told as that.
+/// </summary>
+TEST_CASE("mco rooms: a player waiting in an HD room tells its ping as MCO asks for it")
+{
+    for (const bool answers : {true, false})
+    {
+        MCService mco;
+        mco.AsksRoomPing = true;
+        MCFakeMcoRelay::MCRelay relay;
+        REQUIRE(relay.Port() != 0);
+
+        if (!answers)
+        {
+            relay.Refuse("busy");
+        }
+
+        MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>(), relay);
+        setup.HdBuild = std::string(NewerHd);
+        const std::chrono::milliseconds soon{5};
+        setup.RoomPing = {
+            .FirstMost = soon, .AgainLeast = soon, .AgainMost = soon, .FailedLeast = soon, .FailedMost = soon};
+        MCMcoRooms host(std::move(setup));
+        MCMcoBoth both = SteelRain();
+        both.GuestName = "ANN";
+        host.HostBoth(both);
+        REQUIRE(Within(HeardMs, [&] { return mco.RoomPings().size() >= 2; }));
+        const std::vector<std::string> told = mco.RoomPings();
+        const std::string relayNamed = std::format("{}:{}", MCFakeMcoService::RelayHost, MCFakeMcoService::RelayPort);
+        CHECK_EQ(told[0], std::format("1 {} {}", answers ? "ms" : "failed", relayNamed));
+        CHECK_EQ(told[1], std::format("2 {} {}", answers ? "ms" : "failed", relayNamed));
+        CHECK(HostsBoth(host));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the room's ping isn't told while its match is on (LET IN's), whose players have the match's own.
+/// </summary>
+TEST_CASE("mco rooms: a player's room ping stops once the room's match is on")
+{
+    MCService mco;
+    mco.AsksRoomPing = true;
+    MCFakeMcoRelay::MCRelay relay;
+    REQUIRE(relay.Port() != 0);
+    const auto setup = [&]
+    {
+        MCMcoSetup made = TestSetup(mco, std::make_shared<MCMemoryKeys>(), relay);
+        made.HdBuild = std::string(NewerHd);
+        const std::chrono::milliseconds soon{5};
+        made.RoomPing = {
+            .FirstMost = soon, .AgainLeast = soon, .AgainMost = soon, .FailedLeast = soon, .FailedMost = soon};
+        return made;
+    };
+
+    MCMcoRooms host(setup());
+    MCMcoRooms guest(setup());
+    guest.OpenLobby("BOB");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Listed; }));
+    MCMcoBoth both = SteelRain();
+    both.GuestName = "ANN";
+    host.HostBoth(both);
+    REQUIRE(Within(HeardMs, [&] { return HostsBoth(host); }));
+    guest.CloseLobby();
+    guest.Sit(OnlyRoom(mco), "Steel Rain", 6, "K7QF");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Room && host.Seen().Room->Players.size() == 2; }));
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomPings().size() >= 2; }));
+    host.StartBoth(false);
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::Playing; }));
+    // The polls under way as it started.
+    std::this_thread::sleep_for(PollMost * 2);
+    const size_t told = mco.RoomPings().size();
+    const size_t polled = mco.Asked("room_poll");
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("room_poll") >= polled + 6; }));
+    CHECK_EQ(mco.RoomPings().size(), told);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a room left with a measure under way has nothing to tell once it's done, and the game's quit
+/// waits for it, never leaving its thread behind.
+/// </summary>
+TEST_CASE("mco rooms: a room's ping under way as the room is left is never told, and is waited for at the quit")
+{
+    std::atomic<bool> held = true;
+    std::atomic<bool> measuring = false;
+    std::atomic<int> measured = 0;
+    const MCMcoRoomPing::MCMeasure measure = [&]() -> std::optional<MCMcoApi::MCMilliseconds>
+    {
+        measuring = true;
+
+        while (held)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        ++measured;
+        return MCMcoApi::MCMilliseconds(40.0);
+    };
+
+    const MCMcoApi::MCRoomPingOffer offer{
+        .Scope = {.RoomId = std::string(32, 'a'), .JoinOrder = 1, .Host = "relay.example.com", .Port = 4443},
+        .NextSequence = 1};
+    const MCMcoRoomPing::Clock::time_point now = MCMcoRoomPing::Clock::now();
+
+    {
+        MCMcoRoomPing ping({.FirstMost = std::chrono::milliseconds(0)});
+        ping.Follow(offer, false, measure, now);
+        const bool started = Within(HeardMs, [&] { return measuring.load(); });
+        ping.Clear();
+        held = false;
+        REQUIRE(started);
+        REQUIRE(Within(HeardMs, [&] { return measured == 1; }));
+        // The same seat asked for again before the old one is taken: still not told.
+        ping.Follow(offer, true, measure, now);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        ping.Collect(now);
+        CHECK(!ping.Due(now).has_value());
+        ping.Follow(offer, false, measure, now);
+    }
+
+    const int atQuit = measured;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK_EQ(measured.load(), atQuit);
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet game left while MCO still answers for its room: its refusal, come late, isn't the
+/// next game's.
+/// </summary>
+TEST_CASE("mco rooms: an internet game's late refusal isn't said of the next game")
+{
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+    mco.TakeName("FALCON");
+    std::atomic<bool> said = false;
+    std::atomic<bool> over = false;
+    std::thread watch(
+        [&]
+        {
+            while (!over)
+            {
+                said = said || (mco.Asked("register_peer") > 0 && host.Seen().BothRefusal != MCMcoBothRefusal::None);
+            }
+        });
+    MCMcoBoth first = SteelRain();
+    first.GuestName = "FALCON";
+    MCMcoBoth next = SteelRain();
+    next.GuestName = "HAWK";
+    // Both asked before the first is answered: its refusal comes with the next under way.
+    host.HostBoth(first);
+    host.HostBoth(next);
+    said = false;
+    const bool hosted = Within(HeardMs, [&] { return HostsBoth(host); });
+    over = true;
+    watch.join();
+    REQUIRE(hosted);
+    CHECK(!said);
 }

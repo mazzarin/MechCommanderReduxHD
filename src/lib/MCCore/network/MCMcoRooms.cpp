@@ -46,6 +46,7 @@ namespace
     constexpr int ClientErrorStatus = 400;
     /// <summary>HTTP's "unauthorized": MCO's word that a sign-in is no longer good.</summary>
     constexpr int UnauthorizedStatus = 401;
+    constexpr int RequestTimeoutStatus = 408;
     /// <summary>How often a guest tries a match the relay or its host wasn't ready for (MCMcoSetup::MatchRetryEvery apart).</summary>
     constexpr int MatchTries = 5;
     /// <summary>What a relay or MCO says of a match whose session has gone (the launcher reports it).</summary>
@@ -181,6 +182,30 @@ namespace
         }
     }
 
+    /// <summary>Whether <paramref name="error"/> is MCO's own refusal (4xx), which asking again won't change; not "too busy".</summary>
+    bool RefusesOutright(const MCMcoApi::MCError& error)
+    {
+        return !error.Unreachable && error.Status >= ClientErrorStatus && error.Status < ServerErrorStatus &&
+               error.Status != TooManyStatus;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): how an internet game's host is told <paramref name="error"/>: nothing of a moment's trouble, a
+    /// sign-in's end or an answer that isn't MCO's, which the game asks again after or its log alone has.
+    /// </summary>
+    MCMcoBothRefusal BothRefusalOf(const MCMcoApi::MCError& error)
+    {
+        if (error.Code == MCMcoApi::NameTakenCode)
+        {
+            return MCMcoBothRefusal::NameTaken;
+        }
+
+        return RefusesOutright(error) && error.Status != RequestTimeoutStatus && !SaysSignInEnded(error) &&
+                       error.Code != MCMcoApi::PeerExpiredCode && error.Code != MCMcoApi::InvalidResponseCode
+                   ? MCMcoBothRefusal::Refused
+                   : MCMcoBothRefusal::None;
+    }
+
     /// <summary>A host's name as the room's lines say it: printable, else <see cref="MCMcoRooms::SomeHostName"/>.</summary>
     std::string SaidHost(std::string_view name)
     {
@@ -275,6 +300,7 @@ MCMcoRooms::MCMcoRooms(MCMcoSetup setup)
     : _Setup(std::move(setup))
     , _Transfer(_Setup.Get())
     , _Service(std::make_unique<MCMcoApi::MCService>(*_Transfer, _Setup.Client))
+    , _RoomPing(_Setup.RoomPing)
 {
     if (!_Setup.GamePort)
     {
@@ -721,7 +747,10 @@ bool MCMcoRooms::DoGuest(const std::string& name, bool quiet)
     MCMcoApi::MCPeer guest{.ClientId = MCMcoApi::NewClientId(), .Username = *username};
 
     // The guest's first registration (in the lobby) gives its peer token.
-    if (const auto registered = _Service->Register(guest); !registered)
+    const auto registered = _Service->Register(guest);
+    HearName(registered, guest.Username);
+
+    if (!registered)
     {
         if (quiet)
         {
@@ -875,9 +904,12 @@ bool MCMcoRooms::SignsOut(const MCMcoApi::MCError& error)
 
 void MCMcoRooms::OpenLobby(std::string guestName)
 {
+    // Port-only (Redux HD): another name asked with: the last one's refusal is no longer this one's.
+    Show([](MCMcoSeen& seen) { seen.NameTaken.clear(); });
     Post(
         [this, guestName = std::move(guestName)]
         {
+            _NameTaken.clear();
             _LobbyWanted = true;
             _NextPoll = Clock::now();
 
@@ -974,7 +1006,10 @@ bool MCMcoRooms::Registered()
 {
     if (!_InLobby)
     {
-        if (const auto registered = _Service->Register(_Peer); !registered)
+        const auto registered = _Service->Register(_Peer);
+        HearName(registered, _Peer.Username);
+
+        if (!registered)
         {
             HoldPolls(registered.error());
 
@@ -1072,6 +1107,13 @@ MCMcoApi::MCResult<std::optional<MCMcoApi::MCRoom>> MCMcoRooms::ListedRoom(const
 
 void MCMcoRooms::PollLobby()
 {
+    // Port-only (Redux HD): MCO won't change its mind on a name another player has: not asked again under it until the
+    // lobby is opened again or another is typed (OpenLobby).
+    if (!_InLobby && !_NameTaken.empty() && _NameTaken == _Peer.Username)
+    {
+        return;
+    }
+
     if (!Registered())
     {
         return;
@@ -1370,10 +1412,37 @@ void MCMcoRooms::DoHost(const std::string& name, int32_t maxPlayers, std::string
 
 void MCMcoRooms::HostBoth(MCMcoBoth both)
 {
-    Post([this, both = std::move(both)] mutable { DoHostBoth(std::move(both)); });
+    _Battle = false;
+    Post([this, asked = AsksBoth(), both = std::move(both)] mutable { DoHostBoth(std::move(both), asked); });
 }
 
-void MCMcoRooms::DoHostBoth(MCMcoBoth both)
+uint64_t MCMcoRooms::AsksBoth()
+{
+    const uint64_t asked = ++_BothsAsked;
+    Show([](MCMcoSeen& seen) { seen.BothRefusal = MCMcoBothRefusal::None; });
+    return asked;
+}
+
+void MCMcoRooms::SayBothRefused(uint64_t asked)
+{
+    Show(
+        [&](MCMcoSeen& seen)
+        {
+            if (asked == _BothsAsked)
+            {
+                seen.BothRefusal = _Refusal;
+            }
+        });
+}
+
+void MCMcoRooms::HearName(MCOptionalRef<const MCMcoApi::MCError> refused, const std::string& name)
+{
+    _Refusal = refused ? BothRefusalOf(*refused) : MCMcoBothRefusal::None;
+    _NameTaken = _Refusal == MCMcoBothRefusal::NameTaken ? name : std::string();
+    Show([&](MCMcoSeen& seen) { seen.NameTaken = _NameTaken; });
+}
+
+void MCMcoRooms::DoHostBoth(MCMcoBoth both, uint64_t asked)
 {
     // Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): the room MCO made this guest's seat the host of is
     // the internet game's, as it is.
@@ -1387,9 +1456,18 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
     // lobby (its rooms switched off): the kept sign-in resumed, never written over, else a guest under the host's name.
     // MCO signed this game's guest out while the game lives on: a new guest, so the host's tries to host again
     // (MCMcoSeats::RehostEvery) can come back on MCO rather than each giving up at once.
+    _Refusal = MCMcoBothRefusal::None;
+
     if (!_Seat)
     {
         Identified(both.GuestName, true);
+
+        // The room shows its host by the name typed on INTERNET, not the one kept or the lobby opened with: taken before
+        // anything is asked, as MCO may refuse the kept one (Registered).
+        if (!both.GuestName.empty())
+        {
+            Rename(both.GuestName);
+        }
     }
 
     if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || !HostKnown())
@@ -1399,19 +1477,16 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
                 : _Peer.PeerToken.empty()                  ? "this game has no player there"
                 : _Stock.empty() && _Setup.HdBuild.empty() ? "it names no build for its Redux rooms"
                                                            : "it can't be reached, or the game's data can't be read");
+
+        SayBothRefused(asked);
         Wipe(both.Password);
         return;
-    }
-
-    // The room shows its host by the name typed on INTERNET, not the one the lobby opened with.
-    if (!both.GuestName.empty())
-    {
-        Rename(both.GuestName);
     }
 
     const int32_t players = MCMcoApi::MatchCapacity(both.MaxPlayers);
     const auto [engine, build] = HostedAs();
     auto seat = _Service->HostRoom(_Peer, both.Name, players, both.Password, build, _Content, engine);
+    HearName(seat, _Peer.Username);
     // A private internet game's room is locked (its password the game's code): kept should the room be taken back.
     const bool locked = !both.Password.empty();
     Wipe(both.Password);
@@ -1422,6 +1497,7 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
         {
             SDL_Log("MechCommander Online: hosting the internet game's room: %s",
                     MCMcoApi::Describe(seat.error()).c_str());
+            SayBothRefused(asked);
         }
 
         return;
@@ -1568,8 +1644,7 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
         const MCMcoApi::MCError& error = updated.error();
         // A password still due is asked again whatever the failure but MCO's refusal of it (the room's guests wait on
         // it: PasswordDue); refused, its guests are told the room as it is.
-        const bool refused = !error.Unreachable && error.Status >= ClientErrorStatus &&
-                             error.Status < ServerErrorStatus && error.Status != TooManyStatus;
+        const bool refused = RefusesOutright(error);
         const bool again = error.Unreachable || error.Status == 0 || error.Status == TooManyStatus ||
                            error.Status >= ServerErrorStatus || (!_PasswordDue.empty() && !refused);
 
@@ -1676,19 +1751,19 @@ void MCMcoRooms::DoHandOnBoth(const std::string& clientId)
 
 void MCMcoRooms::TakeBoth(MCMcoBoth both)
 {
-    Post([this, both = std::move(both)] mutable { DoTakeBoth(std::move(both)); });
+    Post([this, asked = AsksBoth(), both = std::move(both)] mutable { DoTakeBoth(std::move(both), asked); });
 }
 
-void MCMcoRooms::DoTakeBoth(MCMcoBoth both)
+void MCMcoRooms::DoTakeBoth(MCMcoBoth both, uint64_t asked)
 {
     if (!_Seat || !_Silent)
     {
-        DoHostBoth(std::move(both));
+        DoHostBoth(std::move(both), asked);
         return;
     }
 
     SDL_Log("MechCommander Online: the internet game rolled over to this game; waiting for its room to be handed on");
-    _Taking = MCTaking{.Both = std::move(both), .Until = Clock::now() + _Setup.HandOnWait};
+    _Taking = MCTaking{.Both = std::move(both), .Until = Clock::now() + _Setup.HandOnWait, .Asked = asked};
     _NextPoll = Clock::now();
 }
 
@@ -2101,8 +2176,9 @@ void MCMcoRooms::HostTaken()
     }
 
     MCMcoBoth both = std::move(_Taking->Both);
+    const uint64_t asked = _Taking->Asked;
     _Taking.reset();
-    DoHostBoth(std::move(both));
+    DoHostBoth(std::move(both), asked);
 }
 
 void MCMcoRooms::Sit(std::string roomId, std::string name, int32_t maxPlayers, std::string password,
@@ -2247,6 +2323,7 @@ void MCMcoRooms::TakeSeat(MCMcoApi::MCSeat seat)
 void MCMcoRooms::LetSeatGo()
 {
     _Seat.reset();
+    _RoomPing.Clear();
     _Unsaid.clear();
     _Both.reset();
     _Described.clear();
@@ -2729,7 +2806,11 @@ void MCMcoRooms::PollRoom()
     const std::string session = _Silent ? _SilentMatch : _Match ? _Match->SessionHex : std::string();
     // Port-only (Redux HD): the match's ping, told once with the game in it (told again after a poll that failed).
     const bool pinging = !_Silent && running && _Ping.has_value();
-    const auto state = _Service->RoomPoll(_Peer, *_Seat, session, running, pinging ? _Ping : std::nullopt);
+    // Port-only (Redux HD): an HD room's own ping, told while its player waits: a match has its own.
+    const bool playing = !session.empty() || _Battle;
+    _RoomPing.Collect(Clock::now());
+    const auto state = _Service->RoomPoll(_Peer, *_Seat, session, running, pinging ? _Ping : std::nullopt,
+                                          playing ? std::nullopt : _RoomPing.Due(Clock::now()));
 
     if (state && pinging)
     {
@@ -2783,6 +2864,21 @@ void MCMcoRooms::PollRoom()
     {
         LeftRoom(LeftText(state->GoneWhy, host, _Match.has_value(), state->GoneBy));
         return;
+    }
+
+    if (_Setup.Dial)
+    {
+        const std::optional<MCMcoApi::MCRoomPingOffer>& asked = state->RoomPing;
+        _RoomPing.Follow(
+            // A quiet seat's player is in the host's game, not in MCO's room.
+            _Silent ? std::nullopt : asked, playing || state->Start.has_value(),
+            [dial = _Setup.Dial, asked]() -> std::optional<MCMcoApi::MCMilliseconds>
+            {
+                const auto probed = MCMcoBridge::Probe(
+                    dial(MCMcoApi::MCMatch{.RelayHost = asked->Scope.Host, .RelayPort = asked->Scope.Port}));
+                return probed ? std::optional(probed->RoundTrip) : std::nullopt;
+            },
+            Clock::now());
     }
 
     // Port-only (Redux HD): the internet game's room's description MCO didn't take, asked again now it answers.
@@ -3000,6 +3096,7 @@ void MCMcoRooms::DoStartBoth(bool battle)
 
 void MCMcoRooms::BothMatchOver()
 {
+    _Battle = false;
     Post(
         [this]
         {
@@ -3538,6 +3635,11 @@ std::string MCMcoRooms::RefusalText(const MCMcoApi::MCError& error)
     if (error.Code == MCMcoApi::InvalidResponseCode)
     {
         return std::string(ChangedText);
+    }
+
+    if (error.Code == MCMcoApi::NameTakenCode)
+    {
+        return std::string(NameTakenText);
     }
 
     if (error.Code == WrongSignInCode)

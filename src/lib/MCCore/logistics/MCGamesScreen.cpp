@@ -57,6 +57,9 @@ namespace
     constexpr std::string_view NoGamesText = "No open games.";
     constexpr std::string_view NoLanGamesText = "No games on this network.";
     constexpr std::string_view PublicLine = "Public";
+    /// <summary>Port-only (Redux HD): MCO refused the player's name as another's: its rooms don't list under it.</summary>
+    constexpr std::string_view McoNameTakenFormat =
+        "The name {} is taken in MechCommander Online. Type another to see its rooms and have yours listed there.";
     constexpr std::string_view PublicHostedFormat = "Public, hosted in {}";
     /// <summary>Port-only (Redux HD; SPEC-in-game-lobby.md): a private game's line, as a public one's.</summary>
     constexpr std::string_view PrivateLine = "Private";
@@ -840,6 +843,7 @@ void MCGamesScreen::OnFrame()
     }
 
     TendMco();
+    TendMcoName();
     ShowHostCard();
 
     if (_FocusFirstRow)
@@ -1936,6 +1940,7 @@ void MCGamesScreen::TendMco()
 
     const MCMcoSeen seen = MCMcoRooms::Now().Seen();
     _McoRevision = seen.Revision;
+    _McoNameTaken = seen.NameTaken;
 
     if (ShowsMcoRoom(seen))
     {
@@ -1990,6 +1995,45 @@ void MCGamesScreen::TendMco()
                                                       MCMcoRooms::Now().ClearLeft();
                                                   }
                                               }});
+    }
+}
+
+void MCGamesScreen::TendMcoName()
+{
+    if (_McoNameTaken.empty() || _InRoom || _Join.Pending() || _McoWaiting || MCRmlDialogs::Shown())
+    {
+        return;
+    }
+
+    // Not over a window of its own (HOST GAME, a password's): once that's closed.
+    if (const MCOptionalRef<MCRmlScreen> top = Layer().Top(); !top.has_value() || &top->get() != this)
+    {
+        return;
+    }
+
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    const Rml::Element* focused = document.has_value() && document->get().GetContext() != nullptr
+                                      ? document->get().GetContext()->GetFocusElement()
+                                      : nullptr;
+
+    if (MCMcoRooms::GuestName(_PlayerName) != _McoNameTaken)
+    {
+        // Not while it's being typed: MCO keeps each name it's asked with for the player who asked. Nor with none typed:
+        // a kept guest's name then stays (MCMcoRooms::OpenLobby), to be refused again at once.
+        if (!_PlayerName.empty() && (focused == nullptr || focused->GetId() != NameId))
+        {
+            _McoNameTaken.clear();
+            _List.AskMcoAgain(_PlayerName);
+        }
+    }
+    else if (_McoNameSaid != _McoNameTaken && !_PlayerName.empty())
+    {
+        _McoNameSaid = _McoNameTaken;
+        MCRmlDialogs::Show(
+            MCRmlDialog::MCSay{.Eyebrow = Place(),
+                               .Text = std::vformat(McoNameTakenFormat, std::make_format_args(_McoNameTaken)),
+                               .Main = std::string(OkWord),
+                               .OnMain = TypeAgainIn(NameId)});
     }
 }
 

@@ -123,7 +123,9 @@ namespace
     /// </summary>
     void ThreeRooms(MCFakeMcoService::MCService& mco)
     {
-        mco.AddRoom(MCFakeMcoService::OthersRoom(SolarisId, "Solaris Night"));
+        MCFakeMcoService::MCService::MCRoom solaris = MCFakeMcoService::OthersRoom(SolarisId, "Solaris Night");
+        solaris.HostRegion = "NA";
+        mco.AddRoom(std::move(solaris));
         mco.AddPlayer(SolarisId, "BOB", true, true);
         mco.AddPlayer(SolarisId, "CLANNER", false);
         MCFakeMcoService::MCService::MCRoom bunker = MCFakeMcoService::OthersRoom(BunkerId, "Bunker");
@@ -363,7 +365,7 @@ TEST_CASE_ISOLATED("game: INTERNET lists MechCommander Online's rooms with the s
     // One list: the service's game and MCO's rooms, open ones first, a locked one so, the one in battle last. No
     // sign-in: the player is MCO's guest under INTERNET's name, kept for the next start.
     MCGamesScreen& screen = OpenWithRooms(list, 4);
-    CHECK((screen.Seen().Rows == Rows{"Bob's game | 2/6 | Europe | Open", "Solaris Night | 2/6 |  | Open",
+    CHECK((screen.Seen().Rows == Rows{"Bob's game | 2/6 | Europe | Open", "Solaris Night | 2/6 | N. America | Open",
                                       "Bunker | 1/4 |  | Locked", "Night raid | 3/6 |  | In battle"}));
     REQUIRE(keys->Now().has_value());
     CHECK(keys->Now()->AccountToken.empty());
@@ -376,7 +378,7 @@ TEST_CASE_ISOLATED("game: INTERNET lists MechCommander Online's rooms with the s
     PickNamed(screen, "Solaris Night");
     CHECK_EQ(screen.Seen().PickName, "Solaris Night");
     CHECK((screen.Seen().PickPlayers == Rows{"BOB"}));
-    CHECK((screen.Seen().PickLines == Rows{"Public"}));
+    CHECK((screen.Seen().PickLines == Rows{"Public, hosted in N. America"}));
     CHECK(screen.Seen().CanJoin);
     PickNamed(screen, "Bunker");
     CHECK((screen.Seen().PickLines == Rows{"Needs a password"}));
@@ -441,6 +443,50 @@ TEST_CASE_ISOLATED("game: INTERNET lists MechCommander Online's rooms with the s
     CHECK(!MCMcoRooms::Now().Seen().Room.has_value());
     CHECK_EQ(screen.Seen().Rows.size(), size_t{4});
     CHECK(OnInternet());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a player name MCO refuses as another's is said on INTERNET, once, its box typed in again; another
+/// typed there, and the box left, lists MCO's rooms with no more asked. Not asked with while it's being typed: MCO keeps
+/// each name it's asked with for the player who asked.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET says a player name taken in MechCommander Online, and lists its rooms under another")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCStandIns standIns;
+    standIns.Mco.TakeName("FALCON");
+    REQUIRE(MCTestGame::StartLogistics());
+    SaveUserName("FALCON");
+    MCGamesScreen& screen = OpenInternet();
+    standIns.List.Send(BobsListing());
+    REQUIRE(SettleUntil([] { return !DialogText().empty(); }));
+    CHECK_EQ(DialogText(),
+             std::string("The name FALCON is taken in MechCommander Online. Type another to see its rooms "
+                         "and have yours listed there."));
+    CHECK_EQ(screen.Seen().Rows.size(), size_t{1});
+    Shot("mco internet name taken");
+    MCRmlDialogs::Dialog()->PressMain();
+    REQUIRE(SettleUntil([] { return DialogText().empty(); }));
+
+    Rml::Element* name = MCTestGuest::ElementOf(screen, "name");
+    REQUIRE(name != nullptr);
+    CHECK(name->GetContext()->GetFocusElement() == name);
+    MCTestGuest::RealType("47");
+    Settle();
+    CHECK_EQ(screen.PlayerName(), std::string("FALCON47"));
+    CHECK_EQ(standIns.Mco.LastFields("register_peer")["username"], std::string("FALCON"));
+    CHECK(DialogText().empty());
+
+    Rml::Element* code = MCTestGuest::ElementOf(screen, "code");
+    REQUIRE(code != nullptr);
+    MCTestGuest::RealClickOn(*code);
+    REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 4; }));
+    CHECK_EQ(standIns.Mco.LastFields("register_peer")["username"], std::string("FALCON47"));
+    CHECK(DialogText().empty());
 }
 
 /// <summary>
@@ -960,8 +1006,8 @@ TEST_CASE_ISOLATED("game: INTERNET's MechCommander Online rooms wait for the ser
     // The wait over: MCO's rooms alone.
     REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 3; }));
     CHECK(std::chrono::steady_clock::now() - opened >= MCGamesList::McoListWait);
-    CHECK((screen.Seen().Rows ==
-           Rows{"Solaris Night | 2/6 |  | Open", "Bunker | 1/4 |  | Locked", "Night raid | 3/6 |  | In battle"}));
+    CHECK((screen.Seen().Rows == Rows{"Solaris Night | 2/6 | N. America | Open", "Bunker | 1/4 |  | Locked",
+                                      "Night raid | 3/6 |  | In battle"}));
     Shot("mco internet 10 past the wait");
 
     // The list comes: its game, and Solaris Night gone as its game's copy.
@@ -2703,4 +2749,82 @@ TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an
     standIns.List.Send(listing(MCFakeGames::GameCode));
     REQUIRE(SettleUntil([&] { return joinAsked(MCFakeGames::GameCode); }));
     CHECK(!joinAsked(EarlyCode));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a game hosted from INTERNET whose player name is another's in MCO says so in its own chat, once,
+/// however often it's asked for again.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: an internet game's host whose name is taken in MechCommander Online is told in its room's chat")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    SaveUserName("ANN");
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    standIns.Mco.TakeName("FALCON");
+    screen.SetPlayerName("FALCON");
+    HostFrom(screen);
+    constexpr std::string_view Said =
+        "Your player name is taken in MechCommander Online, so this room isn't listed there. Leave and type another.";
+    REQUIRE(SettleUntil([&] { return ChatLinesWith(Said) == 1; }));
+    Shot("mco internet host's name taken");
+    const size_t asked = standIns.Mco.Asked("register_peer");
+    MCMcoSeats::RehostDueForTests();
+    REQUIRE(SettleUntil([&] { return standIns.Mco.Asked("register_peer") > asked; }));
+    Settle();
+    CHECK_EQ(ChatLinesWith(Said), size_t{1});
+
+    // As it says: LEAVE, another name, and hosted again: the room is there, the last one's refusal not said of it.
+    RoomScreen()->PressLeave();
+    REQUIRE(SettleUntil([] { return OnInternet(); }));
+    screen.SetPlayerName("HAWK");
+    HostFrom(screen);
+    REQUIRE(!OwnMcoRoom(standIns.Mco).empty());
+    Settle();
+    CHECK_EQ(ChatLinesWith(Said), size_t{0});
+}
+
+/// <summary>
+/// Port fix (Redux HD): a kept guest's name MCO now refuses, and the name box emptied and left: MCO isn't asked again and
+/// again under the name kept. Red before: a request each time it answered.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: INTERNET with no player name typed doesn't keep asking MechCommander Online under a refused one")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    SaveUserName("FALCON");
+    OpenWithRooms(standIns.List, 4).Back();
+    REQUIRE(SettleUntil([] { return !OnInternet(); }));
+    standIns.Mco.TakeName("FALCON");
+    MCGamesScreen& screen = OpenInternet();
+    standIns.List.Send(BobsListing());
+    REQUIRE(SettleUntil([] { return !DialogText().empty(); }));
+    screen.SetPlayerName("");
+    MCRmlDialogs::Dialog()->PressMain();
+    REQUIRE(SettleUntil([] { return DialogText().empty(); }));
+    Rml::Element* code = MCTestGuest::ElementOf(screen, "code");
+    REQUIRE(code != nullptr);
+    MCTestGuest::RealClickOn(*code);
+    const size_t asked = standIns.Mco.Asked("register_peer");
+
+    for (int32_t i = 0; i < 5; i++)
+    {
+        Settle();
+    }
+
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), asked);
 }

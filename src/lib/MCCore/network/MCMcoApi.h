@@ -86,6 +86,8 @@ namespace MCMcoApi
     inline constexpr std::string_view ActiveDeviceCode = "active_device";
     inline constexpr std::string_view PeerExpiredCode = "peer_expired";
     inline constexpr std::string_view InvalidResponseCode = "invalid_response";
+    /// <summary>Port-only (Redux HD): a guest's name another player has had (HTTP 409).</summary>
+    inline constexpr std::string_view NameTakenCode = "player_name_in_use";
 
     /// <summary>What MCO refused, or why it couldn't be asked.</summary>
     struct MCError
@@ -156,6 +158,8 @@ namespace MCMcoApi
         /// <summary>A Redux room's build ("official-0.2.1.61") and its content's fingerprint.</summary>
         std::string EngineBuild;
         std::string EngineContent;
+        /// <summary>Port-only (Redux HD): its host's continent, as our games service's ("EU"), when MCO says.</summary>
+        std::string HostRegion;
         int32_t Players = 0;
         int32_t MaxPlayers = 0;
         bool InGame = false;
@@ -300,6 +304,34 @@ namespace MCMcoApi
         bool operator==(const MCHostRequest&) const = default;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): what an HD room's poll asks a ping for: the player's seat in the room (its
+    /// <see cref="JoinOrder"/>), and the relay it's measured to.
+    /// </summary>
+    struct MCRoomPingScope
+    {
+        std::string RoomId;
+        int64_t JoinOrder = 0;
+        std::string Host;
+        uint16_t Port = 0;
+        bool operator==(const MCRoomPingScope&) const = default;
+    };
+
+    /// <summary>The ping asked for, and its number: the next once MCO has one told.</summary>
+    struct MCRoomPingOffer
+    {
+        MCRoomPingScope Scope;
+        int64_t NextSequence = 0;
+        bool operator==(const MCRoomPingOffer&) const = default;
+    };
+
+    /// <summary>A ping measured for <see cref="Offer"/>; no round trip: the relay didn't answer.</summary>
+    struct MCRoomPingReport
+    {
+        MCRoomPingOffer Offer;
+        std::optional<MCMilliseconds> RoundTrip;
+    };
+
     /// <summary>A room as one poll found it.</summary>
     struct MCRoomState
     {
@@ -328,6 +360,8 @@ namespace MCMcoApi
         bool Stale = false;
         /// <summary>Port-only (Redux HD), as MCO's launcher 4.0.6.9: the room's host request, when the poll gives one.</summary>
         std::optional<MCHostRequest> HostRequest;
+        /// <summary>Port-only (Redux HD): the ping an HD room's poll asks for; none when it asks for none.</summary>
+        std::optional<MCRoomPingOffer> RoomPing;
     };
 
     /// <summary>A form's fields, in order.</summary>
@@ -495,7 +529,8 @@ namespace MCMcoApi
         /// </summary>
         MCResult<MCRoomState> RoomPoll(MCPeer& peer, MCSeat& seat, std::string_view matchSession = {},
                                        bool matchRunning = false,
-                                       std::optional<MCMilliseconds> relayRoundTrip = std::nullopt);
+                                       std::optional<MCMilliseconds> relayRoundTrip = std::nullopt,
+                                       MCOptionalRef<const MCRoomPingReport> roomPing = std::nullopt);
 
         /// <summary>
         /// Says <paramref name="text"/> in the room <paramref name="peer"/> is in (send_message), with

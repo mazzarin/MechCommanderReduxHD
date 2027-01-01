@@ -57,6 +57,11 @@ namespace
     constexpr MCMcoApi::MCMilliseconds LatencyLeast{0.1};
     constexpr MCMcoApi::MCMilliseconds LatencyMost{3000.0};
     constexpr std::string_view LatencyAskedField = "redux_latency_reporting";
+    // Port-only (Redux HD): room_poll's room ping (an HD room's, while it waits): what it asks for, and a relay that
+    // didn't answer.
+    constexpr std::string_view RoomPingProtocol = "2";
+    constexpr std::string_view RoomPingField = "room_ping";
+    constexpr std::string_view RoomPingFailed = "failed";
     constexpr std::string_view HostFlag = "1";
     constexpr std::string_view ReadyFlag = "1";
     /// <summary>The room's messages a poll asks for at once, as the launcher asks.</summary>
@@ -328,6 +333,7 @@ namespace
                 .Engine = TextOf(room, "engine", GoldEngine),
                 .EngineBuild = TextOf(room, "engine_build"),
                 .EngineContent = TextOf(room, "engine_content"),
+                .HostRegion = TextOf(room, "host_region"),
                 .Players = CountOf(NumberOf(room, "player_count", listed)),
                 .MaxPlayers = CountOf(NumberOf(room, "max_players", DefaultMaxPlayers)),
                 .InGame = FlagOf(room, "in_game"),
@@ -373,6 +379,61 @@ namespace
         return found;
     }
 
+    /// <summary>A round trip as MCO reads a ping's milliseconds: LatencyLeast at the least.</summary>
+    std::string LatencyText(MCMcoApi::MCMilliseconds roundTrip)
+    {
+        return std::format("{:.3f}", std::max(roundTrip, LatencyLeast).count());
+    }
+
+    /// <summary>
+    /// Whether <paramref name="host"/> and <paramref name="port"/> are a relay's: a name (as .NET's Uri.CheckHostName calls
+    /// one DNS's: its labels letters, digits and hyphens, none empty, more than one, and not an address's four numbers)
+    /// and a port the launcher takes.
+    /// </summary>
+    bool IsRelay(std::string_view host, int64_t port)
+    {
+        const bool labelsWhole =
+            !host.empty() && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..");
+        const bool named =
+            labelsWhole && host.contains('.') &&
+            std::ranges::all_of(host, [](char c)
+                                { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '.' || c == '-'; }) &&
+            !std::ranges::all_of(host,
+                                 [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0 || c == '.'; });
+        return named && port >= MCMcoApi::RelayPortLeast && port <= PortMost;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the ping <paramref name="poll"/> asks for of <paramref name="seat"/>'s room; none when it
+    /// asks for none, or for another room's or of no relay.
+    /// </summary>
+    std::optional<MCMcoApi::MCRoomPingOffer> RoomPingFrom(const Json& poll, const MCMcoApi::MCSeat& seat)
+    {
+        const auto asked = poll.find(RoomPingField);
+
+        if (asked == poll.end() || !asked->is_object())
+        {
+            return std::nullopt;
+        }
+
+        const int64_t port = NumberOf(*asked, "port", 0);
+        MCMcoApi::MCRoomPingOffer offer{.Scope = {.RoomId = TextOf(*asked, "room_id"),
+                                                  .JoinOrder = NumberOf(*asked, "seat", 0),
+                                                  .Host = TextOf(*asked, "host")},
+                                        .NextSequence = NumberOf(*asked, "next_sequence", 0)};
+
+        if (!MCMcoApi::IsHex(seat.RoomId, MCMcoApi::ClientIdDigits) ||
+            !MCMcoApi::SameId(offer.Scope.RoomId, seat.RoomId) || offer.Scope.JoinOrder <= 0 ||
+            (seat.JoinOrder > 0 && offer.Scope.JoinOrder != seat.JoinOrder) || offer.NextSequence <= 0 ||
+            !IsRelay(offer.Scope.Host, port))
+        {
+            return std::nullopt;
+        }
+
+        offer.Scope.Port = static_cast<uint16_t>(port);
+        return offer;
+    }
+
     /// <summary>
     /// A match as the host's create_session or a guest's start_signal gives it, held to what the launcher takes (its
     /// StartAsync): the Redux engine's protocol, 32-hex session and room, a relay named by DNS on a port it allows.
@@ -401,19 +462,7 @@ namespace
             return refused("The match has no session.");
         }
 
-        // A name (as .NET's Uri.CheckHostName calls one DNS's): its labels letters, digits and hyphens, none empty, more
-        // than one, and not an address's four numbers.
-        const std::string_view host = match.RelayHost;
-        const bool labelsWhole =
-            !host.empty() && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..");
-        const bool named =
-            labelsWhole && host.contains('.') &&
-            std::ranges::all_of(host, [](char c)
-                                { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '.' || c == '-'; }) &&
-            !std::ranges::all_of(host,
-                                 [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0 || c == '.'; });
-
-        if (!named || port < MCMcoApi::RelayPortLeast || port > PortMost)
+        if (!IsRelay(match.RelayHost, port))
         {
             return refused("The match's relay isn't one.");
         }
@@ -1220,7 +1269,8 @@ namespace MCMcoApi
     }
 
     MCResult<MCRoomState> MCService::RoomPoll(MCPeer& peer, MCSeat& seat, std::string_view matchSession,
-                                              bool matchRunning, std::optional<MCMilliseconds> relayRoundTrip)
+                                              bool matchRunning, std::optional<MCMilliseconds> relayRoundTrip,
+                                              MCOptionalRef<const MCRoomPingReport> roomPing)
     {
         MCFields extra = {{"room", seat.Room}};
 
@@ -1234,6 +1284,26 @@ namespace MCMcoApi
                                    {"mention_cursor", std::string(Zero)},
                                    {"is_ready", seat.Ready ? std::string(ReadyFlag) : std::string(Zero)}});
 
+        // Port-only (Redux HD): an HD room's ping: that this game tells one, and the one measured.
+        if (seat.Engine == ReduxHdEngine)
+        {
+            extra.emplace_back("room_ping_protocol", RoomPingProtocol);
+
+            if (roomPing)
+            {
+                const MCRoomPingScope& scope = roomPing->get().Offer.Scope;
+                const std::optional<MCMilliseconds>& took = roomPing->get().RoundTrip;
+                extra.insert(extra.end(),
+                             {{"room_ping_id", scope.RoomId},
+                              {"room_ping_seat", std::to_string(scope.JoinOrder)},
+                              {"room_ping_sequence", std::to_string(roomPing->get().Offer.NextSequence)},
+                              {"room_ping_relay", std::format("{}:{}", scope.Host, scope.Port)},
+                              took && *took <= LatencyMost
+                                  ? std::pair<std::string, std::string>("room_ping_ms", LatencyText(*took))
+                                  : std::pair<std::string, std::string>("room_ping_result", RoomPingFailed)});
+            }
+        }
+
         if (IsHex(matchSession, ClientIdDigits))
         {
             extra.insert(extra.end(),
@@ -1243,12 +1313,11 @@ namespace MCMcoApi
             // Port-only (Redux HD): the game in the match, its round trip to the relay told as its ping.
             if (matchRunning && relayRoundTrip && *relayRoundTrip <= LatencyMost)
             {
-                extra.insert(extra.end(),
-                             {{"latency_protocol", std::string(LatencyProtocol)},
-                              {"latency_metric", std::string(LatencyMetric)},
-                              {"latency_relay", std::string(LatencyRelay)},
-                              {"latency_session", std::string(matchSession)},
-                              {"latency_ms", std::format("{:.3f}", std::max(*relayRoundTrip, LatencyLeast).count())}});
+                extra.insert(extra.end(), {{"latency_protocol", std::string(LatencyProtocol)},
+                                           {"latency_metric", std::string(LatencyMetric)},
+                                           {"latency_relay", std::string(LatencyRelay)},
+                                           {"latency_session", std::string(matchSession)},
+                                           {"latency_ms", LatencyText(*relayRoundTrip)}});
             }
         }
 
@@ -1322,6 +1391,11 @@ namespace MCMcoApi
                 state.GoneWhy = TextOf(*reason, "kind");
                 state.GoneBy = NameOf(*reason, "by");
             }
+        }
+
+        if (!state.Gone && seat.Engine == ReduxHdEngine)
+        {
+            state.RoomPing = RoomPingFrom(object, seat);
         }
 
         if (const auto start = object.find("start_signal"); start != object.end() && start->is_object())

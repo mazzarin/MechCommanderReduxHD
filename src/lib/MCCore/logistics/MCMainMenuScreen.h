@@ -29,6 +29,9 @@ enum class MCMainPanel : uint8_t
 class MCMainMenuScreen final : public MCRmlScreen
 {
 public:
+    /// <summary>Port-only (Redux HD): --open-update: the main menu opens UPDATE by itself, once, as it first shows.</summary>
+    static bool OpensUpdate;
+
     explicit MCMainMenuScreen(MCMainPanel panel);
     ~MCMainMenuScreen() override;
 

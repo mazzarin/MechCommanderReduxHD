@@ -30,6 +30,7 @@
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCDriverNotice.h"
+#include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMods.h"
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
@@ -100,6 +101,8 @@ namespace
         bool EvenIfRunning = false;
         /// <summary>--get-content: the content a first start gets comes, and the game doesn't start (the Windows setup's).</summary>
         bool GetContent = false;
+        /// <summary>--open-update: the game opens on UPDATE, past the intro movies (a launcher's "update Redux HD").</summary>
+        bool OpenUpdate = false;
         /// <summary>--report: where --remove-content says why it failed (the uninstaller shows it); empty, nowhere.</summary>
         std::filesystem::path ReportFile;
         /// <summary>--campaign: the fan campaign the start plays (main/MCFanCampaign.h); without it, the game's own data.</summary>
@@ -119,6 +122,7 @@ namespace
     constexpr int ContentNotRemovedCode = 1;
     constexpr int CopyRunningCode = 2;
     constexpr std::string_view GetContentOption = "--get-content";
+    constexpr std::string_view OpenUpdateOption = "--open-update";
 
     /// <summary>What the game's messages are titled: its name.</summary>
     constexpr std::string_view MessageTitle = MCReportTitle;
@@ -153,6 +157,7 @@ namespace
         "  -d, --data     - The MechCommander Gold install; without it, or when it has no\n"
         "                   SYSTEM.CFG, the current folder, then the executable's folder;\n"
         "                   without any, the folder chosen last time or found, else ask.\n"
+        "  --open-update  - Open on UPDATE, which looks for a newer version, past the intro\n"
         "  --get-content  - Download the game's files into the install (or the --data\n"
         "                   folder) as its first start does, in the same window, and quit\n"
         "                   without starting the game: exit code 0 once they're in place\n"
@@ -610,6 +615,10 @@ namespace
             else if (arg == GetContentOption)
             {
                 options.GetContent = true;
+            }
+            else if (arg == OpenUpdateOption)
+            {
+                options.OpenUpdate = true;
             }
             else if (arg == "--help" || arg == "-h")
             {
@@ -1171,7 +1180,12 @@ int main(int argc, char** argv)
     }
 
     // Port-only (SPEC-menus.md's "The intro movies"): a start the game made itself (RESTART) skips the intro movies.
-    MCIntroNote::SkipIntro = MCIntroNote::TakeAtStart(options->UserFolder, MCRejoinNote::Now());
+    const bool restarted = MCIntroNote::TakeAtStart(options->UserFolder, MCRejoinNote::Now());
+    // --open-update asks for UPDATE once: a RESTART into an update starts the game with the same words, its intro note or
+    // its rejoin note (taken above) saying so. A lobby's game plays.
+    const bool opensUpdate = options->OpenUpdate && !restarted && !StartsInLobby(options->GameCommandLine);
+    MCIntroNote::SkipIntro = restarted || opensUpdate;
+    MCMainMenuScreen::OpensUpdate = opensUpdate;
 
     // A build that updates its content carries the root keys.
     std::vector<MCSignedFile::MCPublicKey> rootKeys = BuildRootKeys();

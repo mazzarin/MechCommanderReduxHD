@@ -1114,6 +1114,9 @@
     <ClCompile Include="network\MCMcoRelay.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMcoRoomPing.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMcoRooms.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -3187,6 +3190,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMcoRelay.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoRoomPing.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMcoRooms.h">

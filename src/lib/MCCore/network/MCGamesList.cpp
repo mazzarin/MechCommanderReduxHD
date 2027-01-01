@@ -330,6 +330,16 @@ bool MCGamesList::KeepMcoLobby()
     return true;
 }
 
+void MCGamesList::AskMcoAgain(std::string guestName)
+{
+    _GuestName = std::move(guestName);
+
+    if (_McoLobby && MCMcoRooms::Available())
+    {
+        MCMcoRooms::Now().OpenLobby(_GuestName);
+    }
+}
+
 void MCGamesList::Retry()
 {
     if (!_Open)
@@ -578,6 +588,7 @@ std::vector<MCListedGame> MCGamesList::McoGames() const
                                      .Name = MCMcoApi::RoomShown(room.Name),
                                      .Players = {MCMcoApi::Printable(room.Host)},
                                      .Max = room.MaxPlayers,
+                                     .Region = std::string(MCRegionName(room.HostRegion)),
                                      .InBattle = room.InGame || room.AdmissionClosed,
                                      .McoRoom = room.RoomId,
                                      .Locked = room.Locked,

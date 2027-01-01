@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "main/MCTelemetry.h"
 #include "logistics/MCMainMenuScreen.h"
+#include "gui/MCScreenFlow.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCMainMenuModel.h"
@@ -13,6 +14,7 @@
 #include "logistics/MCUpdateScreen.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
+#include "main/MCUpdater.h"
 #include "network/MCInternetLobby.h"
 #include "network/MCMultiPlayer.h"
 #include "save/MCMissionSave.h"
@@ -408,6 +410,8 @@ void MCMainMenuScreen::RefreshFoot()
     }
 }
 
+bool MCMainMenuScreen::OpensUpdate = false;
+
 void MCMainMenuScreen::OnFrame()
 {
     RefreshFoot();
@@ -447,6 +451,17 @@ void MCMainMenuScreen::OnFrame()
 
     if (_Panel != MCMainPanel::Main)
     {
+        return;
+    }
+
+    // Port-only (Redux HD): --open-update. Kept until UPDATE opens: a change of screens under way refuses it, and a
+    // notice over the menu is answered first. A build with no updater has nothing to show there.
+    if (OpensUpdate && MCUpdater::Available() && MCMainMenuScreens::MainOnTop() &&
+        MCScreenFlow::Shown() == MCMenuScreens::Main() && MCScreenFlow::Open(MCMenuScreens::Update()))
+    {
+        OpensUpdate = false;
+        // The start's look may be over, or have passed a version the player skipped: UPDATE looks again, and says so.
+        MCUpdater::LookNow();
         return;
     }
 

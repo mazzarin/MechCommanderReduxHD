@@ -8,6 +8,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
@@ -312,4 +313,43 @@ TEST_CASE_ISOLATED("game: UPDATE opens remade through the flow: INSTALL, the dow
     CHECK(!MCRemadeTest::Visible(*update, "act"));
     REQUIRE(MCRemadeTest::Press(*update, "back"));
     CheckOnMainMenu();
+}
+
+/// <summary>
+/// Port-only (Redux HD): --open-update: the main menu opens UPDATE by itself as it first shows, which looks for a newer
+/// version and offers it as ever; BACK is the main menu, and it isn't opened again.
+/// </summary>
+TEST_CASE_ISOLATED("game: --open-update opens UPDATE once, which looks for a newer version and waits for INSTALL")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    MCFakeUpdater updater;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    MCMainMenuScreen::OpensUpdate = true;
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    RunFrames(SettleFrames);
+    RunWhileChanging();
+    const std::vector<MCScreenId> onUpdate = {MCMenuScreens::Main(), MCMenuScreens::Update()};
+    REQUIRE(StackNow() == onUpdate);
+    CHECK(!MCMainMenuScreen::OpensUpdate);
+    // The start's look, and UPDATE's own.
+    CHECK_EQ(updater.Log->Checks.size(), size_t{2});
+    std::shared_ptr<MCUpdateScreen> update = MCRemadeTest::OnTop<MCUpdateScreen>();
+    REQUIRE(update != nullptr);
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), "Looking for an update.");
+    MCScreenInput::SaveWindowShot("update by open-update, looking");
+    MCUpdater::Found(std::string(NewVersion), std::string(Notes));
+    RunFrames(SettleFrames);
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), "A newer version is out.");
+    CHECK(MCRemadeTest::Visible(*update, "act"));
+    CHECK(updater.Log->Answers.empty());
+    REQUIRE(MCRemadeTest::Press(*update, "back"));
+    RunWhileChanging();
+    RunFrames(SettleFrames);
+    CHECK(StackNow() == std::vector{MCMenuScreens::Main()});
 }
