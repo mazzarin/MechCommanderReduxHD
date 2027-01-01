@@ -27,6 +27,7 @@
 #include "mission/MCScenario.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
 #include "object/MCBattleMech.h"
@@ -1062,6 +1063,12 @@ auto MCTacticalInterface::CallUnitStrike(MCOptionalRef<MCGameObject> caller, int
     {
         SDL_Log("CallUnitStrike: strike %d with no side, off the map or at no delay it can have left undone",
                 strikeType);
+        return;
+    }
+
+    if (!MultiPlayer()->PlayersLacking(MCMatchFeature::UnitStrikes).empty())
+    {
+        SDL_Log("CallUnitStrike: strike %d left undone: a player's game is an earlier one", strikeType);
         return;
     }
 

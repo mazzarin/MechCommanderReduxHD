@@ -5483,7 +5483,8 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
              MCMatchFeature::Supported &
                  ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus |
                    MCMatchFeature::HitsInOrder | MCMatchFeature::CoopChanges | MCMatchFeature::TeamsBySlots |
-                   MCMatchFeature::CoopLances | MCMatchFeature::CoopRoster | MCMatchFeature::CoopTrades));
+                   MCMatchFeature::CoopLances | MCMatchFeature::CoopRoster | MCMatchFeature::CoopTrades |
+                   MCMatchFeature::UnitStrikes));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
@@ -8359,6 +8360,8 @@ TEST_CASE_ISOLATED("game: a unit's own strike in a match lands on every game and
     constexpr int32_t Seconds = 6;
     // What orders.abx's TACTIC_CALL_STRIKE calls: 508, a small one of the Clans'.
     constexpr int32_t SpottersStrike = 508;
+    constexpr uint32_t HostId = 1;
+    constexpr uint32_t EarlierId = 7;
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCMover> unit = GetMoverFromPartId(LanceMech);
     REQUIRE(unit != nullptr);
@@ -8411,6 +8414,8 @@ TEST_CASE_ISOLATED("game: a unit's own strike in a match lands on every game and
     };
 
     const MineGame match;
+    match.Game->SessionManager = std::make_unique<MCSessionManager>(MultiPlayerAppGuid);
+    match.Game->SessionManager->MyPlayerID = HostId;
     const auto sent = [&match]
     {
         std::vector<uint32_t> chunks = std::exchange(match.Game->WorldStateChunks, {});
@@ -8439,6 +8444,14 @@ TEST_CASE_ISOLATED("game: a unit's own strike in a match lands on every game and
     match.Game->IsServer = false;
     call(here, true);
     match.Game->IsServer = true;
+    // Nor with an earlier build there, which would take it for the player's.
+    const auto earlier = std::make_shared<MCFidpPlayer>(EarlierId, DPNAME{"ANN", "ANN"}, 0);
+    earlier->HasPlayerNumber = true;
+    match.Game->SessionManager->Players.push_back(earlier);
+    call(here, true);
+    match.Game->PlayerFeatures[earlier->Id] = MCMatchFeature::Supported & ~MCMatchFeature::UnitStrikes;
+    call(here, true);
+    match.Game->PlayerFeatures[earlier->Id] = MCMatchFeature::Supported;
     CHECK(strikes().empty());
     CHECK(sent().empty());
 

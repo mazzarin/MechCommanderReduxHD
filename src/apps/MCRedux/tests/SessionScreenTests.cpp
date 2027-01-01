@@ -3474,17 +3474,18 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0xf6cbfda577c35958; with 0xffffff, before EditorOrders, Ann's 0x11e50b91a92e1f87 and Cal's
     // 0x9a6d40e9c0199129; with 0x1ffffff, before CoopPackages, Ann's 0x7eca6ba0a377231e and Cal's
     // 0xaf5d93cc5b8ec084; with 0x3ffffff, before CoopTrades, Ann's 0xea436eaec276bf5c and Cal's
-    // 0xaa9d1727618cf2da: the same messages but for those bits. Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started its game (before, Ann's
+    // 0xaa9d1727618cf2da; with 0x7ffffff, before UnitStrikes, Ann's 0x6ac11513f27cf508 and Cal's
+    // 0x242fb1c4ce65fade: the same messages but for those bits. Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started its game (before, Ann's
     // 0x4e29914d75c46e6f without them). Port-only (Redux HD): the players' rules (50) once more
     // just before START (40), for every game to start by the same (before, Ann's 0x2cc1dd15852e0f35 without them; with
     // them and 0x9ffff, 0x43abdc3e21b14284).
     constexpr std::array<uint16_t, 49> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7, 7,  41,  7,  41, 43, 43,
                                                    37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7, 42, 49,  41, 41, 44, 44,
                                                    43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5, 13, 260, 50, 40};
-    constexpr uint64_t AnnDigest = 0x6ac11513f27cf508ull;
+    constexpr uint64_t AnnDigest = 0x799ee33091d2f899ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x242fb1c4ce65fadeull;
+    constexpr uint64_t CalDigest = 0xac3341cb29f60adbull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -4731,12 +4732,13 @@ TEST_CASE_ISOLATED(
     // 0x7fffff, before Disasters, 0xacd41e5c17574bb1, and shown twice 0x376f7f8ffd162a24; with 0xffffff, before
     // EditorOrders, 0x8539532e18526bf0, and shown twice 0x7dd00d4424e69d25; with 0x1ffffff, before CoopPackages,
     // 0x1842d44dc85c3a5d, and shown twice 0x5831f61a618686b8; with 0x3ffffff, before CoopTrades, 0x2e05ccc74ae0a40b, and
-    // shown twice 0x580162650f17fd0e).
+    // shown twice 0x580162650f17fd0e; with 0x7ffffff, before UnitStrikes, 0xfeb5bde66639d3af, and shown twice
+    // 0x808e7c7275cb40c2).
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 17> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigest = 0xfeb5bde66639d3afull;
+    constexpr uint64_t CatDigest = 0xec6c1537e1ddf22aull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
@@ -4744,7 +4746,7 @@ TEST_CASE_ISOLATED(
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
     constexpr std::array<uint16_t, 29> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 42,
                                                              49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigestShownTwice = 0x808e7c7275cb40c2ull;
+    constexpr uint64_t CatDigestShownTwice = 0x127b7d00108a36a7ull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

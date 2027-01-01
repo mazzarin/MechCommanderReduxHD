@@ -803,7 +803,10 @@ protected:
     /// <summary>Builds a mech (with its pilot and inventory) from a deploy force message.</summary>
     std::shared_ptr<MCLogMech> AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployForce& force) const;
 
-    /// <summary>The profile of a deploy force message's vehicle: the one it says, else its name index's in the list.</summary>
+    /// <summary>
+    /// The profile of a deploy force message's vehicle: the one it says, else its name index's in the list, else the list's
+    /// first in its place, as this game has them; empty when it has none.
+    /// </summary>
     std::string_view VehicleProfileOf(const MCDeployForce& force) const;
 
     /// <summary>

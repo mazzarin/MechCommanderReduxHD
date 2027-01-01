@@ -742,15 +742,16 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // 0x67b94285b2e321a3 and 0x846c6e4e20332a09; with 0xffffff, before EditorOrders,
     // 0x69b6e8ce782ec260 and 0x470182ebd8323567; with 0x1ffffff, before CoopPackages, 0x80ed15fb08f916af and
     // 0x4cc9a88a6051c2f1; with 0x3ffffff, before CoopTrades, 0xddb455061e8c318d and
-    // 0xd54732ced1c82239: the same messages but for those bits.
+    // 0xd54732ced1c82239; with 0x7ffffff, before UnitStrikes, 0xc5d60c64620a9d19 and
+    // 0x678e9628bb2a9c11: the same messages but for those bits.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0xc5d60c64620a9d19ull;
+    constexpr uint64_t FirstDigest = 0x6334c813a49d7aa2ull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0x678e9628bb2a9c11ull;
+    constexpr uint64_t AgainDigest = 0x35e4880e52733493ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }

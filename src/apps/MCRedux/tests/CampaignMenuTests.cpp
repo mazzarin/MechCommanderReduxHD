@@ -11211,7 +11211,8 @@ TEST_CASE_ISOLATED("game: the campaign's screens are drawn by the graphics chip 
 /// <summary>
 /// OB-331 (fixed): another player's vehicle the net vehicle list has none for (a Mobile Artillery, "NULL" there), or has
 /// another for (an Ordnance Truck of index 0, an APC there), comes as itself by its profile's name. The index alone (an
-/// older build's) is left out where the list has none, which ended the game, and is the list's where it has one.
+/// older build's) is the list's where it has one; where it has none, which ended the game, or this game lacks the profile
+/// said, another vehicle stands in, so the games' units stay numbered alike.
 /// </summary>
 TEST_CASE_ISOLATED("game: another player's unlisted vehicle comes as itself, and one no list names ends no game")
 {
@@ -11239,14 +11240,14 @@ TEST_CASE_ISOLATED("game: another player's unlisted vehicle comes as itself, and
 
     REQUIRE(slot < MCDeploy::Slots);
     MCLogVehicleList stock;
-    const auto sent = [&](std::string_view profile, bool named)
+    const auto sent = [&](std::string_view profile, std::string_view said)
     {
         const std::shared_ptr<MCLogVehicle> vehicle = stock.AddVehicle(profile, false, false, false);
         CHECK_EQ(vehicle->StockProfile, std::string(profile));
         const MCDeployForce force{.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
                                   .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
                                   .NameIndex = static_cast<uint8_t>(vehicle->NameIndex),
-                                  .VehicleProfile = named ? std::string(profile) : std::string()};
+                                  .VehicleProfile = std::string(said)};
         GlobalLog()->HandleDeployForceMessage(bob.Id(), PackDeployForce(force));
         MCTestGame::RunFrame(FlowFrame);
         const std::shared_ptr<MCLogPart> shown = MCDeploy::SlotUnit(slot);
@@ -11258,11 +11259,14 @@ TEST_CASE_ISOLATED("game: another player's unlisted vehicle comes as itself, and
     for (const std::string_view profile : {MobileArtillery, OrdnanceTruck, ArmoredCarrier})
     {
         const MCTest::Scope named{std::string(profile)};
-        const auto [shown, own] = sent(profile, true);
+        const auto [shown, own] = sent(profile, profile);
         CHECK(!own.empty());
         CHECK_EQ(shown, own);
     }
 
-    CHECK_EQ(sent(MobileArtillery, false).first, std::string());
-    CHECK_EQ(sent(OrdnanceTruck, false).first, sent(ArmoredCarrier, false).first);
+    const std::string carrier = sent(ArmoredCarrier, "").first;
+    CHECK(!carrier.empty());
+    CHECK_EQ(sent(MobileArtillery, "").first, carrier);
+    CHECK_EQ(sent(MobileArtillery, "pv99999").first, carrier);
+    CHECK_EQ(sent(OrdnanceTruck, "").first, carrier);
 }

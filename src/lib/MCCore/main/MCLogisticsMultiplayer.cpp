@@ -82,9 +82,8 @@ namespace
     {
         MCFitIniFile file;
         std::string type;
-        return IsVehicleProfileName(name) && file.Open(GamePath(ProfilePath, name, ".fit")) == 0 &&
-               file.SeekBlock("Header") == 0 && ReadText(file, "FileType", 0x7f, type) &&
-               type == "GroundVehicleProfile";
+        return !name.empty() && file.Open(GamePath(ProfilePath, name, ".fit")) == 0 && file.SeekBlock("Header") == 0 &&
+               ReadText(file, "FileType", 0x7f, type) && type == "GroundVehicleProfile";
     }
 
     /// <summary>The group of a deploy message's side.</summary>
@@ -838,8 +837,10 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
                    force.PilotNameIndex < NetWarriorNames.size();
         }
 
-        // OB-331 (fixed): one the list has no vehicle for ("NULL") ended the original's game.
-        return coopVehicle != nullptr || HasVehicleProfile(VehicleProfileOf(force));
+        // A vehicle always comes, as another if need be (VehicleProfileOf): every game numbers the units by the slots
+        // filled, so one left out here would put this game's out of step with the others'.
+        return coopVehicle != nullptr || ((force.NameIndex < NetVehicleNames.size() || !force.VehicleProfile.empty()) &&
+                                          !VehicleProfileOf(force).empty());
     };
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in a co-op campaign the unit is
@@ -1860,8 +1861,23 @@ auto MCLogistics::AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployF
 
 auto MCLogistics::VehicleProfileOf(const MCDeployForce& force) const -> std::string_view
 {
-    return force.VehicleProfile.empty() ? NetListItem(NetVehicleNames, force.NameIndex)
-                                        : std::string_view(force.VehicleProfile);
+    const std::string_view listed = NetListItem(NetVehicleNames, force.NameIndex);
+
+    for (const std::string_view name : {std::string_view(force.VehicleProfile), listed})
+    {
+        if (HasVehicleProfile(name))
+        {
+            return name;
+        }
+    }
+
+    // OB-331 (fixed): one this game has no profile for ("NULL" in the list, from a build that doesn't say its name) ended
+    // the original's game: the list's first stands in.
+    const auto standIn = std::ranges::find_if(NetVehicleNames, HasVehicleProfile);
+    SDL_Log("MCLogistics: no profile here for another player's vehicle (name index %u, \"%s\"): %s stands in",
+            force.NameIndex, force.VehicleProfile.c_str(),
+            standIn != NetVehicleNames.end() ? standIn->c_str() : "nothing");
+    return standIn != NetVehicleNames.end() ? std::string_view(*standIn) : std::string_view();
 }
 
 auto MCLogistics::AddVehicleFromNetworkMessage(MCLogVehicleList& list, const MCDeployForce& force,

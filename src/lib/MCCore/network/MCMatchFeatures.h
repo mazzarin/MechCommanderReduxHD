@@ -194,6 +194,11 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t CoopTrades = 67108864;
     /// <summary>
+    /// No map's need: the build takes a strike a unit's script calls in a match as the unit's own (OB-332). A host calls
+    /// none with an earlier build there, which would take one of the player's strikes for it, or show none.
+    /// </summary>
+    inline constexpr uint32_t UnitStrikes = 134217728;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -203,11 +208,11 @@ namespace MCMatchFeature
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
     /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots,
-    /// co-op's lances, its mission's roster, co-op's fan campaigns, and its trades.
+    /// co-op's lances, its mission's roster, co-op's fan campaigns, its trades, and units' own strikes.
     /// </summary>
     inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech |
                                           McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots |
-                                          CoopLances | CoopRoster | CoopPackages | CoopTrades;
+                                          CoopLances | CoopRoster | CoopPackages | CoopTrades | UnitStrikes;
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its
