@@ -606,6 +606,7 @@ void MCMcoRooms::SignedIn(const MCMcoApi::MCSignIn& signIn, std::string peerToke
 {
     // A guest's profile made an account keeps its place in the lobby: registered again as the account.
     _InLobby = false;
+    _NameTaken.clear();
     _Waiting.reset();
     _Peer = {.ClientId = signIn.ClientId,
              .PeerToken = std::move(peerToken),
@@ -628,6 +629,7 @@ void MCMcoRooms::SignedIn(const MCMcoApi::MCSignIn& signIn, std::string peerToke
             seen.Busy = false;
             seen.Account = MCMcoAccount::SignedIn;
             seen.Username = signIn.Username;
+            seen.NameTaken.clear();
         });
 }
 
@@ -867,6 +869,7 @@ void MCMcoRooms::Forget()
     Wipe(_Peer.AccountToken);
     _Peer = {};
     _InLobby = false;
+    _NameTaken.clear();
     _Stock.clear();
     _StockAt = {};
     _StockFailed = 0;
@@ -1412,7 +1415,6 @@ void MCMcoRooms::DoHost(const std::string& name, int32_t maxPlayers, std::string
 
 void MCMcoRooms::HostBoth(MCMcoBoth both)
 {
-    _Battle = false;
     Post([this, asked = AsksBoth(), both = std::move(both)] mutable { DoHostBoth(std::move(both), asked); });
 }
 
@@ -2807,10 +2809,11 @@ void MCMcoRooms::PollRoom()
     // Port-only (Redux HD): the match's ping, told once with the game in it (told again after a poll that failed).
     const bool pinging = !_Silent && running && _Ping.has_value();
     // Port-only (Redux HD): an HD room's own ping, told while its player waits: a match has its own.
-    const bool playing = !session.empty() || _Battle;
+    // A quiet seat's player is in the host's game, not in MCO's room.
+    const bool waits = session.empty() && !_Silent;
     _RoomPing.Collect(Clock::now());
     const auto state = _Service->RoomPoll(_Peer, *_Seat, session, running, pinging ? _Ping : std::nullopt,
-                                          playing ? std::nullopt : _RoomPing.Due(Clock::now()));
+                                          waits && !_Battle ? _RoomPing.Due(Clock::now()) : std::nullopt);
 
     if (state && pinging)
     {
@@ -2870,8 +2873,7 @@ void MCMcoRooms::PollRoom()
     {
         const std::optional<MCMcoApi::MCRoomPingOffer>& asked = state->RoomPing;
         _RoomPing.Follow(
-            // A quiet seat's player is in the host's game, not in MCO's room.
-            _Silent ? std::nullopt : asked, playing || state->Start.has_value(),
+            _Silent ? std::nullopt : asked, !waits || _Battle || state->Start.has_value(),
             [dial = _Setup.Dial, asked]() -> std::optional<MCMcoApi::MCMilliseconds>
             {
                 const auto probed = MCMcoBridge::Probe(
@@ -3096,7 +3098,6 @@ void MCMcoRooms::DoStartBoth(bool battle)
 
 void MCMcoRooms::BothMatchOver()
 {
-    _Battle = false;
     Post(
         [this]
         {

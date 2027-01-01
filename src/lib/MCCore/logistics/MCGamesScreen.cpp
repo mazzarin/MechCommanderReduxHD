@@ -2000,7 +2000,8 @@ void MCGamesScreen::TendMco()
 
 void MCGamesScreen::TendMcoName()
 {
-    if (_McoNameTaken.empty() || _InRoom || _Join.Pending() || _McoWaiting || MCRmlDialogs::Shown())
+    if (_McoNameTaken.empty() || !_List.ListsMco() || _InRoom || _Join.Pending() || _McoWaiting ||
+        MCRmlDialogs::Shown())
     {
         return;
     }

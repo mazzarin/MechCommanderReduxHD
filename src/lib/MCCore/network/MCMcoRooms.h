@@ -456,10 +456,10 @@ public:
     /// <summary>The internet game's match is over (its scenario ended): MCO's session closed, the room waiting again.</summary>
     void BothMatchOver();
     /// <summary>
-    /// Port-only (Redux HD): the internet game's battle begins, MCO's match on or not: no room's ping until it's over
-    /// (<see cref="BothMatchOver"/>).
+    /// Port-only (Redux HD): whether the player is in an internet game's planning or battle, MCO's match on or not: no room's
+    /// ping meanwhile.
     /// </summary>
-    void BattleBegins() { _Battle = true; }
+    void SetBattle(bool on) { _Battle = on; }
     /// <summary>
     /// Port-only (Redux HD): the host's LET IN came to nothing, none of MCO's players let in having joined the game
     /// (MCMcoSeats::ArriveWait, or they all left MCO's room): MCO's match called off, the room waiting again, and LET IN
@@ -863,7 +863,7 @@ private:
     std::atomic<int> _JoinsAsked = 0;
     /// <summary>Port-only (Redux HD): how many internet games' rooms were asked for.</summary>
     std::atomic<uint64_t> _BothsAsked = 0;
-    /// <summary>Port-only (Redux HD): see <see cref="BattleBegins"/>.</summary>
+    /// <summary>Port-only (Redux HD): see <see cref="SetBattle"/>.</summary>
     std::atomic<bool> _Battle = false;
     /// <summary>Port-only (Redux HD): the internet game the room is (the host's), its description and seats told.</summary>
     std::optional<MCMcoBoth> _Both;

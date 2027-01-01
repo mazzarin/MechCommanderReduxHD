@@ -161,6 +161,8 @@ public:
     void SetGuestName(std::string name) { _GuestName = std::move(name); }
     /// <summary>Port-only (Redux HD): INTERNET: MCO's lobby asked again under <paramref name="guestName"/>, the last name refused.</summary>
     void AskMcoAgain(std::string guestName);
+    /// <summary>Port-only (Redux HD): INTERNET: whether MCO's rooms are asked for, as its switch and the service allow.</summary>
+    bool ListsMco() const { return _McoLobby; }
     /// <summary>Stops listening; the games stay as last heard.</summary>
     void Close();
     bool IsOpen() const { return _Open; }

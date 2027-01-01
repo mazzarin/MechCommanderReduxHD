@@ -1289,6 +1289,13 @@ void MCMcoSeats::Frame()
 
     const std::shared_ptr<MCMultiPlayer> game = InternetGame();
 
+    // Each menu frame, its planning's too: the battle then keeps the last one's.
+    if (MCMcoRooms::Available())
+    {
+        MCMcoRooms::Now().SetBattle(game != nullptr &&
+                                    (game->InLogistics || game->PrepareScenarioReceived || game->InMission));
+    }
+
     if (game == nullptr)
     {
         return;
@@ -2091,15 +2098,9 @@ bool MCMcoSeats::LetInFailed()
 void MCMcoSeats::MatchStarts()
 {
     if (const std::shared_ptr<MCMultiPlayer> game = InternetGame();
-        game != nullptr && game->SessionManager->IsHost && Host.Asked)
+        game != nullptr && game->SessionManager->IsHost && !Host.RoomId.empty())
     {
-        // Its room may come yet, asked for as the battle began.
-        MCMcoRooms::Now().BattleBegins();
-
-        if (!Host.RoomId.empty())
-        {
-            MCMcoRooms::Now().StartBoth(true);
-        }
+        MCMcoRooms::Now().StartBoth(true);
     }
 }
 

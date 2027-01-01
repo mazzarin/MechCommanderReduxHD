@@ -2976,14 +2976,25 @@ TEST_CASE("mco rooms: a player's room ping stops once the room's match is on")
     guest.Sit(OnlyRoom(mco), "Steel Rain", 6, "K7QF");
     REQUIRE(Within(HeardMs, [&] { return host.Seen().Room && host.Seen().Room->Players.size() == 2; }));
     REQUIRE(Within(HeardMs, [&] { return mco.RoomPings().size() >= 2; }));
+    const auto quiet = [&]
+    {
+        // The polls under way as it started.
+        std::this_thread::sleep_for(PollMost * 2);
+        const size_t told = mco.RoomPings().size();
+        const size_t polled = mco.Asked("room_poll");
+        return Within(HeardMs, [&] { return mco.Asked("room_poll") >= polled + 6; }) && mco.RoomPings().size() == told;
+    };
+
+    // The internet game in its battle with no match of MCO's (its room came late), and back in the room.
+    host.SetBattle(true);
+    CHECK(quiet());
+    host.SetBattle(false);
+    const size_t before = mco.RoomPings().size();
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomPings().size() > before; }));
+
     host.StartBoth(false);
     REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::Playing; }));
-    // The polls under way as it started.
-    std::this_thread::sleep_for(PollMost * 2);
-    const size_t told = mco.RoomPings().size();
-    const size_t polled = mco.Asked("room_poll");
-    REQUIRE(Within(HeardMs, [&] { return mco.Asked("room_poll") >= polled + 6; }));
-    CHECK_EQ(mco.RoomPings().size(), told);
+    CHECK(quiet());
 }
 
 /// <summary>
