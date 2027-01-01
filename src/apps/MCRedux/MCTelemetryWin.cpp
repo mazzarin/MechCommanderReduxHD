@@ -923,8 +923,14 @@ namespace
                 return {};
             }
 
+            // A function may have made room on the stack and not used it yet: the page that grows the stack, touched from
+            // another thread, would end the game instead (Chromium's sampler leaves such a one alone too).
+            MEMORY_BASIC_INFORMATION page{};
+
             if (GetThreadContext(_Game, &context) != FALSE && context.Rsp < _GameStackTop &&
-                (_GameStackTop - context.Rsp) / sizeof(DWORD64) <= _GameStackWords)
+                (_GameStackTop - context.Rsp) / sizeof(DWORD64) <= _GameStackWords &&
+                VirtualQuery(reinterpret_cast<const void*>(context.Rsp), &page, sizeof(page)) != 0 &&
+                page.State == MEM_COMMIT && (page.Protect & PAGE_GUARD) == 0)
             {
                 words = (_GameStackTop - context.Rsp) / sizeof(DWORD64);
                 std::memcpy(_GameStack.get(), reinterpret_cast<const void*>(context.Rsp), words * sizeof(DWORD64));
