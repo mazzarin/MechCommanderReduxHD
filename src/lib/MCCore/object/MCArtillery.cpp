@@ -14,6 +14,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtilleryType.h"
 #include "object/MCCameraDrone.h"
@@ -604,6 +605,14 @@ auto MCArtillery::SetJustCreated() -> void
         else if (Alignment == 1)
         {
             SetSensorData(InnerSphereTeam(), -1.0f, -1.0f);
+        }
+
+        // Port-only (Redux HD): the match map's third side's, which the original had none of.
+        else if (const std::shared_ptr<MCTeam> third =
+                     Alignment == MCRenegadesAlignment ? TeamById(MCRenegadesAlignment) : nullptr;
+                 third != nullptr)
+        {
+            SetSensorData(third, -1.0f, -1.0f);
         }
     }
 }

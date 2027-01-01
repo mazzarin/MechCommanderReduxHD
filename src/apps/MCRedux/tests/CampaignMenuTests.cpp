@@ -11269,4 +11269,23 @@ TEST_CASE_ISOLATED("game: another player's unlisted vehicle comes as itself, and
     CHECK_EQ(sent(MobileArtillery, "").first, carrier);
     CHECK_EQ(sent(MobileArtillery, "pv99999").first, carrier);
     CHECK_EQ(sent(OrdnanceTruck, "").first, carrier);
+
+    // An older build's with more in its list than this one's.
+    const auto lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots);
+    const auto place = static_cast<uint8_t>(slot % MCDeploy::GroupSlots);
+    GlobalLog()->HandleDeployForceMessage(
+        bob.Id(), PackDeployForce({.Lance = lance, .Slot = place, .NameIndex = std::numeric_limits<uint8_t>::max()}));
+    REQUIRE(MCDeploy::SlotUnit(slot) != nullptr);
+    CHECK_EQ(MCDeploy::SlotUnit(slot)->FileName, carrier);
+    GlobalLog()->HandleRemoveForceMessage(bob.Id(), PackRemoveForce(lance, place));
+
+    // This game's own says its name, and an index an older build has a vehicle for.
+    ann.Watch(MCMPMessageType::DeployForce);
+    const std::shared_ptr<MCLogVehicle> own = stock.AddVehicle(MobileArtillery, false, false, false);
+    GlobalLog()->SendAddVehicleMessage(*own, lance, place);
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::DeployForce).empty(); }));
+    std::optional<MCDeployForce> said = UnpackDeployForce(ann.Watched(MCMPMessageType::DeployForce).back());
+    REQUIRE(said.has_value());
+    CHECK_EQ(said->VehicleProfile, std::string(MobileArtillery));
+    CHECK(said->NameIndex != static_cast<uint8_t>(own->NameIndex));
 }

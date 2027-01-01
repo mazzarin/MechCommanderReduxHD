@@ -729,7 +729,7 @@ void MCPlanningActions::Tend()
 
         if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
         {
-            logistics->ShowWaitingDeploys();
+            logistics->FollowCoopDeploys();
         }
     }
 

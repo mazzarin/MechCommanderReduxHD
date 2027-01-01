@@ -156,6 +156,7 @@ namespace
     constexpr std::string_view BoughtVehiclePort = "29501";
     constexpr std::string_view UnlistedMechPort = "29503";
     constexpr std::string_view BusyHandPort = "29505";
+    constexpr std::string_view LateStatePort = "29510";
     constexpr std::string_view OrdersByRowPort = "29474";
     constexpr std::string_view ReplacePort = "29601";
     constexpr std::string_view UnkeptCopyPort = "29602";
@@ -10768,7 +10769,9 @@ namespace
             CHECK(MCDeploy::SlotUnit(taken) == nullptr);
             REQUIRE(MCDeploy::SlotUnit(left) != nullptr);
             CHECK_EQ(MCDeploy::SlotUnit(left)->FileName, name);
-            CHECK(GlobalLog()->WaitingDeploys.empty());
+            CHECK(std::ranges::all_of(GlobalLog()->CoopDeploys,
+                                      [](const auto& deploy) { return deploy.second.ShownAt.has_value(); }));
+            CHECK_EQ(GlobalLog()->CoopDeploys.size(), 2U);
             takeOut(left);
         }
 
@@ -10821,6 +10824,65 @@ TEST_CASE_ISOLATED("game: another player's unit placed while a co-op guest's han
     {
         UnitsComeAsTheyAre(true);
     }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a unit another player placed shows what changes in it after (a repair's state come behind it),
+/// the unit BRIEFING's box has staying in it; and goes with its player, as they leave the planning.
+/// </summary>
+TEST_CASE_ISOLATED("game: another co-op player's placed unit follows its seat, and goes as they leave")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint8_t ArmorLeft = 1;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(LateStatePort);
+    const size_t slot = MCDeploy::Slots - 1;
+    MCDeployForce sent{.IsMech = true,
+                       .Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                       .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots)};
+    const MCIronsides repair = ChangeIronsides(
+        [&sent](MCCoopCompany& company)
+        {
+            const MCCoopSeatInUse inUse(company);
+            MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
+            mech.Armor[0].CurArmor = ArmorLeft;
+            std::shared_ptr<MCLogWarrior> pilot;
+            GlobalLog()->AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot);
+            sent.NameIndex = static_cast<uint8_t>(mech.NameIndex);
+            sent.NameVariant = static_cast<uint8_t>(mech.NameVariant);
+            sent.PilotNameIndex = static_cast<uint8_t>(pilot->NameIndex);
+            sent.SeatUnit = mech.SeatNumber;
+        });
+    REQUIRE(sent.SeatUnit != 0U);
+    const auto shown = [slot] { return std::dynamic_pointer_cast<MCLogMech>(MCDeploy::SlotUnit(slot)); };
+
+    const MCAsGuestOf guest(*ironside);
+    GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(sent));
+    REQUIRE(shown() != nullptr);
+    CHECK(shown()->Armor[0].CurArmor != ArmorLeft);
+    MCPlanningActions::MCOpen& open = MCCampaignMenu::Screen()->get().Open();
+    open.Unit = MCDeploy::SlotUnit(slot);
+
+    // Nothing changed: the same unit.
+    const std::shared_ptr<MCLogMech> first = shown();
+    MCPlanningActions::Tend();
+    CHECK(shown() == first);
+
+    TellIronsides(repair);
+    MCPlanningActions::Tend();
+    REQUIRE(shown() != nullptr);
+    CHECK_EQ(shown()->Armor[0].CurArmor, ArmorLeft);
+    CHECK(open.Unit.Get() == shown());
+
+    GlobalLog()->HandleLostPlayer(ironside->Id(), 0);
+    CHECK(MCDeploy::SlotUnit(slot) == nullptr);
+    CHECK(GlobalLog()->CoopDeploys.empty());
 }
 
 /// <summary>

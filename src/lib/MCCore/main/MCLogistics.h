@@ -648,11 +648,11 @@ public:
     void HandleRemoveForceMessage(uint32_t playerID, std::span<const uint8_t> message);
 
     /// <summary>
-    /// Port fix (Redux HD): shows the co-op units whose deploy messages came while this game couldn't look at their seats
-    /// as they are (<see cref="WaitingDeploys"/>), once it can: the first frame the player's hand is free
-    /// (MCPlanningActions::Tend).
+    /// Port fix (Redux HD): each frame the player's hand is free (MCPlanningActions::Tend), the other co-op players'
+    /// units as their seats have them (<see cref="CoopDeploys"/>): those not shown yet, and with BRIEFING or DEPLOY up
+    /// those shown before the seats last changed.
     /// </summary>
-    void ShowWaitingDeploys();
+    void FollowCoopDeploys();
 
     /// <summary>
     /// A line came into the multiplayer game's chat with the menus up: the chat button blinks, and its sound, unless the
@@ -667,7 +667,7 @@ public:
     void SendAddVehicleMessage(const MCLogVehicle& vehicle, int lance, int slot) const;
 
     /// <summary>A player left: tells the player (once any exiting dialog is answered).</summary>
-    void HandleLostPlayer(uint32_t playerID, int hostLeft) const;
+    void HandleLostPlayer(uint32_t playerID, int hostLeft);
 
     /// <summary>
     /// A match's start (the host's START, its word to a guest, a configured match's): the multiplayer lists made and
@@ -833,6 +833,9 @@ protected:
     /// <summary>Empties drop slot <paramref name="slot"/> of the player's (or, without <paramref name="teamTable"/>, the opponents') table.</summary>
     bool RemoveForceAtDropSlot(int32_t slot, uint32_t playerID, bool teamTable);
 
+    /// <summary>Port fix (Redux HD): a co-op player who left the planning: their units come off the drop; they stayed on it.</summary>
+    void TakeOutCoopPlayer(uint32_t playerID);
+
     /// <summary>Puts the unit of the deploy message <paramref name="message"/> in its drop slot (<see cref="HandleDeployForceMessage"/>).</summary>
     void ShowDeployed(uint32_t playerID, std::span<const uint8_t> message);
 
@@ -957,11 +960,19 @@ public:
     std::array<std::array<MCDropSlot, LanceSlots>, NumLances> DropSlots{};
     /// <summary>The drop slots of the players not on the local player's team (multiplayer).</summary>
     std::array<std::array<MCDropSlot, LanceSlots>, NumLances> OpponentDropSlots{};
+    /// <summary>A co-op player's deploy message, and the session's revision its unit was last shown at as its seat has it.</summary>
+    struct MCCoopDeploy
+    {
+        std::vector<uint8_t> Message;
+        /// <summary>None: not yet (the seat hasn't got it here, or the player's hand was on something).</summary>
+        std::optional<uint32_t> ShownAt;
+    };
+
     /// <summary>
-    /// Port fix (Redux HD): the co-op deploy messages not shown yet, or not as their seat has the unit, by the player and
-    /// the drop place (<see cref="ShowWaitingDeploys"/>).
+    /// Port fix (Redux HD): the other co-op players' units in the drop, by the player and the drop place (<see
+    /// cref="FollowCoopDeploys"/>).
     /// </summary>
-    std::map<std::pair<uint32_t, size_t>, std::vector<uint8_t>> WaitingDeploys;
+    std::map<std::pair<uint32_t, size_t>, MCCoopDeploy> CoopDeploys;
     /// <summary>The current mission's map file.</summary>
     std::string MissionFileName;
     /// <summary>The cost of an armor point (the purchase file's PurchaseCosts).</summary>

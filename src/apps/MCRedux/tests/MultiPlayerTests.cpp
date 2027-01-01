@@ -65,6 +65,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectTypeManager.h"
+#include "object/MCSensorSystem.h"
 #include "object/MCStatusChunk.h"
 #include "object/MCTrainCar.h"
 #include "object/MCTurret.h"
@@ -8341,6 +8342,46 @@ TEST_CASE_ISOLATED("game: the host drops a guest's strike with a delay past its 
         CHECK_EQ(commander->NumSmallStrikes, left);
         CHECK_EQ(match.Game->WorldStateChunks.size(), taken ? size_t{1} : size_t{0});
     }
+}
+
+/// <summary>Port-only (Redux HD): a sensor probe the match map's third side calls is that side's; it was no one's.</summary>
+TEST_CASE_ISOLATED("game: a third side's sensor strike sees for that side")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SensorStrike = 6;
+    constexpr int32_t Seconds = 6;
+    REQUIRE(MCTestGame::StartMission(1));
+    // (The campaign's mission has none: as a match whose map needs one makes it.)
+    const std::shared_ptr<MCTeam> third = MCForces(false, true).Teams[MCForces::RenegadesId];
+    REQUIRE(third != nullptr);
+    std::shared_ptr<MCTeam>& inPlay = MCGameContext::Current().Forces().Teams[MCForces::RenegadesId];
+    inPlay = third;
+    const std::shared_ptr<MCTeam> own = CommanderById(0)->GetTeam();
+    const int32_t before = std::exchange(own->Alignment, MCRenegadesAlignment);
+    MakeUnitStrike(0, SensorStrike, {}, Seconds);
+    own->Alignment = before;
+    std::shared_ptr<MCSensorSystem> sensor;
+
+    for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+    {
+        if (object->ObjectClass == MCObjectClass::Artillery)
+        {
+            // (Its sensors come with its first turn.)
+            auto& strike = static_cast<MCArtillery&>(*object);
+            strike.SetJustCreated();
+            sensor = strike.SensorSystem.lock();
+        }
+    }
+
+    inPlay.reset();
+
+    REQUIRE(sensor != nullptr);
+    CHECK(sensor->Team.lock() == third);
+    CHECK(sensor->Owner.lock() != nullptr);
 }
 
 /// <summary>
