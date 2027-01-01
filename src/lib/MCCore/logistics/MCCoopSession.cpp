@@ -2992,12 +2992,8 @@ std::shared_ptr<const MCLogVehicle> MCCoopSession::SeatVehicle(uint32_t from, ui
         return force != nullptr ? NumberedIn(force->Vehicles, number) : nullptr;
     };
 
-    if (const std::shared_ptr<const MCLogVehicle> vehicle = held(); vehicle != nullptr)
-    {
-        return vehicle;
-    }
-
-    // One bought since its seat was last read (TakeStateUnread): read now, unless the player's hand is on something.
+    // As the seat is now (one bought or repaired since it was last read: TakeStateUnread), unless the player's hand is on
+    // something.
     static_cast<void>(session.SeatToShow(*seat));
     return held();
 }
@@ -3037,16 +3033,9 @@ MCCoopSession::MCSeatMech MCCoopSession::SeatMech(uint32_t from, uint32_t number
         return found;
     };
 
-    MCSeatMech found = held();
-
-    if (found.Mech == nullptr || found.Pilot == nullptr)
-    {
-        // Bought, hired or changed since its seat was last read: as SeatVehicle.
-        static_cast<void>(session.SeatToShow(*seat));
-        found = held();
-    }
-
-    return found;
+    // (As SeatVehicle.)
+    static_cast<void>(session.SeatToShow(*seat));
+    return held();
 }
 
 void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number)

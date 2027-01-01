@@ -10681,6 +10681,10 @@ TEST_CASE_ISOLATED("game: another player's unlisted vehicle just bought comes as
     uint32_t number = 0;
     std::string name;
     uint8_t nameIndex = 0;
+    // A 'Mech the guest has already, its armor changed too.
+    constexpr uint8_t ArmorLeft = 1;
+    uint32_t mechNumber = 0;
+    MCDeployForce mechSent{.IsMech = true};
     const MCIronsides purchase = ChangeIronsides(
         [&](MCCoopCompany& company)
         {
@@ -10693,7 +10697,17 @@ TEST_CASE_ISOLATED("game: another player's unlisted vehicle just bought comes as
             number = vehicle->SeatNumber;
             name = vehicle->FileName;
             nameIndex = static_cast<uint8_t>(vehicle->NameIndex);
+            MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
+            mech.Armor[0].CurArmor = ArmorLeft;
+            mechNumber = mech.SeatNumber;
+            std::shared_ptr<MCLogWarrior> pilot;
+            GlobalLog()->AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot);
+            mechSent.NameIndex = static_cast<uint8_t>(mech.NameIndex);
+            mechSent.NameVariant = static_cast<uint8_t>(mech.NameVariant);
+            mechSent.PilotNameIndex = static_cast<uint8_t>(pilot->NameIndex);
+            mechSent.SeatUnit = mech.SeatNumber;
         });
+    REQUIRE(mechNumber != 0);
     REQUIRE(number != 0);
 
     const MCAsGuestOf guest(*ironside);
@@ -10704,6 +10718,13 @@ TEST_CASE_ISOLATED("game: another player's unlisted vehicle just bought comes as
     REQUIRE(!holds());
 
     const size_t slot = MCDeploy::Slots - 1;
+    mechSent.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots);
+    mechSent.Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots);
+    GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(mechSent));
+    const std::shared_ptr<MCLogPart> mechShown = MCDeploy::SlotUnit(slot);
+    REQUIRE(mechShown != nullptr);
+    CHECK_EQ(static_cast<const MCLogMech&>(*mechShown).Armor[0].CurArmor, ArmorLeft);
+    GlobalLog()->HandleRemoveForceMessage(ironside->Id(), PackRemoveForce(mechSent.Lance, mechSent.Slot));
     GlobalLog()->HandleDeployForceMessage(ironside->Id(),
                                           PackDeployForce({.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
                                                            .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
@@ -10741,6 +10762,17 @@ TEST_CASE_ISOLATED("game: a co-op player's unlisted 'Mech and MechWarrior come a
     REQUIRE(pilot != nullptr);
     REQUIRE(mech->SeatNumber != 0);
     const size_t slot = MCDeploy::Slots - 1;
+    // One component hit: its damage isn't in the message.
+    constexpr uint8_t Hits = 1;
+    REQUIRE(!mech->Inventory->Items.empty());
+    mech->Inventory->Items.front()->Stats.front()->Hits = Hits;
+    std::vector<uint8_t> items;
+
+    for (const std::shared_ptr<MCLogInventoryItem>& item : mech->Inventory->Items)
+    {
+        items.insert(items.end(), item->Stats.size(), item->MasterID);
+    }
+
     const auto shownFor = [&](uint8_t pilotNameIndex)
     {
         const MCDeployForce force{.IsMech = true,
@@ -10749,6 +10781,7 @@ TEST_CASE_ISOLATED("game: a co-op player's unlisted 'Mech and MechWarrior come a
                                   .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
                                   .NameIndex = static_cast<uint8_t>(mech->NameIndex),
                                   .PilotNameIndex = pilotNameIndex,
+                                  .Items = items,
                                   .SeatUnit = mech->SeatNumber};
         GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(force));
         return MCDeploy::SlotUnit(slot);
@@ -10773,6 +10806,8 @@ TEST_CASE_ISOLATED("game: a co-op player's unlisted 'Mech and MechWarrior come a
         CHECK_EQ(shown->FileName, mech->FileName);
         CHECK_EQ(shown->CurTonnage, mech->CurTonnage);
         CHECK(!shown->LocalPart);
+        REQUIRE(!shown->Inventory->Items.empty());
+        CHECK_EQ(shown->Inventory->Items.front()->Stats.front()->Hits, Hits);
         const auto& shownMech = static_cast<const MCLogMech&>(*shown);
         CHECK_EQ(shownMech.PilotIndex, -1);
         const std::shared_ptr<MCLogWarrior> aboard = shownMech.NetworkPilot.lock();

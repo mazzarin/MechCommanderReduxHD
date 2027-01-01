@@ -108,6 +108,12 @@ namespace
     /// <summary>Replaces the inventory of a part made from a deploy message with the message's components.</summary>
     void ReadDeployItems(MCLogPart& part, const MCDeployForce& force)
     {
+        // A co-op seat's own (Copied) that has them already keeps them, and the damage the message doesn't say.
+        if (part.Inventory != nullptr && force.SeatUnit.has_value() && DeployItems(*part.Inventory) == force.Items)
+        {
+            return;
+        }
+
         part.Inventory = std::make_unique<MCInventoryList>();
 
         for (size_t index = 0; index < force.Items.size(); index++)
