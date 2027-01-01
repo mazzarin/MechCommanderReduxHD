@@ -10,6 +10,21 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.8
+
+- Mods: Put a mod in the new Mods folder and turn it on from the main menu (single player only for now). Updates leave your mods alone
+- Mods: Use several at once. Drag them into order, and the higher one wins
+- Mods: Your saves keep their mods, even if you turn one off later
+- Map editor: Open and change the original campaigns' missions and the solo missions, scripts included
+- Map editor: Scripts are now events you can see and edit
+- Gameplay: Mechs given a jump waypoint together land apart and no longer hurt each other
+- Gameplay: CTRL no longer gets stuck after you let go of it
+- Gameplay: Fixed a crash when a unit lost its way ("Bad Move Goal")
+- Prometheus: Cleopatra and Leya no longer call themselves Isis
+- Performance: If the graphics card runs out of memory as a mission loads, the game tries again and takes you back to the briefing instead of closing
+- Reports: Freezes and sudden closings are now reported, so we can fix them
+- Numerous other bugfixes
+
 ## 0.9.7
 
 - Linux: The game now runs on Linux in a convenient AppImage
