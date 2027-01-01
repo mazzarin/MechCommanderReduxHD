@@ -203,6 +203,9 @@ uint64_t MCCoopImagesPacked();
 /// </summary>
 std::optional<std::string> MCCoopImageRefusal(std::span<const uint8_t> image);
 
+/// <summary>The copies of <paramref name="mech"/>, just read from a co-op company's image, in the image's order.</summary>
+void MCCoopCopiesInFileOrder(const MCLogMech& mech);
+
 /// <summary>Port-only (Redux HD): the shop company image <paramref name="image"/> holds, its last part; or why it doesn't read.</summary>
 std::expected<std::vector<uint8_t>, std::string> MCCoopShopOf(std::span<const uint8_t> image);
 

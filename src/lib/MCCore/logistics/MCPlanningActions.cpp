@@ -726,11 +726,12 @@ void MCPlanningActions::Tend()
     if (session.has_value() && !TheWasBusy)
     {
         session->get().TakeHeldSeatStates();
+    }
 
-        if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
-        {
-            logistics->FollowCoopDeploys();
-        }
+    // The other players' units in the drop, whatever the hand is on: nothing of this player's is read or replaced.
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); session.has_value() && logistics != nullptr)
+    {
+        logistics->FollowCoopDeploys();
     }
 
     // Outside a co-op planning nothing is out, held or to send.

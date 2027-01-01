@@ -2968,6 +2968,11 @@ namespace
     }
 }
 
+uint32_t MCCoopSession::NewestRevision() const
+{
+    return _HeldSeatStates.empty() ? Revision : _HeldSeatStates.back().Head.Revision;
+}
+
 std::optional<size_t> MCCoopSession::OtherSeatOf(uint32_t from) const
 {
     const std::optional<size_t> seat = Campaign.SeatOf(from);
@@ -2975,38 +2980,8 @@ std::optional<size_t> MCCoopSession::OtherSeatOf(uint32_t from) const
     return seat != OwnSeatIn ? seat : std::nullopt;
 }
 
-bool MCCoopSession::SeatsReadable()
-{
-    return !MCPlanningActions::HandBusy() && !MCPlanningActions::Waiting();
-}
-
-std::shared_ptr<const MCLogVehicle> MCCoopSession::SeatVehicle(uint32_t from, uint32_t number)
-{
-    const MCOptionalRef<MCCoopSession> current = Current();
-    const std::optional<size_t> seat = current.has_value() ? current->get().OtherSeatOf(from) : std::nullopt;
-
-    if (!seat.has_value())
-    {
-        return nullptr;
-    }
-
-    MCCoopSession& session = *current;
-    const auto held = [&session, seat, number]() -> std::shared_ptr<const MCLogVehicle>
-    {
-        const std::unique_ptr<MCLogVehicleList>& force = session.Campaign.Seats[*seat].Company.ForceVehicleList;
-        return force != nullptr ? NumberedIn(force->Vehicles, number) : nullptr;
-    };
-
-    // As the seat is now (one bought or repaired since it was last read: TakeStateUnread), if it can be read.
-    if (SeatsReadable())
-    {
-        static_cast<void>(session.SeatToShow(*seat));
-    }
-
-    return held();
-}
-
-MCCoopSession::MCSeatMech MCCoopSession::SeatMech(uint32_t from, uint32_t number, uint8_t pilotNameIndex)
+MCCoopSeatUnit MCCoopSession::SeatUnit(uint32_t from, bool mech, uint32_t number, uint8_t pilotNameIndex,
+                                       std::span<const uint8_t> known)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
     const std::optional<size_t> seat = current.has_value() ? current->get().OtherSeatOf(from) : std::nullopt;
@@ -3016,38 +2991,84 @@ MCCoopSession::MCSeatMech MCCoopSession::SeatMech(uint32_t from, uint32_t number
         return {};
     }
 
-    MCCoopSession& session = *current;
-    const auto held = [&session, seat, number, pilotNameIndex]
+    const MCCoopSession& session = *current;
+    MCCoopSeatUnit unit;
+    // (A message says the low byte of its pilot's name index: another's is a pilot changed since.)
+    const auto board = [&unit, pilotNameIndex](const std::shared_ptr<const MCLogWarrior>& pilot)
     {
-        const MCCoopCompany& company = session.Campaign.Seats[*seat].Company;
-        MCSeatMech found;
-
-        if (company.ForceMechList == nullptr || company.AssignedWarriorList == nullptr)
+        if (pilot != nullptr && static_cast<uint8_t>(pilot->NameIndex) == pilotNameIndex)
         {
-            return found;
+            unit.Pilot = pilot;
         }
-
-        found.Mech = NumberedIn(company.ForceMechList->Mechs, number);
-        std::shared_ptr<MCLogWarrior> pilot;
-
-        // (A message says the low byte of its pilot's name index: another's is a pilot changed since.)
-        if (found.Mech != nullptr && found.Mech->PilotIndex >= 0 &&
-            company.AssignedWarriorList->GetWarriorInfo(found.Mech->PilotIndex, pilot) == 0 && pilot != nullptr &&
-            static_cast<uint8_t>(pilot->NameIndex) == pilotNameIndex)
-        {
-            found.Pilot = pilot;
-        }
-
-        return found;
     };
 
-    // (As SeatVehicle.)
-    if (SeatsReadable())
+    if (session.Hosting || *seat >= session._SeatImages.size() || session._SeatImages[*seat].empty())
     {
-        static_cast<void>(session.SeatToShow(*seat));
+        // The host's seats are as its players' orders leave them.
+        const MCCoopCompany& company = session.Campaign.Seats[*seat].Company;
+
+        if (!mech)
+        {
+            unit.Vehicle =
+                company.ForceVehicleList != nullptr ? NumberedIn(company.ForceVehicleList->Vehicles, number) : nullptr;
+        }
+        else if (company.ForceMechList != nullptr && company.AssignedWarriorList != nullptr)
+        {
+            unit.Mech = NumberedIn(company.ForceMechList->Mechs, number);
+            std::shared_ptr<MCLogWarrior> pilot;
+
+            if (unit.Mech != nullptr && unit.Mech->PilotIndex >= 0 &&
+                company.AssignedWarriorList->GetWarriorInfo(unit.Mech->PilotIndex, pilot) == 0)
+            {
+                board(pilot);
+            }
+        }
+
+        return unit;
     }
 
-    return held();
+    // The newest told: one behind the player's busy screen (TakeSeatState), else the one held.
+    std::optional<MCCoopSeatState> waiting;
+
+    if (const auto held =
+            std::ranges::find(session._HeldSeatStates, *seat, [](const MCToldState& state) { return state.Head.Seat; });
+        held != session._HeldSeatStates.end())
+    {
+        waiting = MCReadCoopState(held->State);
+
+        if (waiting.has_value() && MCCoopImageRefusal(waiting->Image).has_value())
+        {
+            waiting.reset();
+        }
+    }
+
+    std::optional<MCLogistics::MCSavedUnit> read = MCLogistics::ReadSavedUnit(
+        "a co-op seat", waiting.has_value() ? waiting->Image : session._SeatImages[*seat], mech, number, known);
+
+    // (None without an engine, as MCCoopCompany::FromImage takes none.)
+    if (!read.has_value() || (read->Mech != nullptr && MCMechBay::EngineOf(*read->Mech) == nullptr))
+    {
+        return unit;
+    }
+
+    unit.Same = read->Mech == nullptr && read->Vehicle == nullptr;
+    unit.Record = std::move(read->Record);
+    unit.Vehicle = read->Vehicle;
+
+    if (read->Mech != nullptr)
+    {
+        MCCoopCopiesInFileOrder(*read->Mech);
+
+        if (waiting.has_value() || *seat < session._SeatUnsaved.size())
+        {
+            (waiting.has_value() ? waiting->Unsaved : session._SeatUnsaved[*seat]).GiveTo(*read->Mech);
+        }
+
+        unit.Mech = read->Mech;
+        board(read->Pilot);
+    }
+
+    return unit;
 }
 
 void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number)

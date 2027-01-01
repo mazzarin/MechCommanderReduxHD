@@ -201,6 +201,21 @@ struct MCCoopAfterMission
     bool Applied = false;
 };
 
+/// <summary>A unit of another player's seat's force; null for what it hasn't.</summary>
+struct MCCoopSeatUnit
+{
+    std::shared_ptr<const MCLogMech> Mech;
+    /// <summary>The MechWarrior flying it, where it's the one asked for.</summary>
+    std::shared_ptr<const MCLogWarrior> Pilot;
+    std::shared_ptr<const MCLogVehicle> Vehicle;
+    /// <summary>Its records (MCLogistics::MCSavedUnit::Record), and whether they're the ones known: nothing is read then.</summary>
+    std::vector<uint8_t> Record;
+    bool Same = false;
+
+    /// <summary>Whether the seat has it: the vehicle, or the 'Mech with its MechWarrior.</summary>
+    bool Found() const { return Vehicle != nullptr || (Mech != nullptr && Pilot != nullptr); }
+};
+
 /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the co-op campaign of a game's session.</summary>
 class MCCoopSession
 {
@@ -638,6 +653,8 @@ public:
     /// for under its player's hand. None for this game's own seat, or no such seat.
     /// </summary>
     MCOptionalRef<const MCCoopCompany> SeatToShow(size_t seat);
+    /// <summary>The newest revision told here: a state's held under the player's hand (MCPlanningActions::HandBusy) too.</summary>
+    uint32_t NewestRevision() const;
     /// <summary>Player <paramref name="from"/>'s seat, when it's another player's than this game's.</summary>
     std::optional<size_t> OtherSeatOf(uint32_t from) const;
 
@@ -723,29 +740,14 @@ public:
     static void TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number);
 
     /// <summary>
-    /// Whether a seat's state can be read for the drop now: not with the player's hand on something, nor with an order
-    /// out, whose goods the shop read with it would show again till the answer.
+    /// The 'Mech (<paramref name="mech"/>) or vehicle numbered <paramref name="number"/> (MCLogPart::SeatNumber) of another
+    /// player <paramref name="from"/>'s seat's force, as the host last told it, the 'Mech's MechWarrior where its name
+    /// index's low byte is <paramref name="pilotNameIndex"/>, as their message says. A guest reads it alone from the
+    /// seat's image (MCLogistics::ReadSavedUnit), unless its records are <paramref name="known"/>: never the company, nor the
+    /// shop, whatever the player's hand is on. None outside a co-op campaign.
     /// </summary>
-    static bool SeatsReadable();
-
-    /// <summary>
-    /// Vehicle <paramref name="number"/> (MCLogPart::SeatNumber) of another player <paramref name="from"/>'s seat's
-    /// force; null outside a co-op campaign and when the seat has none.
-    /// </summary>
-    static std::shared_ptr<const MCLogVehicle> SeatVehicle(uint32_t from, uint32_t number);
-
-    /// <summary>A 'Mech of another player's seat's force and the MechWarrior flying it; null for what it hasn't.</summary>
-    struct MCSeatMech
-    {
-        std::shared_ptr<const MCLogMech> Mech;
-        std::shared_ptr<const MCLogWarrior> Pilot;
-    };
-
-    /// <summary>
-    /// 'Mech <paramref name="number"/> of another player <paramref name="from"/>'s seat's force, as <see cref="SeatVehicle"/>,
-    /// and its MechWarrior where its name index's low byte is <paramref name="pilotNameIndex"/>, as their message says.
-    /// </summary>
-    static MCSeatMech SeatMech(uint32_t from, uint32_t number, uint8_t pilotNameIndex);
+    static MCCoopSeatUnit SeatUnit(uint32_t from, bool mech, uint32_t number, uint8_t pilotNameIndex,
+                                   std::span<const uint8_t> known = {});
     /// <summary>Player <paramref name="from"/>'s drop place <paramref name="slot"/> (lance * 4 + place) emptied (RemoveForce).</summary>
     static void TakeDropEmptied(uint32_t from, int32_t slot);
 

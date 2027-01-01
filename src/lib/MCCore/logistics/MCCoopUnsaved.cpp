@@ -52,6 +52,28 @@ namespace
     }
 }
 
+namespace
+{
+    void Give(const MCCoopUnsaved::MCMech& of, MCLogMech& mech)
+    {
+        mech.BaseResourcePoints = of.Price;
+        mech.ChassisBR = of.Rating;
+        mech.Arrived = of.Arrived;
+        mech.RepairSliders = of.Sliders;
+        // (What it sells for is worked out as it's offered: MCStore::Offer.)
+        mech.CalcBR();
+    }
+}
+
+void MCCoopUnsaved::GiveTo(MCLogMech& mech) const
+{
+    if (const auto of = std::ranges::find(Mechs, mech.SeatNumber, &MCMech::Number);
+        of != Mechs.end() && CouldHaveArrived(mech, of->Arrived))
+    {
+        Give(*of, mech);
+    }
+}
+
 MCCoopUnsaved MCCoopUnsaved::Of(const MCCoopCompany& company)
 {
     MCCoopUnsaved unsaved;
@@ -94,12 +116,7 @@ void MCCoopUnsaved::GiveTo(const MCCoopCompany& company) const
             continue;
         }
 
-        mech->BaseResourcePoints = of.Price;
-        mech->ChassisBR = of.Rating;
-        mech->Arrived = of.Arrived;
-        mech->RepairSliders = of.Sliders;
-        // (What it sells for is worked out as it's offered: MCStore::Offer.)
-        mech->CalcBR();
+        Give(of, *mech);
     }
 
     for (const MCVehicle& of : Vehicles)

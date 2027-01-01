@@ -51,6 +51,8 @@ struct MCCoopUnsaved
     /// whose thing isn't there, or that says a 'Mech arrived with more than it has now, is left out (logged).
     /// </summary>
     void GiveTo(const MCCoopCompany& company) const;
+    /// <summary>A 'Mech's given to <paramref name="mech"/>, read from the image on its own.</summary>
+    void GiveTo(MCLogMech& mech) const;
 
     std::vector<MCMech> Mechs;
     std::vector<MCVehicle> Vehicles;

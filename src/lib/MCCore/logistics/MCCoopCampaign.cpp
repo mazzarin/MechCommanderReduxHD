@@ -328,10 +328,7 @@ namespace
         {
             for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
             {
-                for (const std::shared_ptr<MCLogInventoryItem>& item : mech->Inventory->Items)
-                {
-                    std::ranges::stable_sort(item->Stats, {}, &MCLogInventoryStat::ItemNum);
-                }
+                MCCoopCopiesInFileOrder(*mech);
             }
         }
     }
@@ -1499,6 +1496,14 @@ std::vector<uint8_t> MCCoopShopFor(const MCCoopCompany& company, std::span<const
     }
 
     return {text.begin(), text.end()};
+}
+
+void MCCoopCopiesInFileOrder(const MCLogMech& mech)
+{
+    for (const std::shared_ptr<MCLogInventoryItem>& item : mech.Inventory->Items)
+    {
+        std::ranges::stable_sort(item->Stats, {}, &MCLogInventoryStat::ItemNum);
+    }
 }
 
 uint64_t MCCoopCompany::ImagesRead()

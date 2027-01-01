@@ -21,6 +21,7 @@
 #include "main/MCSystemConfig.h"
 #include "main/MCGameStrings.h"
 #include "main/MCTelemetry.h"
+#include "main/MCWeaponBans.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionForce.h"
 #include "network/MCMultiPlayer.h"
@@ -1512,6 +1513,135 @@ auto MCLogistics::ReadShopOf(std::string_view name, std::span<const uint8_t> ima
     static_cast<void>(SetUpCampaignPurchasing(PurchaseFile, file));
     ReadyStoreDescriptions();
     return 0;
+}
+
+namespace
+{
+    /// <summary>The bytes of packet <paramref name="packet"/> added to <paramref name="record"/>.</summary>
+    void AddPacket(MCPacketFile& file, int32_t packet, std::vector<uint8_t>& record)
+    {
+        if (file.SeekPacket(packet) != 0 || file.GetPacketSize() <= 0)
+        {
+            return;
+        }
+
+        const size_t before = record.size();
+        const auto size = static_cast<size_t>(file.GetPacketSize());
+        record.resize(before + size);
+        file.ReadPacket(packet, std::span(record).subspan(before, size));
+    }
+
+    /// <summary>The packets of a save's entries of one kind, in its order.</summary>
+    std::vector<int32_t> ForcePackets(MCFitIniFile& file, std::string_view block, std::string_view count,
+                                      std::string_view prefix, int32_t first)
+    {
+        std::vector<int32_t> packets;
+        ReadForceEntries(
+            file, prefix, first, ReadForceCount(file, block, count, " could not read a force count "),
+            " could not find a force entry ", " could not find a force entry's packet ", [](const std::string&) {},
+            [&packets](int32_t packet) { packets.push_back(packet); });
+        return packets;
+    }
+
+    /// <summary>The entry of <paramref name="packets"/> numbered <paramref name="number"/> in its co-op seat.</summary>
+    std::optional<int32_t> NumberedPacket(MCPacketFile& file, std::span<const int32_t> packets, uint32_t number,
+                                          int32_t& pilot)
+    {
+        for (const int32_t packet : packets)
+        {
+            MCFitIniFile profile;
+
+            if (file.SeekPacket(packet) == 0 && profile.Open(file, file.GetPacketSize()) == 0 &&
+                profile.SeekBlock("General") == 0 &&
+                profile.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0) == number)
+            {
+                pilot = profile.Read<int32_t>("Pilot").value_or(-1);
+                return packet;
+            }
+        }
+
+        return std::nullopt;
+    }
+}
+
+auto MCLogistics::ReadSavedUnit(std::string_view name, std::span<const uint8_t> image, bool mech, uint32_t number,
+                                std::span<const uint8_t> known) -> std::optional<MCSavedUnit>
+{
+    MCPacketFile packets;
+    MCFitIniFile file;
+
+    if (const int32_t opened = OpenSaveImage(packets, std::string(name), image);
+        opened != 0 || packets.SeekPacket(0) != 0 || file.Open(packets, packets.GetPacketSize()) != 0)
+    {
+        SDL_Log("MCLogistics: unit %u not read from %.*s: it doesn't open (%d)", number, static_cast<int>(name.size()),
+                name.data(), opened);
+        return std::nullopt;
+    }
+
+    const MCSpareUnits& spare = mech ? SpareMechs : SpareVehicles;
+    // (The force's entries are numbered on from the spares', and its vehicles may be among them.)
+    const auto spares =
+        static_cast<int32_t>(ReadForceCount(file, spare.Block, spare.Count, " could not read a count "));
+    std::vector<int32_t> units = mech ? ForcePackets(file, "AssMechs", "NumAssMechs", spare.Prefix, spares)
+                                      : ForcePackets(file, "AssVehicles", "NumAssVehicles", spare.Prefix, spares);
+
+    if (!mech)
+    {
+        std::ranges::copy(ForcePackets(file, spare.Block, spare.Count, spare.Prefix, 0), std::back_inserter(units));
+    }
+
+    int32_t pilotIndex = -1;
+    const std::optional<int32_t> unit = number != 0 ? NumberedPacket(packets, units, number, pilotIndex) : std::nullopt;
+
+    if (!unit.has_value())
+    {
+        return std::nullopt;
+    }
+
+    MCSavedUnit read;
+    AddPacket(packets, *unit, read.Record);
+    std::optional<int32_t> pilot;
+
+    if (mech && pilotIndex >= 0)
+    {
+        const auto hiring =
+            static_cast<int32_t>(ReadForceCount(file, "Warriors", "NumWarriors", " could not read a count "));
+        const std::vector<int32_t> pilots = ForcePackets(file, "AssWarriors", "NumAssWarriors", "Warrior", hiring);
+
+        // (Each is read in at the list's head: the last is the first.)
+        if (static_cast<size_t>(pilotIndex) < pilots.size())
+        {
+            pilot = pilots[pilots.size() - 1 - static_cast<size_t>(pilotIndex)];
+            AddPacket(packets, *pilot, read.Record);
+        }
+    }
+
+    if (std::ranges::equal(read.Record, known))
+    {
+        return read;
+    }
+
+    // (A campaign's weapons are never a match's to take off, as the company's own read.)
+    const MCWeaponBansLifted bansLifted;
+
+    if (!mech)
+    {
+        MCLogVehicleList vehicles;
+        read.Vehicle = vehicles.AddVehicle(packets, *unit);
+        return read;
+    }
+
+    MCLogMechList mechs;
+    read.Mech = mechs.AddMech(packets, *unit);
+
+    if (pilot.has_value())
+    {
+        MCLogWarriorList warriors;
+        warriors.AddWarrior(packets, *pilot, false);
+        read.Pilot = warriors.Warriors.front();
+    }
+
+    return read;
 }
 
 auto MCLogistics::ReadCampaignShopMechs(MCCampaignReading& reading) -> int32_t

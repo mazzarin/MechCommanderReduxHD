@@ -86,16 +86,16 @@ namespace
                ReadText(file, "FileType", 0x7f, type) && type == "GroundVehicleProfile";
     }
 
-    /// <summary>Whether co-op player <paramref name="playerID"/>'s seat has the unit of <paramref name="force"/>, its MechWarrior aboard.</summary>
-    bool SeatHolds(uint32_t playerID, const MCDeployForce& force)
+    /// <summary>
+    /// Co-op player <paramref name="playerID"/>'s seat's unit that deploy message <paramref name="force"/> names
+    /// (MCCoopSession::SeatUnit); none in a match.
+    /// </summary>
+    MCCoopSeatUnit SeatUnitOf(uint32_t playerID, const std::optional<MCDeployForce>& force,
+                              std::span<const uint8_t> known = {})
     {
-        if (!force.IsMech)
-        {
-            return MCCoopSession::SeatVehicle(playerID, *force.SeatUnit) != nullptr;
-        }
-
-        const MCCoopSession::MCSeatMech held = MCCoopSession::SeatMech(playerID, *force.SeatUnit, force.PilotNameIndex);
-        return held.Mech != nullptr && held.Pilot != nullptr;
+        return force.has_value() && force->SeatUnit.has_value() && MCCoopSession::Playing()
+                   ? MCCoopSession::SeatUnit(playerID, force->IsMech, *force->SeatUnit, force->PilotNameIndex, known)
+                   : MCCoopSeatUnit{};
     }
 
     /// <summary>The group of a deploy message's side.</summary>
@@ -850,7 +850,7 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
         }
     }
 
-    ShowDeployed(playerID, message);
+    ShowDeployed(playerID, message, SeatUnitOf(playerID, unpacked));
 }
 
 auto MCLogistics::FollowCoopDeploys() -> void
@@ -858,63 +858,53 @@ auto MCLogistics::FollowCoopDeploys() -> void
     const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
 
     if (CoopDeploys.empty() || !session.has_value() || !MCCoopSession::Playing() || MultiPlayer() == nullptr ||
-        MultiPlayer()->SessionManager == nullptr || !MCCoopSession::SeatsReadable())
+        MultiPlayer()->SessionManager == nullptr)
     {
         return;
     }
 
-    const uint32_t revision = session->get().Revision;
-    // (A seat is read when something shows it: MCCoopSession::TakeStateUnread.)
+    const uint32_t revision = session->get().NewestRevision();
     const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
     const bool follows =
         MCCampaignMenu::Shown() && screen.has_value() && screen->get().Tab() == MCCampaignScreen::MCTab::Briefing;
 
     for (auto& [from, deploy] : CoopDeploys)
     {
-        if (deploy.ShownAt.has_value() && (!follows || deploy.ShownAt == revision))
+        if (deploy.SeenAt == revision || (deploy.Shown && !follows))
         {
             continue;
         }
 
-        const auto& [playerID, place] = from;
-        const std::optional<MCDeployForce> force = UnpackDeployForce(deploy.Message);
+        deploy.SeenAt = revision;
+        const uint32_t playerID = from.first;
+        const MCCoopSeatUnit unit =
+            MultiPlayer()->SessionManager->GetPlayer(playerID) != nullptr
+                ? SeatUnitOf(playerID, UnpackDeployForce(deploy.Message),
+                             deploy.Shown ? std::span<const uint8_t>(deploy.Record) : std::span<const uint8_t>())
+                : MCCoopSeatUnit{};
 
-        if (!force.has_value() || !force->SeatUnit.has_value() ||
-            MultiPlayer()->SessionManager->GetPlayer(playerID) == nullptr || !SeatHolds(playerID, *force))
+        // Not there yet: its seat's state is still on its way. Or no more (sold, its MechWarrior another's): its player's
+        // next message says what is.
+        if (unit.Same || !unit.Found())
         {
-            // Not there yet: its seat's state is still on its way. Or no more (sold, its MechWarrior another's): its
-            // player's next message says what is.
-            if (deploy.ShownAt.has_value())
-            {
-                deploy.ShownAt = revision;
-            }
-
             continue;
         }
 
         // (A copy: showing it writes this entry.)
         const std::vector<uint8_t> message = deploy.Message;
-        ShowDeployed(playerID, message);
+        ShowDeployed(playerID, message, unit);
     }
 }
 
-auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> message) -> void
+auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> message, const MCCoopSeatUnit& coopUnit)
+    -> void
 {
     const std::optional<MCDeployForce> unpacked = UnpackDeployForce(message);
     const std::shared_ptr<MCFidpPlayer> sender = MultiPlayer()->SessionManager->GetPlayer(playerID);
 
-    // Port fix (Redux HD): a co-op player's vehicle is the one every game holds in its seat, its name listed or not.
-    const std::shared_ptr<const MCLogVehicle> coopVehicle =
-        unpacked.has_value() && !unpacked->IsMech && unpacked->SeatUnit.has_value()
-            ? MCCoopSession::SeatVehicle(playerID, *unpacked->SeatUnit)
-            : nullptr;
-
-    // Port fix (Redux HD): so are a co-op player's 'Mech and its MechWarrior. One the lists have none for was left off
-    // DEPLOY, and a 'Mech they have another for (a campaign's own, numbered as one of 1998's) showed as that one.
-    const MCCoopSession::MCSeatMech coopMech =
-        unpacked.has_value() && unpacked->IsMech && unpacked->SeatUnit.has_value()
-            ? MCCoopSession::SeatMech(playerID, *unpacked->SeatUnit, unpacked->PilotNameIndex)
-            : MCCoopSession::MCSeatMech{};
+    // Port fix (Redux HD): a co-op player's unit is the one their seat has, its name listed
+    // or not. A 'Mech or MechWarrior the lists have none for was left off DEPLOY, and a 'Mech they have another for (a
+    // campaign's own, numbered as one of 1998's) showed as that one.
 
     // Issue #25: the message comes from another machine, so everything it indexes is checked first (a lance past the
     // drop slots, a unit or pilot no list names, a sender already gone, or a list for it not made yet).
@@ -929,32 +919,32 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
 
         if (force.IsMech)
         {
-            return (coopMech.Mech != nullptr ||
+            return (coopUnit.Mech != nullptr ||
                     static_cast<size_t>(force.NameIndex) * 3 + force.NameVariant < NetMechNames.size()) &&
-                   (coopMech.Pilot != nullptr || force.PilotNameIndex < NetWarriorNames.size());
+                   (coopUnit.Pilot != nullptr || force.PilotNameIndex < NetWarriorNames.size());
         }
 
         // A co-op one is its seat's or none yet (FollowCoopDeploys). A match's always comes, as another if need be
         // (VehicleProfileOf): every game numbers the units by the slots filled, so one left out here would put this
         // game's out of step with the others'.
-        return coopVehicle != nullptr ||
+        return coopUnit.Vehicle != nullptr ||
                (!(force.SeatUnit.has_value() && MCCoopSession::Playing()) && !VehicleProfileOf(force).empty());
     };
 
-    // Port fix (Redux HD): one the seat hasn't got as this game holds it, or that came with the player's hand on something
-    // (the seat isn't read then: MCCoopSession::SeatToShow), is shown again once it can be (FollowCoopDeploys); it stayed
-    // off DEPLOY.
+    // Port fix (Redux HD): one the seat hasn't got here yet is shown once it has (FollowCoopDeploys); it stayed off DEPLOY.
+    bool sameUnit = false;
+
     if (unpacked.has_value() && unpacked->SeatUnit.has_value() && MCCoopSession::Playing() &&
         unpacked->Lance < NumLances && unpacked->Slot < LanceSlots)
     {
-        const bool found =
-            unpacked->IsMech ? coopMech.Mech != nullptr && coopMech.Pilot != nullptr : coopVehicle != nullptr;
-        CoopDeploys.insert_or_assign(
-            {playerID, unpacked->Lance * LanceSlots + unpacked->Slot},
-            MCCoopDeploy{.Message = std::vector(message.begin(), message.end()),
-                         .ShownAt = found && MCCoopSession::SeatsReadable()
-                                        ? std::optional(MCCoopSession::Current()->get().Revision)
-                                        : std::nullopt});
+        MCCoopDeploy& deploy = CoopDeploys[{playerID, unpacked->Lance * LanceSlots + unpacked->Slot}];
+        const std::optional<MCDeployForce> earlier = UnpackDeployForce(deploy.Message);
+        sameUnit =
+            earlier.has_value() && earlier->IsMech == unpacked->IsMech && earlier->SeatUnit == unpacked->SeatUnit;
+        deploy = {.Message = std::vector(message.begin(), message.end()),
+                  .SeenAt = MCCoopSession::Current()->get().NewestRevision(),
+                  .Shown = coopUnit.Found(),
+                  .Record = coopUnit.Record};
     }
 
     if (!valid())
@@ -1000,14 +990,14 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
     if (!force.IsMech)
     {
         const std::shared_ptr<MCLogVehicle> vehicle =
-            AddVehicleFromNetworkMessage(*vehicleList, force, MCOptionalOf(coopVehicle));
+            AddVehicleFromNetworkMessage(*vehicleList, force, MCOptionalOf(coopUnit.Vehicle));
         vehicle->LocalPart = false;
         part = vehicle;
     }
     else
     {
         const std::shared_ptr<MCLogMech> mech =
-            AddMechFromNetworkMessage(*mechList, force, MCOptionalOf(coopMech.Mech), MCOptionalOf(coopMech.Pilot));
+            AddMechFromNetworkMessage(*mechList, force, MCOptionalOf(coopUnit.Mech), MCOptionalOf(coopUnit.Pilot));
         mech->LocalPart = false;
         part = mech;
 
@@ -1024,7 +1014,7 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
 
     // The same unit sent or shown again stays in BRIEFING's box.
     if (const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
-        screen.has_value() && before != nullptr && before->FileName == part->FileName &&
+        screen.has_value() && before != nullptr && (sameUnit || before->FileName == part->FileName) &&
         screen->get().Open().Unit.Get() == before)
     {
         screen->get().Open().Unit = part;

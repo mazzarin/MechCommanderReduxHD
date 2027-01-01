@@ -26,6 +26,7 @@
 #include <utility>
 
 class MCCoopSession;
+struct MCCoopSeatUnit;
 class MCFidpMessage;
 class MCFitIniFile;
 class MCMenuDialog;
@@ -315,6 +316,26 @@ public:
     /// <see cref="LoadCampaign"/> reads it with the company: another player's purchase. The company here stays. Its result.
     /// </summary>
     int32_t ReadShopOf(std::string_view name, std::span<const uint8_t> image);
+
+    /// <summary>Port-only (Redux HD): one unit of a save's force, read on its own (<see cref="ReadSavedUnit"/>).</summary>
+    struct MCSavedUnit
+    {
+        /// <summary>The 'Mech and the MechWarrior aboard (null: none), or the vehicle; null where they're as known.</summary>
+        std::shared_ptr<MCLogMech> Mech;
+        std::shared_ptr<MCLogWarrior> Pilot;
+        std::shared_ptr<MCLogVehicle> Vehicle;
+        /// <summary>The save's records of it, which are the same while it is.</summary>
+        std::vector<uint8_t> Record;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): the 'Mech (or vehicle) numbered <paramref name="number"/> (MCLogPart::SeatNumber) in the force
+    /// of co-op company image <paramref name="image"/>, checked before (MCCoopImageRefusal), as <see cref="LoadCampaign"/>
+    /// reads it: it alone, with no company, shop or screen's list touched. One whose records are <paramref name="known"/>
+    /// isn't made again. None when the force hasn't got it.
+    /// </summary>
+    static std::optional<MCSavedUnit> ReadSavedUnit(std::string_view name, std::span<const uint8_t> image, bool mech,
+                                                    uint32_t number, std::span<const uint8_t> known);
 
     /// <summary>
     /// Port-only: <see cref="SetUpCampaignPurchasing"/>'s reading as it goes, a part at a time (the campaign's load's
@@ -648,9 +669,9 @@ public:
     void HandleRemoveForceMessage(uint32_t playerID, std::span<const uint8_t> message);
 
     /// <summary>
-    /// Port fix (Redux HD): each frame the player's hand is free (MCPlanningActions::Tend), the other co-op players'
-    /// units as their seats have them (<see cref="CoopDeploys"/>): those not shown yet, and with BRIEFING or DEPLOY up
-    /// those shown before the seats last changed.
+    /// Port fix (Redux HD): the other co-op players' units in the drop (<see cref="CoopDeploys"/>) as their seats have them,
+    /// looked at once for each change of the seats (MCPlanningActions::Tend): those not shown yet, and with BRIEFING up
+    /// (DEPLOY's page) the rest.
     /// </summary>
     void FollowCoopDeploys();
 
@@ -836,8 +857,11 @@ protected:
     /// <summary>Port fix (Redux HD): a co-op player who left the planning: their units come off the drop; they stayed on it.</summary>
     void TakeOutCoopPlayer(uint32_t playerID);
 
-    /// <summary>Puts the unit of the deploy message <paramref name="message"/> in its drop slot (<see cref="HandleDeployForceMessage"/>).</summary>
-    void ShowDeployed(uint32_t playerID, std::span<const uint8_t> message);
+    /// <summary>
+    /// Puts the unit of the deploy message <paramref name="message"/> in its drop slot (<see
+    /// cref="HandleDeployForceMessage"/>): in co-op its seat's, <paramref name="coopUnit"/>.
+    /// </summary>
+    void ShowDeployed(uint32_t playerID, std::span<const uint8_t> message, const MCCoopSeatUnit& coopUnit);
 
 public:
     /// <summary>A world position on the map.</summary>
@@ -960,12 +984,17 @@ public:
     std::array<std::array<MCDropSlot, LanceSlots>, NumLances> DropSlots{};
     /// <summary>The drop slots of the players not on the local player's team (multiplayer).</summary>
     std::array<std::array<MCDropSlot, LanceSlots>, NumLances> OpponentDropSlots{};
-    /// <summary>A co-op player's deploy message, and the session's revision its unit was last shown at as its seat has it.</summary>
+    /// <summary>A unit another co-op player placed.</summary>
     struct MCCoopDeploy
     {
+        /// <summary>Their deploy message.</summary>
         std::vector<uint8_t> Message;
-        /// <summary>None: not yet (the seat hasn't got it here, or the player's hand was on something).</summary>
-        std::optional<uint32_t> ShownAt;
+        /// <summary>The session's revision its seat was last looked at for it.</summary>
+        uint32_t SeenAt = 0;
+        /// <summary>Whether it shows as its seat has it; not yet, where the seat hadn't got it here as it was placed.</summary>
+        bool Shown = false;
+        /// <summary>The records it shows (MCSavedUnit::Record); none on the host, which holds the seats themselves.</summary>
+        std::vector<uint8_t> Record;
     };
 
     /// <summary>
