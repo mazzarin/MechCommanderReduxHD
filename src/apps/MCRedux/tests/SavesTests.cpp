@@ -1600,7 +1600,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
         {"load", {0xe7d6137a, 0x124f1bb4, 0xc91f9a2a}},
-        {"delete", {0xa91afe51, 0x1046af5c, 0x9dd9de08}},
+        {"delete", {0x826247fd, 0x93237e09, 0xb569e5e8}},
         {"save", {0x4819931e, 0xef46e623, 0xd2cdd33c}},
     }};
 
@@ -1976,7 +1976,6 @@ TEST_CASE_ISOLATED("game: SAVE GAME saves under the name typed, asks before writ
     REQUIRE(screen.Dialog()->Shown());
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::OverwriteQuestion));
     CHECK_EQ(FocusedId(*screen.Dialog()), std::string("cancel"));
-    CHECK_EQ(KeysText(*screen.Dialog()), std::string("Esc Cancel"));
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     CHECK(!screen.Dialog()->Shown());
     CHECK(screen.Shown());
@@ -2006,7 +2005,6 @@ TEST_CASE_ISOLATED("game: SAVE GAME saves under the name typed, asks before writ
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::NameRefusedText));
     CHECK_EQ(FocusedId(*screen.Dialog()), std::string("answer"));
-    CHECK_EQ(KeysText(*screen.Dialog()), std::string("Enter OK"));
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     CHECK(!screen.Dialog()->Shown());
     CHECK(screen.Shown());
@@ -2076,7 +2074,6 @@ TEST_CASE_ISOLATED("game: LOAD GAME's DELETE asks first, then deletes the save a
     screen.PressDelete();
     REQUIRE(screen.Dialog()->Shown());
     CHECK_EQ(FocusedId(*screen.Dialog()), std::string("cancel"));
-    CHECK_EQ(KeysText(*screen.Dialog()), std::string("Esc Cancel"));
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     CHECK(!screen.Dialog()->Shown());
     CHECK_EQ(screen.Saves().size(), size_t{2});
@@ -2087,7 +2084,6 @@ TEST_CASE_ISOLATED("game: LOAD GAME's DELETE asks first, then deletes the save a
     screen.PressDelete();
     MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
     CHECK_EQ(FocusedId(*screen.Dialog()), std::string("answer"));
-    CHECK_EQ(KeysText(*screen.Dialog()), std::string("Enter Delete, Esc Cancel"));
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(screen.Dialog()->Shown());
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::DeleteFailedText));

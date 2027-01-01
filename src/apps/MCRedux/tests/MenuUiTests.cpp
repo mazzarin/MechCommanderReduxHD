@@ -2144,6 +2144,39 @@ namespace
     }
 }
 
+/// <summary>A small window's buttons say all its keys would: the hint line is the screens' and the larger windows'.</summary>
+TEST_CASE("menus: the small windows (a question, a message, HOST GAME, a code) have no key or mouse hints")
+{
+    const std::filesystem::path folder = MCRmlFiles::AppFolder();
+    const MCRmlFiles files(folder);
+    int windows = 0;
+
+    for (const auto& entry : std::filesystem::directory_iterator(folder))
+    {
+        const std::string name = MCFileSystem::ToUtf8(entry.path().filename());
+
+        if (entry.path().extension() != ".rml")
+        {
+            continue;
+        }
+
+        const auto bytes = files.ReadFile(name);
+        REQUIRE(bytes.has_value());
+        const std::string_view text(bytes->data(), bytes->size());
+
+        if (text.contains("class=\"dialog "))
+        {
+            MCTest::Scope scope(name);
+            windows++;
+            // The dialog's own line shows where both its buttons are answers alone ("Which mods?": ModsMenuTests).
+            CHECK_EQ(text.contains("class=\"hints"), name == "dialog.rml");
+            CHECK(!text.contains("data-hint"));
+        }
+    }
+
+    CHECK(windows >= 8);
+}
+
 TEST_CASE("menus: every sheet and screen takes its colours, letters, spaces, lines and corners from the design "
           "system's tokens")
 {

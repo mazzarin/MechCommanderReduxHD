@@ -10,10 +10,10 @@
 namespace
 {
     constexpr const char* DialogDocument = "dialog.rml";
-    constexpr const char* EnterKey = "ENTER";
+    /// <summary>The hint line, in a dialog whose buttons are both answers alone: nothing else says Escape closes it.</summary>
+    constexpr const char* HintsId = "hints";
     constexpr const char* EscapeKey = "ESC";
-    /// <summary>Escape's word where neither button is the way back.</summary>
-    constexpr std::string_view CancelWord = "Cancel";
+    constexpr const char* CancelWord = "Cancel";
     /// <summary>The look's class for a titlebar with no title (the eyebrow over the sentence alone).</summary>
     constexpr const char* BareClass = "bare";
     constexpr const char* NoDisplay = "none";
@@ -170,15 +170,14 @@ void MCRmlDialog::Fill()
 
     Keys.clear();
 
-    // One that leaves opens on its way back, which Enter would press: Enter isn't its answer's key.
-    if (!_Say.Main.empty() && !(_Say.Leaves && !_Say.Other.empty()))
+    if (_Say.GoesBack)
     {
-        Keys.push_back({EnterKey, _Say.Main});
+        Keys.push_back({EscapeKey, CancelWord});
     }
 
-    if (!_Say.Other.empty())
+    if (Rml::Element* hints = page.GetElementById(HintsId); hints != nullptr)
     {
-        Keys.push_back({EscapeKey, _Say.GoesBack ? std::string(CancelWord) : _Say.Other});
+        ShowElement(*hints, _Say.GoesBack);
     }
 }
 

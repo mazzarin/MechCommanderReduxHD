@@ -24,7 +24,6 @@ MCQuestionWindow::MCQuestionWindow(std::string heading, std::string act, std::fu
 {
     SetDocument(AskDocument);
     Modal = true;
-    Keys = {{"Enter", _Act}, {"Esc", "Cancel"}};
 }
 
 MCGuiHandle<MCQuestionWindow> MCQuestionWindow::Ask(MCRmlScreen& over, std::string heading, std::string act,
@@ -46,7 +45,6 @@ MCGuiHandle<MCQuestionWindow> MCQuestionWindow::AskEither(MCRmlScreen& over, std
     return Opened(over, std::move(heading), std::move(act), std::move(yes),
                   [&refuse, &no](MCQuestionWindow& made)
                   {
-                      made.Keys = {{"Enter", made._Act}, {"Esc", refuse}};
                       made._Refuse = std::move(refuse);
                       made._No = std::move(no);
                   });

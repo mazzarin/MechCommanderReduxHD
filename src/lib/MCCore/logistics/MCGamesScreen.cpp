@@ -249,7 +249,6 @@ MCHostWindow::MCHostWindow(MCGamesWhere where) : _Where(where)
 {
     SetDocument(HostDocument);
     Modal = true;
-    Keys = {{"ENTER", "Host game"}, {"ESC", "Cancel"}};
     Back = [this] { Hide(); };
 }
 
@@ -407,7 +406,6 @@ MCPasswordWindow::MCPasswordWindow(MCAsks asks) : _Asks(asks)
 {
     SetDocument(asks == MCAsks::Code ? CodeDocument : PasswordDocument);
     Modal = true;
-    Keys = {{"ENTER", "Join game"}, {"ESC", "Cancel"}};
     Back = [this]
     {
         SetTyped({});

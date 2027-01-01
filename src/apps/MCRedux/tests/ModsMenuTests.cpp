@@ -358,6 +358,9 @@ TEST_CASE_ISOLATED(
     LoadIt();
     REQUIRE(Dialog() != nullptr);
     CHECK_EQ(MCRemadeTest::Words(*Dialog(), "heading"), "Which mods?");
+    // Both its buttons are answers: its hint line says what Escape does, as no other dialog's does.
+    REQUIRE_EQ(Dialog()->Keys.size(), size_t{1});
+    CHECK_EQ(Dialog()->Keys.front().Does, std::string("Cancel"));
     Dialog()->PressMain();
     REQUIRE(SettleUntil(OnBriefing));
     CHECK_EQ(CarrierName(), "Maxim");
