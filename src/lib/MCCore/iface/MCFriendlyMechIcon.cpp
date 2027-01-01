@@ -350,27 +350,42 @@ auto MCFriendlyMechIcon::SetID(int32_t newPartId) -> void
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
     // Port-only (the first-use rule): the same diagram as the icon holds (its mover again, activated) isn't read again.
-    if (DamageShapes.Bytes().empty() || DamageShapeName != shapeKey)
+    if (DamageShapeName != shapeKey)
     {
         MCShapeFile shapeFile;
 
-        if (shapeFile.Open(GamePath(ArtPath, shapeName, ".shp")) != 0)
+        const bool drawn = shapeFile.Open(GamePath(ArtPath, shapeName, ".shp")) == 0;
+
+        if (!drawn)
         {
-            Fatal(0, "Unable to open damage display shape file");
+            // OB-333 (fixed): a player's vehicle without a diagram (1998's support trucks and civilian cars, whose
+            // IconNumber is 0) has none on the bar. The original ended the game as the mission loaded. A 'Mech's is
+            // still needed.
+            if (objectClass == MCObjectClass::BattleMech)
+            {
+                Fatal(0, "Unable to open damage display shape file");
+            }
+
+            SDL_Log("MCFriendlyMechIcon: part %d's damage diagram, %s.shp, isn't there: shown without", newPartId,
+                    shapeName.c_str());
         }
 
         DamageShapes = {};
 
         // An empty file still fails, as it did when the GUI heap's malloc(0) returned null.
-        if (shapeFile.GetLength() == 0)
+        if (drawn && shapeFile.GetLength() == 0)
         {
             shapeFile.Close();
             Fatal(0, "Not enough memory for damage display shape file");
         }
 
-        DamageShapes = MCRegisteredBlock(shapeFile.GetLength(), MCDataKind::Shapes);
-        shapeFile.Read(DamageShapes.Bytes());
-        shapeFile.Close();
+        if (drawn)
+        {
+            DamageShapes = MCRegisteredBlock(shapeFile.GetLength(), MCDataKind::Shapes);
+            shapeFile.Read(DamageShapes.Bytes());
+            shapeFile.Close();
+        }
+
         DamageShapeName = std::move(shapeKey);
         AttachHdArt();
     }

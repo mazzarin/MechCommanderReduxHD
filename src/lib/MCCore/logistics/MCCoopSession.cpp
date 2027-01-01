@@ -2957,6 +2957,48 @@ void MCCoopSession::SeatChanged(size_t seat)
     MCDeploy::Changed();
 }
 
+std::shared_ptr<const MCLogVehicle> MCCoopSession::SeatVehicle(uint32_t from, uint32_t number)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value())
+    {
+        return nullptr;
+    }
+
+    MCCoopSession& session = *current;
+    const std::optional<size_t> seat = session.Campaign.SeatOf(from);
+
+    // This game's own seat is in use by its screens, not in its company.
+    if (!seat.has_value() || seat == session.OwnSeatIn)
+    {
+        return nullptr;
+    }
+
+    const auto held = [&session, seat, number]() -> std::shared_ptr<const MCLogVehicle>
+    {
+        const std::unique_ptr<MCLogVehicleList>& force = session.Campaign.Seats[*seat].Company.ForceVehicleList;
+
+        if (force == nullptr)
+        {
+            return nullptr;
+        }
+
+        const auto found =
+            std::ranges::find(force->Vehicles, number, [](const auto& vehicle) { return vehicle->SeatNumber; });
+        return found != force->Vehicles.end() ? *found : nullptr;
+    };
+
+    if (const std::shared_ptr<const MCLogVehicle> vehicle = held(); vehicle != nullptr)
+    {
+        return vehicle;
+    }
+
+    // One bought since its seat was last read (TakeStateUnread): read now, unless the player's hand is on something.
+    static_cast<void>(session.SeatToShow(*seat));
+    return held();
+}
+
 void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number)
 {
     const MCOptionalRef<MCCoopSession> current = Current();

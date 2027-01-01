@@ -508,10 +508,22 @@ auto ExecHbSetBuildingName(MCAblRuntime& abl) -> void
 namespace
 {
     /// <summary>callstrike / callstrikeex: an artillery strike on an object, or on a point at ground level.</summary>
-    auto CallStrike(int32_t strikeType, int32_t targetId, MCVector3D& position, int forClansOnPoint,
+    auto CallStrike(MCAblRuntime& abl, int32_t strikeType, int32_t targetId, MCVector3D& position, int forClansOnPoint,
                     int forClansOnTarget, float delay) -> void
     {
         const auto target = std::static_pointer_cast<MCGameObject>(ScriptObject(targetId));
+
+        // OB-332 (fixed): a unit's script that calls a strike in a match calls its own. The original ended the game: an
+        // AeroSpace Spotter told to guard did it as it reached an enemy. Port-only (Redux HD; the workspace's
+        // SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on the host's game as single player's
+        // does, which runs it alone and sends each strike.
+        if (MultiPlayer() != nullptr && !MCCoopIds::InForce())
+        {
+            const std::shared_ptr<MCGameObject> caller = abl.Brain.Object();
+            MCTacticalInterface::CallUnitStrike(MCOptionalOf(caller), strikeType,
+                                                target ? target->GetPosition() : position, delay);
+            return;
+        }
 
         if (!target)
         {
@@ -529,13 +541,6 @@ auto ExecHbCallStrike(MCAblRuntime& abl) -> void
 {
     abl.GetCodeToken();
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
-    // the host's game, which runs it alone and sends each strike.
-    if (MultiPlayer() && !MCCoopIds::InForce())
-    {
-        Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
-    }
-
     abl.GetCodeToken();
     abl.ExecExpression();
     int32_t strikeType = abl.Top().Integer;
@@ -547,7 +552,7 @@ auto ExecHbCallStrike(MCAblRuntime& abl) -> void
     position.Z = abl.NextReal();
     int forClans = abl.NextInteger() == 1 ? 1 : 0;
     // Original behaviour: the clan flag only counts for a strike on a point.
-    CallStrike(strikeType, targetId, position, forClans, 0, -1.0f);
+    CallStrike(abl, strikeType, targetId, position, forClans, 0, -1.0f);
     abl.GetCodeToken();
 }
 
@@ -582,14 +587,7 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
         return;
     }
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
-    // the host's game, which runs it alone and sends each strike.
-    if (MultiPlayer() && !MCCoopIds::InForce())
-    {
-        Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
-    }
-
-    CallStrike(strikeType, targetId, position, forClans, forClans, delay);
+    CallStrike(abl, strikeType, targetId, position, forClans, forClans, delay);
     abl.GetCodeToken();
 }
 

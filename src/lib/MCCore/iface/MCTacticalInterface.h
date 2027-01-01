@@ -239,6 +239,14 @@ public:
     static void CallStrike(int32_t strikeType, std::optional<MCVector3D> position, std::shared_ptr<MCGameObject> target,
                            bool forCommander, bool forClans, float delay);
     /// <summary>
+    /// OB-332 (fixed): a strike <paramref name="caller"/>'s script calls in a match, its own and for its side
+    /// (<see cref="::CallUnitStrike"/>), whatever side the script names: 1998's scripts all name the Clans. One that does
+    /// damage is called only where that side sees; none where the match has no artillery (or probes), by a game that
+    /// isn't the host's, or by the map's script (no caller), which an event calls its strikes for.
+    /// </summary>
+    static void CallUnitStrike(MCOptionalRef<MCGameObject> caller, int32_t strikeType, const MCVector3D& location,
+                               float delay);
+    /// <summary>
     /// Port-only (Redux HD): an event for support <paramref name="commandId"/>, as 1998's button took it, whichever
     /// style shows the supports (SPEC-menus.md, "The same play in both styles"). A press takes the mouse and its
     /// release arms the support ("Calling ..." on CLASSIC's status line); the next click calls it where the battlefield

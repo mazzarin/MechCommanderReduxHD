@@ -82,6 +82,7 @@ auto MCMechIcon::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height,
     DiagramY = 0;
     Mover.reset();
     DamageShapes = {};
+    DamageShapeName.clear();
     _HdArtOwner.reset();
     return 0;
 }
@@ -163,7 +164,10 @@ auto MCMechIcon::Leave() -> void
 
 auto MCMechIcon::DrawParts(MCGuiPort& target) -> void
 {
-    for (int32_t i = 0; i < NumParts; i++)
+    // OB-333: a vehicle may have no diagram (MCFriendlyMechIcon::SetID).
+    const int32_t parts = DamageShapes.Empty() ? 0 : NumParts;
+
+    for (int32_t i = 0; i < parts; i++)
     {
         const uint8_t color = PartColor[i];
 

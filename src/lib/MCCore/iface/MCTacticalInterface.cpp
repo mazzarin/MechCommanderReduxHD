@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ai/MCScenarioMap.h"
 #include "gui/MCGuiChatWindow.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCBattleDeck.h"
@@ -1038,6 +1039,41 @@ auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3
     }
 
     CallArtillery(commanderId, artilleryType, location, seconds, 0);
+}
+
+auto MCTacticalInterface::CallUnitStrike(MCOptionalRef<MCGameObject> caller, int32_t strikeType,
+                                         const MCVector3D& location, float delay) -> void
+{
+    const auto entry = std::ranges::find(StrikeTypes, strikeType, &MCStrikeTypeEntry::ObjectType);
+
+    if (entry == StrikeTypes.end() || MultiPlayer()->IsServer == 0)
+    {
+        return;
+    }
+
+    constexpr int32_t SensorStrike = 2;
+    const int32_t kind = entry->StrikeType[0];
+    const std::shared_ptr<MCTeam> team = caller.has_value() ? caller->get().GetTeam() : nullptr;
+    const int32_t commanderId = caller.has_value() ? caller->get().GetCommanderId() : -1;
+    const auto seconds = static_cast<int32_t>(delay);
+
+    // What no message carries to the other games is left undone on every game.
+    if (team == nullptr || !GameMap().OnMap(location, 0) || !MCWorldStateChunk::CarriesStrikeSeconds(seconds))
+    {
+        SDL_Log("CallUnitStrike: strike %d with no side, off the map or at no delay it can have left undone",
+                strikeType);
+        return;
+    }
+
+    if (MCMatchPlays(kind < SensorStrike ? MCMatchRule::NoArtillery : MCMatchRule::NoProbes) ||
+        (kind < SensorStrike && team->LineOfSight(location) == 0))
+    {
+        return;
+    }
+
+    MCVector3D ground = location;
+    ground.Z = MCTerrain::GetTerrainElevation(ground);
+    ::CallUnitStrike(commanderId, kind, ground, seconds);
 }
 
 auto MCTacticalInterface::HideTags() -> void

@@ -3037,6 +3037,7 @@ namespace
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
+    constexpr std::string_view UnlistedVehiclePort = "29497";
     constexpr std::string_view TeammateDeployPort = "29847";
     /// <summary>The room's teams (MCRoomModel::AssignPlayer's): the first plays the Inner Sphere's side, home team 0.</summary>
     constexpr int32_t InnerSphereTeam = 1;
@@ -11205,4 +11206,63 @@ TEST_CASE_ISOLATED("game: the campaign's screens are drawn by the graphics chip 
     {
         ChipDrawsTheCampaignScreens(MCInterfaceStyle::Classic);
     }
+}
+
+/// <summary>
+/// OB-331 (fixed): another player's vehicle the net vehicle list has none for (a Mobile Artillery, "NULL" there), or has
+/// another for (an Ordnance Truck of index 0, an APC there), comes as itself by its profile's name. The index alone (an
+/// older build's) is left out where the list has none, which ended the game, and is the list's where it has one.
+/// </summary>
+TEST_CASE_ISOLATED("game: another player's unlisted vehicle comes as itself, and one no list names ends no game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view MobileArtillery = "PV21150";
+    constexpr std::string_view OrdnanceTruck = "PV22200";
+    constexpr std::string_view ArmoredCarrier = "PV20600";
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, UnlistedVehiclePort, InnerSphereTeam, bob);
+    MCRemadeTest::FieldMechs(screen, 2);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    MCTestGame::RunFrame(FlowFrame);
+    size_t slot = 0;
+
+    while (slot < MCDeploy::Slots && MCDeploy::Open(slot))
+    {
+        ++slot;
+    }
+
+    REQUIRE(slot < MCDeploy::Slots);
+    MCLogVehicleList stock;
+    const auto sent = [&](std::string_view profile, bool named)
+    {
+        const std::shared_ptr<MCLogVehicle> vehicle = stock.AddVehicle(profile, false, false, false);
+        CHECK_EQ(vehicle->StockProfile, std::string(profile));
+        const MCDeployForce force{.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                                  .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
+                                  .NameIndex = static_cast<uint8_t>(vehicle->NameIndex),
+                                  .VehicleProfile = named ? std::string(profile) : std::string()};
+        GlobalLog()->HandleDeployForceMessage(bob.Id(), PackDeployForce(force));
+        MCTestGame::RunFrame(FlowFrame);
+        const std::shared_ptr<MCLogPart> shown = MCDeploy::SlotUnit(slot);
+        const std::string name = shown != nullptr ? shown->FileName : std::string();
+        GlobalLog()->HandleRemoveForceMessage(bob.Id(), PackRemoveForce(force.Lance, force.Slot));
+        return std::pair(name, vehicle->FileName);
+    };
+
+    for (const std::string_view profile : {MobileArtillery, OrdnanceTruck, ArmoredCarrier})
+    {
+        const MCTest::Scope named{std::string(profile)};
+        const auto [shown, own] = sent(profile, true);
+        CHECK(!own.empty());
+        CHECK_EQ(shown, own);
+    }
+
+    CHECK_EQ(sent(MobileArtillery, false).first, std::string());
+    CHECK_EQ(sent(OrdnanceTruck, false).first, sent(ArmoredCarrier, false).first);
 }

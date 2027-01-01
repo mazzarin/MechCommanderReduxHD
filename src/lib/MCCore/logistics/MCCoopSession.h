@@ -719,6 +719,12 @@ public:
     /// seat's drop.
     /// </summary>
     static void TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number);
+
+    /// <summary>
+    /// Vehicle <paramref name="number"/> (MCLogPart::SeatNumber) of another player <paramref name="from"/>'s seat's
+    /// force; null outside a co-op campaign and when the seat has none.
+    /// </summary>
+    static std::shared_ptr<const MCLogVehicle> SeatVehicle(uint32_t from, uint32_t number);
     /// <summary>Player <paramref name="from"/>'s drop place <paramref name="slot"/> (lance * 4 + place) emptied (RemoveForce).</summary>
     static void TakeDropEmptied(uint32_t from, int32_t slot);
 

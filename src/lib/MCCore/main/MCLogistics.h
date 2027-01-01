@@ -803,9 +803,15 @@ protected:
     /// <summary>Builds a mech (with its pilot and inventory) from a deploy force message.</summary>
     std::shared_ptr<MCLogMech> AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployForce& force) const;
 
-    /// <summary>Builds a vehicle (with its inventory) from a deploy force message.</summary>
-    std::shared_ptr<MCLogVehicle> AddVehicleFromNetworkMessage(MCLogVehicleList& list,
-                                                               const MCDeployForce& force) const;
+    /// <summary>The profile of a deploy force message's vehicle: the one it says, else its name index's in the list.</summary>
+    std::string_view VehicleProfileOf(const MCDeployForce& force) const;
+
+    /// <summary>
+    /// Builds a vehicle (with its inventory) from a deploy force message: a copy of <paramref name="coopVehicle"/>, its
+    /// co-op seat's, when there is one, else its profile's (<see cref="VehicleProfileOf"/>).
+    /// </summary>
+    std::shared_ptr<MCLogVehicle> AddVehicleFromNetworkMessage(MCLogVehicleList& list, const MCDeployForce& force,
+                                                               MCOptionalRef<const MCLogVehicle> coopVehicle) const;
 
     /// <summary>Empties drop slot <paramref name="slot"/> of the player's (or, without <paramref name="teamTable"/>, the opponents') table.</summary>
     bool RemoveForceAtDropSlot(int32_t slot, uint32_t playerID, bool teamTable);

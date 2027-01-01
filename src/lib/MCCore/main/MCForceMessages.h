@@ -55,7 +55,18 @@ struct MCDeployForce
     /// MechWarrior as its player's campaign has it; none in a match, whose pilots are their profiles' (by name index).
     /// </summary>
     std::optional<MCDeployPilot> Pilot;
+    /// <summary>
+    /// OB-331 (fixed): in a match, the profile of a vehicle the net vehicle list doesn't give for its name index
+    /// (<see cref="IsVehicleProfileName"/>); empty for one it does, a 'Mech and in co-op (<see cref="SeatUnit"/>).
+    /// </summary>
+    std::string VehicleProfile;
 };
+
+/// <summary>
+/// Whether <paramref name="name"/> is a vehicle's profile as every game's and package's are named: "pv", then up to six
+/// letters or digits. One from another machine opens no other file.
+/// </summary>
+bool IsVehicleProfileName(std::string_view name);
 
 /// <summary>
 /// The bytes of a deploy force message for <paramref name="force"/>: the guaranteed header, the flags (bit 0 mech, bit 1
@@ -63,15 +74,18 @@ struct MCDeployForce
 /// each item's master id as a 16-bit value. A count over 255 keeps its low byte, and only that many items are sent,
 /// as the original's message size did. Port-only (Redux HD): after the items, a co-op seat's unit
 /// (<see cref="MCDeployForce::SeatUnit"/>), a mark and the unit's 32-bit number, then a co-op 'Mech's MechWarrior
-/// (<see cref="MCDeployForce::Pilot"/>), a mark and its state, each when it has one; a match's message is as before.
+/// (<see cref="MCDeployForce::Pilot"/>), a mark and its state, each when it has one; then a vehicle's profile
+/// (<see cref="MCDeployForce::VehicleProfile"/>), a mark, its length and its letters, which an older build doesn't read. A
+/// match's message of a 'Mech or a listed vehicle is as before.
 /// </summary>
 std::vector<uint8_t> PackDeployForce(const MCDeployForce& force);
 
 /// <summary>
 /// The unit in deploy force message <paramref name="message"/> (as <see cref="PackDeployForce"/> lays it out); none
 /// when the message is shorter than its header and items, or its MechWarrior's state is out of range (skills below 0,
-/// skill points below 0 or not numbers, wounds that would kill). Its seat's unit and its MechWarrior when the items are
-/// followed by them, in that order and nothing after; none of them when what follows the items is anything else.
+/// skill points below 0 or not numbers, wounds that would kill). Its seat's unit, its MechWarrior and its vehicle's profile
+/// when the items are followed by them, in that order and nothing after; none of them when what follows the items is
+/// anything else.
 /// </summary>
 std::optional<MCDeployForce> UnpackDeployForce(std::span<const uint8_t> message);
 

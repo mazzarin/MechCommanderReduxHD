@@ -729,3 +729,63 @@ TEST_CASE("logistics: a cheat code typed in full fires once, a wrong key starts 
     ResourcePoints = points;
     LogCurCheatChar = 0;
 }
+
+/// <summary>
+/// OB-331 (fixed): a match's deploy message of a vehicle the net vehicle list doesn't give carries its profile's name
+/// after the items, which unpacks as it was sent; a name that could open another file, one cut short or with a byte after
+/// it is read as none; a listed vehicle's message is as before.
+/// </summary>
+TEST_CASE("logistics: a deploy message carries an unlisted vehicle's profile, checked")
+{
+    constexpr size_t MarkAndLength = 2;
+    const std::string artillery = "PV21150";
+    MCDeployForce vehicle;
+    vehicle.NameIndex = 27;
+    vehicle.Items = {0x41, 0x42};
+    const std::vector<uint8_t> listed = PackDeployForce(vehicle);
+    vehicle.VehicleProfile = artillery;
+    const std::vector<uint8_t> bytes = PackDeployForce(vehicle);
+    REQUIRE_EQ(bytes.size(), listed.size() + MarkAndLength + artillery.size());
+    CHECK(std::ranges::equal(std::span(bytes).first(listed.size()), listed));
+    const auto profileOf = [](std::span<const uint8_t> message)
+    {
+        const std::optional<MCDeployForce> back = UnpackDeployForce(message);
+        REQUIRE(back.has_value());
+        CHECK_EQ(back->Items.size(), 2u);
+        return back->VehicleProfile;
+    };
+
+    CHECK_EQ(profileOf(bytes), artillery);
+    CHECK_EQ(profileOf(listed), std::string());
+
+    // With a seat's unit before it, both are read.
+    MCDeployForce both = vehicle;
+    both.SeatUnit = 3;
+    const std::optional<MCDeployForce> back = UnpackDeployForce(PackDeployForce(both));
+    REQUIRE(back.has_value());
+    CHECK(back->SeatUnit == std::optional<uint32_t>(3));
+    CHECK_EQ(back->VehicleProfile, artillery);
+
+    // Cut short, or longer than it says.
+    CHECK_EQ(profileOf(std::span(bytes).first(bytes.size() - 1)), std::string());
+    std::vector<uint8_t> longer = bytes;
+    longer.push_back('0');
+    CHECK_EQ(profileOf(longer), std::string());
+
+    // Names that are no vehicle's: as they'd come from a game that doesn't check its own.
+    for (const std::string_view name : {"..\\a", "pv/../x", "pv2115.", "pm10010", "pv", "NULL", "CON", "pv2115000"})
+    {
+        const MCTest::Scope named{std::string(name)};
+        CHECK(!IsVehicleProfileName(name));
+        std::vector<uint8_t> bad = listed;
+        bad.push_back(bytes[listed.size()]);
+        bad.push_back(static_cast<uint8_t>(name.size()));
+        bad.insert(bad.end(), name.begin(), name.end());
+        CHECK_EQ(profileOf(bad), std::string());
+        vehicle.VehicleProfile = name;
+        CHECK(PackDeployForce(vehicle) == listed);
+    }
+
+    CHECK(IsVehicleProfileName("pv20600"));
+    CHECK(IsVehicleProfileName("PV21401a"));
+}

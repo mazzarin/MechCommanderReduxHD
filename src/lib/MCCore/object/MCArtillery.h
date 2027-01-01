@@ -39,6 +39,25 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
 void CallMapStrike(bool isLarge, const MCVector3D& location, int32_t seconds);
 
 /// <summary>
+/// OB-332 (fixed): a strike a unit calls by its own script in a match (an AeroSpace Spotter's on the enemy it closes in
+/// on), for its commander's side. It is the unit's own: it spends none of the commander's, as single player's come from
+/// the Clans' 999. The host makes it and tells the other games.
+/// </summary>
+/// <param name="kind">The strike, of <see cref="ArtilleryTypeTable"/>'s first three: small, large or sensor.</param>
+/// <param name="seconds">Seconds until impact, as <see cref="CallArtillery"/> has them.</param>
+void CallUnitStrike(int32_t commanderId, int32_t kind, const MCVector3D& location, int32_t seconds);
+
+/// <summary>
+/// Whether a match's strike message of <paramref name="strikeType"/> is a unit's own (<see cref="CallUnitStrike"/>),
+/// which goes as the Clans' kinds (4-6): a commander's never does, as <see cref="CallArtillery"/> turns those into 0-2.
+/// An older build takes it for the commander's.
+/// </summary>
+bool IsUnitStrikeMessage(int32_t strikeType);
+
+/// <summary>Another game's message of a unit's own strike (<see cref="IsUnitStrikeMessage"/>), made here.</summary>
+void MakeUnitStrike(int32_t commanderId, int32_t strikeType, const MCVector3D& location, int32_t seconds);
+
+/// <summary>
 /// Whether commander <paramref name="commanderId"/> is in the game with a team, so a strike it calls has a side.
 /// Port-only: a room mixing releases after a takeover can give a player's commander strikes here without a team
 /// (the releases number the next joiner's seat differently), and its strike would crash this game.

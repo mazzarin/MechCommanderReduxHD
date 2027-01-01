@@ -2,6 +2,9 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "fakes/MCMemoryFileSource.h"
+#include "iface/MCFriendlyMechIcon.h"
+#include "iface/MCMechBar.h"
+#include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
@@ -310,6 +313,44 @@ TEST_CASE_ISOLATED("game: a destroyed vehicle's smoke replaces its disabled smok
     REQUIRE(vehicle->Smoke != nullptr);
     CHECK(vehicle->DeathExplosionDone);
     CHECK_EQ(EffectSystem().SmokeSpheresOut(), outBefore + static_cast<int32_t>(vehicle->Smoke->Spheres.size()));
+}
+
+/// <summary>
+/// OB-333 (fixed): a player's vehicle whose IconNumber names no damage diagram (0: 1998's support trucks and civilian
+/// cars) has its place on the bar without one, and a 'Mech shown there after it has its own. The original ended the game.
+/// </summary>
+TEST_CASE_ISOLATED("game: a vehicle without a damage diagram has its place on the bar, and ends no game (OB-333)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    std::shared_ptr<MCMover> vehicle;
+
+    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && vehicle == nullptr; partId++)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+        vehicle = mover != nullptr && mover->ObjectClass == MCObjectClass::GroundVehicle ? mover : nullptr;
+    }
+
+    REQUIRE(vehicle != nullptr);
+    vehicle->GetObjectType()->IconNumber = 0;
+    const std::shared_ptr<MCFriendlyMechIcon> card = TacticalInterface()->MechBar->GetButton(0);
+    REQUIRE(card != nullptr);
+    const int32_t mech = card->PartId;
+    REQUIRE(!card->DamageShapes.Empty());
+
+    card->SetID(vehicle->PartId);
+    CHECK_EQ(card->PartId, vehicle->PartId);
+    CHECK(card->DamageShapes.Empty());
+    MCTestGame::RunFrame(1.0f / 15.0f);
+
+    card->SetID(mech);
+    CHECK_EQ(card->PartId, mech);
+    CHECK(!card->DamageShapes.Empty());
+    MCTestGame::RunFrame(1.0f / 15.0f);
 }
 
 /// <summary>

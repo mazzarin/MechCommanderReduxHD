@@ -55,6 +55,7 @@
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
+#include "main/MCForceMessages.h"
 #include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
 #include "main/MCLogWarrior.h"
@@ -151,6 +152,8 @@ namespace
     constexpr std::string_view ThirdLancePort = "29416";
     constexpr std::string_view WinWholePort = "29472";
     constexpr std::string_view WinVehiclePort = "29473";
+    constexpr std::string_view UnlistedVehiclePort = "29499";
+    constexpr std::string_view BoughtVehiclePort = "29501";
     constexpr std::string_view OrdersByRowPort = "29474";
     constexpr std::string_view ReplacePort = "29601";
     constexpr std::string_view UnkeptCopyPort = "29602";
@@ -10594,4 +10597,119 @@ TEST_CASE_ISOLATED("game: TRADE isn't in either style with a game in the room th
     REQUIRE(MCRemadeTest::ClickChoice(screen, "tabs", static_cast<int>(MCTab::Trade)));
     REQUIRE(SettleUntil([&screen] { return screen.Tab() == MCTab::Trade; }));
     CHECK((screen.Open().Trade.Stage() == MCTradeTable::MCStage::ComStar));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a co-op player's vehicle the net vehicle list has none for (a Mobile Artillery, as LosTech:
+/// Prometheus sells) comes as its seat's own, which ended the other players' games; so does one the list has another for.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player's unlisted vehicle comes as its seat's own")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::array<std::string_view, 2> Unlisted = {"PV21150", "PV22200"};
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(UnlistedVehiclePort);
+
+    {
+        const MCCoopSeatInUse inUse(Session().Campaign.Seats[IronsideSeat].Company);
+
+        for (const std::string_view profile : Unlisted)
+        {
+            GlobalLog()->ForceVehicleList->AddVehicle(profile, false, false, false)->Assigned = true;
+        }
+
+        GlobalLog()->NumberHoldings();
+        GlobalLog()->GiveSeatNumbers();
+    }
+
+    size_t slot = 0;
+
+    while (slot < MCDeploy::Slots && MCDeploy::Open(slot))
+    {
+        ++slot;
+    }
+
+    slot = slot < MCDeploy::Slots ? slot : MCDeploy::Slots - 1;
+    const auto& vehicles = Session().Campaign.Seats[IronsideSeat].Company.ForceVehicleList->Vehicles;
+    REQUIRE_EQ(vehicles.size(), Unlisted.size());
+
+    for (const std::shared_ptr<MCLogVehicle>& vehicle : vehicles)
+    {
+        const MCTest::Scope named(vehicle->FileName);
+        REQUIRE(vehicle->SeatNumber != 0);
+        const MCDeployForce force{.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                                  .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
+                                  .NameIndex = static_cast<uint8_t>(vehicle->NameIndex),
+                                  .SeatUnit = vehicle->SeatNumber};
+        GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(force));
+        const std::shared_ptr<MCLogPart> shown = MCDeploy::SlotUnit(slot);
+        REQUIRE(shown != nullptr);
+        CHECK(shown != vehicle);
+        CHECK_EQ(shown->FileName, vehicle->FileName);
+        CHECK_EQ(shown->CurTonnage, vehicle->CurTonnage);
+        CHECK_EQ(shown->CommanderID, MultiPlayer()->SessionManager->GetPlayer(ironside->Id())->PlayerNumber);
+        GlobalLog()->HandleRemoveForceMessage(ironside->Id(), PackRemoveForce(force.Lance, force.Slot));
+        CHECK(MCDeploy::SlotUnit(slot) == nullptr);
+    }
+
+    CHECK_EQ(vehicles.size(), Unlisted.size());
+}
+
+/// <summary>
+/// OB-331: a vehicle another player bought since a co-op guest last read that seat, which waits unread
+/// (MCCoopSession::TakeStateUnread), comes as itself too as it's dropped.
+/// </summary>
+TEST_CASE_ISOLATED("game: another player's unlisted vehicle just bought comes as itself to a co-op guest")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Bought = "PV21150";
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(BoughtVehiclePort);
+    uint32_t number = 0;
+    std::string name;
+    uint8_t nameIndex = 0;
+    const MCIronsides purchase = ChangeIronsides(
+        [&](MCCoopCompany& company)
+        {
+            const MCCoopSeatInUse inUse(company);
+            const std::shared_ptr<MCLogVehicle> vehicle =
+                GlobalLog()->ForceVehicleList->AddVehicle(Bought, false, false, false);
+            vehicle->Assigned = true;
+            GlobalLog()->NumberHoldings();
+            GlobalLog()->GiveSeatNumbers();
+            number = vehicle->SeatNumber;
+            name = vehicle->FileName;
+            nameIndex = static_cast<uint8_t>(vehicle->NameIndex);
+        });
+    REQUIRE(number != 0);
+
+    const MCAsGuestOf guest(*ironside);
+    TellIronsides(purchase);
+    const auto& seat = Session().Campaign.Seats[IronsideSeat].Company;
+    const auto holds = [&seat, number]
+    { return std::ranges::contains(seat.ForceVehicleList->Vehicles, number, &MCLogVehicle::SeatNumber); };
+    REQUIRE(!holds());
+
+    const size_t slot = MCDeploy::Slots - 1;
+    GlobalLog()->HandleDeployForceMessage(ironside->Id(),
+                                          PackDeployForce({.Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                                                           .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
+                                                           .NameIndex = nameIndex,
+                                                           .SeatUnit = number}));
+    CHECK(holds());
+    const std::shared_ptr<MCLogPart> shown = MCDeploy::SlotUnit(slot);
+    REQUIRE(shown != nullptr);
+    CHECK_EQ(shown->FileName, name);
 }

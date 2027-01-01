@@ -37,10 +37,13 @@ public:
     /// builds, which never play co-op, drop it.
     /// </summary>
     static constexpr int8_t ComputerArtillery = 10;
-    /// <summary>Port-only (Redux HD): the last computer commander's artillery type (the Clans').</summary>
-    static constexpr int8_t LastComputerArtillery = 11;
+    /// <summary>
+    /// Port-only (Redux HD): the last computer commander's artillery type (a match's third side's, whose unit can call one:
+    /// CallUnitStrike).
+    /// </summary>
+    static constexpr int8_t LastComputerArtillery = 12;
     /// <summary>The number of types (the tally's size).</summary>
-    static constexpr int8_t NumTypes = 12;
+    static constexpr int8_t NumTypes = 13;
 
     /// <summary>
     /// The commander whose strike an artillery chunk of <paramref name="type"/> is (a player's 0-5, or a computer's);

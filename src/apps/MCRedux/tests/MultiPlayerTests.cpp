@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "MCMock.h"
 #include "abl/MCAblEffects.h"
+#include "abl/MCAblRuntime.h"
 #include "fakes/MCFakeReports.h"
 #include "fakes/MCLoopbackTransport.h"
 #include "platform/MCManualClock.h"
@@ -220,9 +221,12 @@ TEST_CASE("network: each world-state chunk packs into its word and unpacks to th
     CHECK_EQ(RoundTrip(strike).Param2, -1);
 
     // Port-only (Redux HD; co-op): a computer commander's strike, a co-op mission's script's, has a type of its own:
-    // the Clans' 11, the Inner Sphere's 10. Older builds, which never play co-op, drop both.
+    // the Clans' 11, the Inner Sphere's 10. Older builds, which never play co-op, drop both. A match's third side's, a
+    // unit's own (OB-332), is 12.
     CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::Artillery + 3), 3);
     CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::LastComputerArtillery),
+             MCForces::RenegadesCommander);
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::LastComputerArtillery - 1),
              MCForces::ComputerCommander(MCForces::ClanId));
     CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::ComputerArtillery),
              MCForces::ComputerCommander(MCForces::InnerSphereId));
@@ -230,7 +234,7 @@ TEST_CASE("network: each world-state chunk packs into its word and unpacks to th
     strike.Type = MCWorldStateChunk::LastComputerArtillery;
     strike.Param2 = 30;
     received = RoundTrip(strike);
-    CHECK_EQ(strike.Data, 11u | (200u << 4) | (100u << 14) | (31u << 24) | (6u << 29));
+    CHECK_EQ(strike.Data, 12u | (200u << 4) | (100u << 14) | (31u << 24) | (6u << 29));
     CHECK(received.EqualTo(strike));
 
     MCWorldStateChunk script;
@@ -8335,4 +8339,126 @@ TEST_CASE_ISOLATED("game: the host drops a guest's strike with a delay past its 
         CHECK_EQ(commander->NumSmallStrikes, left);
         CHECK_EQ(match.Game->WorldStateChunks.size(), taken ? size_t{1} : size_t{0});
     }
+}
+
+/// <summary>
+/// OB-332 (fixed): a unit whose script calls a strike in a match (1998's AeroSpace Spotter, told to guard, on the enemy it
+/// reaches) has it made on the host's game and on the others', its side's and its own: the commander's count stays, on
+/// each game, though there are none to spend. The original ended the host's game. Where its side doesn't see, or the match
+/// has no artillery, there is none; a guest's game calls none of its own, and the map's script none.
+/// </summary>
+TEST_CASE_ISOLATED("game: a unit's own strike in a match lands on every game and spends none of its player's (OB-332)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t LanceMech = 0x200;
+    constexpr int32_t Commander = 0;
+    constexpr int32_t Seconds = 6;
+    // What orders.abx's TACTIC_CALL_STRIKE calls: 508, a small one of the Clans'.
+    constexpr int32_t SpottersStrike = 508;
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> unit = GetMoverFromPartId(LanceMech);
+    REQUIRE(unit != nullptr);
+    REQUIRE_EQ(unit->GetCommanderId(), Commander);
+    const std::shared_ptr<MCCommander> commander = CommanderById(Commander);
+    commander->SetNumSmallStrikes(0);
+    const auto strikes = []
+    {
+        std::vector<int32_t> types;
+
+        for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+        {
+            if (object->ObjectClass == MCObjectClass::Artillery)
+            {
+                const auto& strike = static_cast<MCArtillery&>(*object);
+                types.push_back(static_cast<MCGameObject&>(*object).GetObjectType()->ObjTypeNum);
+                CHECK_EQ(strike.TimeToImpact, static_cast<float>(Seconds));
+            }
+        }
+
+        return types;
+    };
+
+    REQUIRE(strikes().empty());
+
+    // The script, run as the unit's brain and as no unit's, before the test's match stands in for the game's.
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    int32_t next = 0;
+    const auto call = [&](MCVector3D at, bool asUnit)
+    {
+        const std::string path = std::format("data\\missions\\striketest{}.abl", next++);
+        files.AddFile(path,
+                      std::format("module Strike{} : integer;\r\ncode\r\n    callstrikeex({}, -1, {:.1f}, {:.1f}, "
+                                  "0.0, true, {}.0);\r\n    return(1);\r\nendmodule.\r\n",
+                                  next, SpottersStrike, at.X, at.Y, Seconds));
+        const int32_t handle = AblRuntime()->PreProcess(path);
+        REQUIRE(handle >= 0);
+        const std::shared_ptr<MCAblModule> module = MCAblModule::Create(handle);
+
+        if (asUnit)
+        {
+            const MCAblBrainScope brain(unit->Group, unit, static_cast<int32_t>(unit->ObjectClass), unit->GetPilot());
+            module->Execute();
+        }
+        else
+        {
+            module->Execute();
+        }
+    };
+
+    const MineGame match;
+    const auto sent = [&match]
+    {
+        std::vector<uint32_t> chunks = std::exchange(match.Game->WorldStateChunks, {});
+        std::erase_if(chunks,
+                      [](uint32_t data)
+                      {
+                          MCWorldStateChunk chunk;
+                          chunk.Data = data;
+                          return !chunk.Unpack() || MCWorldStateChunk::ArtilleryCommander(chunk.Type) < 0;
+                      });
+        return chunks;
+    };
+
+    // None: no unit's script, no side seeing there, no artillery in the match, and a guest's game.
+    const MCVector3D here = unit->GetPosition();
+    call(here, false);
+    MCVector3D unseen = here;
+    unseen.X = -here.X;
+    unseen.Y = -here.Y;
+    REQUIRE(unit->GetTeam()->LineOfSight(unseen) == 0);
+    call(unseen, true);
+    call(MCVector3D(1.0e6f, 1.0e6f, 0.0f), true);
+    MCSetMatchRulesInForce(MCMatchRule::NoArtillery);
+    call(here, true);
+    MCSetMatchRulesInForce(0);
+    match.Game->IsServer = false;
+    call(here, true);
+    match.Game->IsServer = true;
+    CHECK(strikes().empty());
+    CHECK(sent().empty());
+
+    // The host's: one of a match's small strikes, told to the others, nothing spent.
+    call(here, true);
+    CHECK(strikes() == std::vector<int32_t>{ArtilleryTypeTable[0]});
+    CHECK_EQ(commander->NumSmallStrikes, 0);
+    const std::vector<uint32_t> chunks = sent();
+    REQUIRE_EQ(chunks.size(), 1u);
+
+    // A guest's, by that word; its copy of the count stays too.
+    match.Game->IsServer = false;
+    commander->NumSmallStrikes = 2;
+    ReceiveWorldState(chunks);
+    CHECK(strikes() == std::vector<int32_t>(2, ArtilleryTypeTable[0]));
+    CHECK_EQ(commander->NumSmallStrikes, 2);
+
+    // The player's own still spend theirs.
+    match.Game->IsServer = true;
+    CallArtillery(Commander, 0, here, Seconds, 0);
+    CHECK_EQ(commander->NumSmallStrikes, 1);
+    REQUIRE_EQ(sent().size(), 1u);
 }

@@ -17,6 +17,9 @@ public:
     /// <summary>Frees the inventory and the widgets in the original's order.</summary>
     ~MCLogVehicle() override;
 
+    /// <summary>Another vehicle the same as this one, its components too, in no list.</summary>
+    [[nodiscard]] std::shared_ptr<MCLogVehicle> Copied() const;
+
     /// <summary>The cost: the base value plus the components'.</summary>
     void CalcVehicleCost();
 

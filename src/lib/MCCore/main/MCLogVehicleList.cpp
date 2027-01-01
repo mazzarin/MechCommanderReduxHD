@@ -43,6 +43,7 @@ auto MCLogVehicleList::AddVehicle(std::string_view fileName, bool required, bool
     Assert(result == 0, static_cast<uint32_t>(result), " could not open vehicle Profile file ");
     std::shared_ptr<MCLogVehicle> vehicle = AddVehicle(file, required, sorted, true);
     vehicle->ProfileName = std::string(fileName.substr(0, 9));
+    vehicle->StockProfile = fileName;
     file.Close();
     return vehicle;
 }

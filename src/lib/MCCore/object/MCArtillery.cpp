@@ -42,6 +42,11 @@ namespace
     constexpr size_t LargeStrike = 1;
     constexpr size_t LargeStrikeMultiplayer = 5;
 
+    /// <summary>A match's message of a unit's own strike has its kind this much up (the Clans' kinds).</summary>
+    constexpr int32_t UnitStrikeShift = 4;
+    /// <summary>The kinds of strike a unit calls by itself: small, large and sensor.</summary>
+    constexpr int32_t NumUnitStrikes = 3;
+
     /// <summary>
     /// Sets off every entry of the strike's explosion pattern whose delay has passed since impact and that hasn't
     /// gone off: <c>explosionsPerExplosion</c> explosions scattered around the entry's offset.
@@ -228,6 +233,29 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
     {
         MultiPlayer()->AddArtilleryChunk(commanderId, strikeType, location, seconds);
     }
+}
+
+void CallUnitStrike(int32_t commanderId, int32_t kind, const MCVector3D& location, int32_t seconds)
+{
+    if (kind < 0 || kind >= NumUnitStrikes || !HasArtillerySide(commanderId))
+    {
+        SDL_Log("CallUnitStrike: a strike of kind %d for commander %d left undone", kind, commanderId);
+        return;
+    }
+
+    MakeUnitStrike(commanderId, kind + UnitStrikeShift, location, seconds);
+    MultiPlayer()->AddArtilleryChunk(commanderId, kind + UnitStrikeShift, location, seconds);
+}
+
+bool IsUnitStrikeMessage(int32_t strikeType)
+{
+    return !MCCoopIds::InForce() && strikeType >= UnitStrikeShift && strikeType < UnitStrikeShift + NumUnitStrikes;
+}
+
+void MakeUnitStrike(int32_t commanderId, int32_t strikeType, const MCVector3D& location, int32_t seconds)
+{
+    MakeStrike(strikeType - UnitStrikeShift, location, seconds, false,
+               CommanderById(commanderId)->GetTeam()->Alignment);
 }
 
 void CallMapStrike(bool isLarge, const MCVector3D& location, int32_t seconds)

@@ -878,6 +878,13 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A unit firing more shots than one update message holds no longer sends its first shots twice and its last ones
   never. The other players' games replay each shot once, so the weapons' ammunition and reloading stay as the host's
   (OB-277).
+- A Mobile Artillery, a Fuel Truck, an Elemental Carrier or a mod's own vehicle can now be dropped in a match. In the
+  original, the other players' games ended with an error as it was placed, or showed an APC instead (OB-331). In Redux HD's
+  co-op, the other players see the vehicle too.
+- A vehicle the game has no damage picture for (an Ordnance Truck, the civilian cars) no longer ends the game when a
+  player fields it: its place on the bar shows none (OB-333).
+- An AeroSpace Spotter told to guard no longer ends a match as it reaches an enemy: it calls its strike, as in single
+  player, without using one of its player's (OB-332).
 - A critical hit from the host's game now marks its component hit on the other players' games too, so destroying its
   body location later doesn't hit the component a second time there. In co-op this set off a second ammunition
   explosion on a guest's game and killed a pilot the host's game kept alive (OB-279).

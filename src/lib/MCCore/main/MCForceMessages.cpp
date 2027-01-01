@@ -57,6 +57,29 @@ namespace
     constexpr size_t PilotBytes =
         1 + 3 * MCLogWarrior::NumSkills + MCLogWarrior::NumSkills * sizeof(float) + sizeof(MCDeployPilot::Wounds);
 
+    /// <summary>
+    /// A vehicle's profile after a deploy message's items (MCDeployForce::VehicleProfile): a mark, its length (a byte),
+    /// then its letters.
+    /// </summary>
+    constexpr uint8_t VehicleProfileMark = 0xb3;
+    constexpr size_t VehicleProfileHeadBytes = 2;
+    constexpr std::string_view VehicleProfilePrefix = "pv";
+    constexpr size_t LongestVehicleProfile = 8;
+
+    /// <summary>The vehicle's profile <paramref name="bytes"/> hold and nothing more; empty when they hold none.</summary>
+    std::string_view UnpackVehicleProfile(std::span<const uint8_t> bytes)
+    {
+        if (bytes.size() < VehicleProfileHeadBytes || bytes[0] != VehicleProfileMark ||
+            bytes.size() != VehicleProfileHeadBytes + bytes[1])
+        {
+            return {};
+        }
+
+        const std::span<const uint8_t> letters = bytes.subspan(VehicleProfileHeadBytes);
+        const std::string_view name(reinterpret_cast<const char*>(letters.data()), letters.size());
+        return IsVehicleProfileName(name) ? name : std::string_view();
+    }
+
     /// <summary>Writes <paramref name="pilot"/> into <paramref name="bytes"/> (PilotBytes of them), its mark first.</summary>
     void PackPilot(const MCDeployPilot& pilot, std::span<uint8_t> bytes)
     {
@@ -113,6 +136,18 @@ namespace
     }
 }
 
+auto IsVehicleProfileName(std::string_view name) -> bool
+{
+    return name.size() > VehicleProfilePrefix.size() && name.size() <= LongestVehicleProfile &&
+           MCPort::StrICmp(name.substr(0, VehicleProfilePrefix.size()), VehicleProfilePrefix) == 0 &&
+           std::ranges::all_of(name,
+                               [](char letter)
+                               {
+                                   return (letter >= '0' && letter <= '9') || (letter >= 'a' && letter <= 'z') ||
+                                          (letter >= 'A' && letter <= 'Z');
+                               });
+}
+
 auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
 {
     // The original's message size keeps the count's low byte.
@@ -146,6 +181,13 @@ auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
         PackPilot(*force.Pilot, std::span(bytes).subspan(seatUnitEnd));
     }
 
+    if (IsVehicleProfileName(force.VehicleProfile))
+    {
+        bytes.push_back(VehicleProfileMark);
+        bytes.push_back(static_cast<uint8_t>(force.VehicleProfile.size()));
+        bytes.insert(bytes.end(), force.VehicleProfile.begin(), force.VehicleProfile.end());
+    }
+
     return bytes;
 }
 
@@ -177,15 +219,18 @@ auto UnpackDeployForce(std::span<const uint8_t> message) -> std::optional<MCDepl
         force.Items.push_back(message[sizeof(MCDeployForceMessage) + index * 2]);
     }
 
-    // Port-only (Redux HD): after the items, a co-op seat's unit, then a co-op 'Mech's MechWarrior, each when it has
-    // one, and nothing after them; anything else there is read as none of them. A message whose MechWarrior is out of
+    // Port-only (Redux HD): after the items, a co-op seat's unit, then a co-op 'Mech's MechWarrior, then a match's
+    // vehicle's profile, each when it has one, and nothing after them; anything else there is read as none of them. A message whose MechWarrior is out of
     // range is none (issue #25: it comes from another machine).
     const std::span<const uint8_t> rest = message.subspan(sizeof(MCDeployForceMessage) + header.NumItems * 2u);
     const bool seatUnit = rest.size() >= SeatUnitBytes && rest[0] == SeatUnitMark;
     const std::span<const uint8_t> afterSeatUnit = rest.subspan(seatUnit ? SeatUnitBytes : 0);
     const bool pilot = afterSeatUnit.size() >= PilotBytes && afterSeatUnit[0] == PilotMark;
 
-    if (afterSeatUnit.size() != (pilot ? PilotBytes : 0))
+    const std::span<const uint8_t> afterPilot = afterSeatUnit.subspan(pilot ? PilotBytes : 0);
+    force.VehicleProfile = UnpackVehicleProfile(afterPilot);
+
+    if (!afterPilot.empty() && force.VehicleProfile.empty())
     {
         return force;
     }

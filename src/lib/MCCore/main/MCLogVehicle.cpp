@@ -14,6 +14,23 @@ MCLogVehicle::~MCLogVehicle()
     Inventory.reset();
 }
 
+auto MCLogVehicle::Copied() const -> std::shared_ptr<MCLogVehicle>
+{
+    auto copy = std::make_shared<MCLogVehicle>();
+    static_cast<MCLogPartFacts&>(*copy) = *this;
+    copy->Crew = Crew;
+    copy->MaxMoveSpeed = MaxMoveSpeed;
+    copy->CurInternalStructure = CurInternalStructure;
+    copy->MaxArmorPoints = MaxArmorPoints;
+    copy->CurArmorPoints = CurArmorPoints;
+    copy->VehicleResourcePoints = VehicleResourcePoints;
+    copy->BaseVehicleResourcePoints = BaseVehicleResourcePoints;
+    copy->WeightClassName = WeightClassName;
+    copy->ArmorClassName = ArmorClassName;
+    copy->Inventory = Inventory->Copied();
+    return copy;
+}
+
 auto MCLogVehicle::CalcVehicleCost() -> void
 {
     VehicleResourcePoints = BaseVehicleResourcePoints;

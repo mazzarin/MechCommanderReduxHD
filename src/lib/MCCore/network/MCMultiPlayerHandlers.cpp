@@ -2172,7 +2172,16 @@ void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 
                 MCVector3D location = MapCellToWorldPos(chunk.TileRow, chunk.TileCol);
                 location.Z = MCTerrain::GetTerrainElevation(location);
-                CallArtillery(commanderId, chunk.Param1, location, chunk.Param2, 0);
+
+                if (IsUnitStrikeMessage(chunk.Param1))
+                {
+                    MakeUnitStrike(commanderId, chunk.Param1, location, chunk.Param2);
+                }
+                else
+                {
+                    CallArtillery(commanderId, chunk.Param1, location, chunk.Param2, 0);
+                }
+
                 break;
             }
         }

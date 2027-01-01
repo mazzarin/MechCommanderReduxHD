@@ -5,25 +5,9 @@
 
 #include "main/MCInventoryList.h"
 
-/// <summary>
-/// What mechs and vehicles have in common in logistics: identity, tonnage, cost, status flags and inventory.
-/// <see cref="PartType"/> tells which one a part is.
-/// </summary>
-/// <remarks>Original source: <c>logistics.cpp</c> (no methods of its own).</remarks>
-class MCLogPart : public std::enable_shared_from_this<MCLogPart>
+/// <summary>What an <see cref="MCLogPart"/> says of its mech or vehicle, all but its components.</summary>
+struct MCLogPartFacts
 {
-public:
-    MCLogPart();
-    virtual ~MCLogPart();
-    MCLogPart(const MCLogPart&) = delete;
-    MCLogPart& operator=(const MCLogPart&) = delete;
-
-    /// <summary>The part as a <typeparamref name="T"/> that shares its ownership (its list's).</summary>
-    template <typename T> std::shared_ptr<T> SharedAs() { return std::static_pointer_cast<T>(shared_from_this()); }
-
-    /// <summary><see cref="PartType"/> of a 'Mech (else a vehicle).</summary>
-    static constexpr int32_t MechPart = 1;
-
     /// <summary>1 for a <see cref="MCLogMech"/>, 2 for a <see cref="MCLogVehicle"/> (a profile's ControlDataType).</summary>
     int32_t PartType = 0;
     /// <summary>
@@ -31,6 +15,11 @@ public:
     /// by the starting fit and save writers).
     /// </summary>
     std::string ProfileName;
+    /// <summary>
+    /// The profile file a vehicle came from (<c>pv21150</c>), which no writer changes, so a match's other games can be
+    /// told which it is (MCDeployForce::VehicleProfile); empty for one read from a save, and for a 'Mech.
+    /// </summary>
+    std::string StockProfile;
     /// <summary>The weight class name (string table, from the tonnage).</summary>
     std::string WeightClassName;
     /// <summary>The chassis class name (string table, from the armor tonnage).</summary>
@@ -88,8 +77,6 @@ public:
     bool LocalPart = false;
     /// <summary>The commander (player) id of a multiplayer part.</summary>
     int32_t CommanderID = 0;
-    /// <summary>The components.</summary>
-    std::unique_ptr<MCInventoryList> Inventory;
     /// <summary>
     /// The part was read with widgets: the inventory lists and the repair screen's force show it (a part read without
     /// them, as a multiplayer opponent's, is never listed).
@@ -106,4 +93,29 @@ public:
     /// zone slots' <c>Unit</c> and pilot boarding refer to it by.
     /// </summary>
     int32_t SlotIndex = 0;
+};
+
+/// <summary>
+/// What mechs and vehicles have in common in logistics: identity, tonnage, cost, status flags and inventory.
+/// <see cref="PartType"/> tells which one a part is.
+/// </summary>
+/// <remarks>Original source: <c>logistics.cpp</c> (no methods of its own).</remarks>
+class MCLogPart
+    : public std::enable_shared_from_this<MCLogPart>
+    , public MCLogPartFacts
+{
+public:
+    MCLogPart();
+    virtual ~MCLogPart();
+    MCLogPart(const MCLogPart&) = delete;
+    MCLogPart& operator=(const MCLogPart&) = delete;
+
+    /// <summary>The part as a <typeparamref name="T"/> that shares its ownership (its list's).</summary>
+    template <typename T> std::shared_ptr<T> SharedAs() { return std::static_pointer_cast<T>(shared_from_this()); }
+
+    /// <summary><see cref="PartType"/> of a 'Mech (else a vehicle).</summary>
+    static constexpr int32_t MechPart = 1;
+
+    /// <summary>The components.</summary>
+    std::unique_ptr<MCInventoryList> Inventory;
 };

@@ -77,6 +77,16 @@ namespace
         return index < list.size() ? std::string_view(list[index]) : std::string_view();
     }
 
+    /// <summary>Whether <paramref name="name"/> is a vehicle's profile this game has.</summary>
+    bool HasVehicleProfile(std::string_view name)
+    {
+        MCFitIniFile file;
+        std::string type;
+        return IsVehicleProfileName(name) && file.Open(GamePath(ProfilePath, name, ".fit")) == 0 &&
+               file.SeekBlock("Header") == 0 && ReadText(file, "FileType", 0x7f, type) &&
+               type == "GroundVehicleProfile";
+    }
+
     /// <summary>The group of a deploy message's side.</summary>
     uint32_t SideGroupID(const MCDeployForce& force)
     {
@@ -805,6 +815,12 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
     const std::optional<MCDeployForce> unpacked = UnpackDeployForce(message);
     const std::shared_ptr<MCFidpPlayer> sender = MultiPlayer()->SessionManager->GetPlayer(playerID);
 
+    // Port fix (Redux HD): a co-op player's vehicle is the one every game holds in its seat, its name listed or not.
+    const std::shared_ptr<const MCLogVehicle> coopVehicle =
+        unpacked.has_value() && !unpacked->IsMech && unpacked->SeatUnit.has_value()
+            ? MCCoopSession::SeatVehicle(playerID, *unpacked->SeatUnit)
+            : nullptr;
+
     // Issue #25: the message comes from another machine, so everything it indexes is checked first (a lance past the
     // drop slots, a unit or pilot no list names, a sender already gone, or a list for it not made yet).
     const auto valid = [&]
@@ -822,7 +838,8 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
                    force.PilotNameIndex < NetWarriorNames.size();
         }
 
-        return force.NameIndex < NetVehicleNames.size();
+        // OB-331 (fixed): one the list has no vehicle for ("NULL") ended the original's game.
+        return coopVehicle != nullptr || HasVehicleProfile(VehicleProfileOf(force));
     };
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in a co-op campaign the unit is
@@ -879,7 +896,8 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
 
     if (!force.IsMech)
     {
-        const std::shared_ptr<MCLogVehicle> vehicle = AddVehicleFromNetworkMessage(*vehicleList, force);
+        const std::shared_ptr<MCLogVehicle> vehicle =
+            AddVehicleFromNetworkMessage(*vehicleList, force, MCOptionalOf(coopVehicle));
         vehicle->LocalPart = false;
         part = vehicle;
     }
@@ -1042,6 +1060,17 @@ auto MCLogistics::SendAddVehicleMessage(const MCLogVehicle& vehicle, int lance, 
     force.NameIndex = static_cast<uint8_t>(vehicle.NameIndex);
     force.Items = DeployItems(*vehicle.Inventory);
     force.SeatUnit = CoopSeatUnit(vehicle);
+
+    // OB-331 (fixed): the original sent the name index alone, which the other games looked up in netvhcls.rsp: a Mobile
+    // Artillery, a Fuel Truck or an Elemental Carrier ("NULL" there) ended their games, and one of the many vehicles of
+    // index 0 came as an APC. The list stays as the game's and each mod's files have it: one it doesn't give goes by its
+    // profile's name too. In co-op the seat's unit says it.
+    if (!force.SeatUnit.has_value() &&
+        MCPort::StrICmp(NetListItem(NetVehicleNames, force.NameIndex), vehicle.StockProfile) != 0)
+    {
+        force.VehicleProfile = vehicle.StockProfile;
+    }
+
     std::vector<uint8_t> message = PackDeployForce(force);
     SendToAll(message);
 }
@@ -1829,12 +1858,29 @@ auto MCLogistics::AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployF
     return mech;
 }
 
-auto MCLogistics::AddVehicleFromNetworkMessage(MCLogVehicleList& list, const MCDeployForce& force) const
+auto MCLogistics::VehicleProfileOf(const MCDeployForce& force) const -> std::string_view
+{
+    return force.VehicleProfile.empty() ? NetListItem(NetVehicleNames, force.NameIndex)
+                                        : std::string_view(force.VehicleProfile);
+}
+
+auto MCLogistics::AddVehicleFromNetworkMessage(MCLogVehicleList& list, const MCDeployForce& force,
+                                               MCOptionalRef<const MCLogVehicle> coopVehicle) const
     -> std::shared_ptr<MCLogVehicle>
 {
-    const std::shared_ptr<MCLogVehicle> vehicle =
-        list.AddVehicle(NetListItem(NetVehicleNames, force.NameIndex), false, false,
-                        MultiPlayer()->HomeTeamGroupID == SideGroupID(force));
+    std::shared_ptr<MCLogVehicle> vehicle;
+
+    if (coopVehicle.has_value())
+    {
+        vehicle = coopVehicle->get().Copied();
+        list.AddVehicle(vehicle, false);
+    }
+    else
+    {
+        vehicle = list.AddVehicle(VehicleProfileOf(force), false, false,
+                                  MultiPlayer()->HomeTeamGroupID == SideGroupID(force));
+    }
+
     ReadDeployItems(*vehicle, force);
     return vehicle;
 }
