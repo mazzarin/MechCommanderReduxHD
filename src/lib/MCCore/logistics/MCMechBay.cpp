@@ -263,6 +263,16 @@ std::optional<int32_t> MCMechBay::MoveKnob(MCLogMech& mech, const MCKnobs& knobs
     return last;
 }
 
+namespace
+{
+    /// <summary>The hits <paramref name="mech"/>'s engine has; 0 with none (another player's, whose message lists no parts).</summary>
+    int32_t EngineHits(const MCLogMech& mech)
+    {
+        const std::shared_ptr<MCLogInventoryStat> engine = MCMechBay::EngineOf(mech);
+        return engine != nullptr ? static_cast<int32_t>(engine->Hits) : 0;
+    }
+}
+
 int32_t MCMechBay::RestCost(const MCLogMech& mech, MCKnob knob)
 {
     const MCLogistics& logistics = *GlobalLog();
@@ -274,7 +284,7 @@ int32_t MCMechBay::RestCost(const MCLogMech& mech, MCKnob knob)
         case MCKnob::Internal:
             return (Points(mech.Internals, true) - Points(mech.Internals, false)) * logistics.InternalCost;
         case MCKnob::Engine:
-            return static_cast<int32_t>(EngineOf(mech)->Hits) * logistics.EngineCost;
+            return EngineHits(mech) * logistics.EngineCost;
     }
 
     return 0;
@@ -283,7 +293,7 @@ int32_t MCMechBay::RestCost(const MCLogMech& mech, MCKnob knob)
 bool MCMechBay::StructureDamaged(const MCLogMech& mech)
 {
     // The engine, the internal structure or the armor damaged.
-    return EngineOf(mech)->Hits != 0 || Points(mech.Internals, false) != Points(mech.Internals, true) ||
+    return EngineHits(mech) != 0 || Points(mech.Internals, false) != Points(mech.Internals, true) ||
            Points(mech.Armor, false) != Points(mech.Armor, true);
 }
 

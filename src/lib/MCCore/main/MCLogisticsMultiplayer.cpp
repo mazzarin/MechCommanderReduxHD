@@ -858,14 +858,16 @@ auto MCLogistics::FollowCoopDeploys() -> void
     const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
 
     if (CoopDeploys.empty() || !session.has_value() || !MCCoopSession::Playing() || MultiPlayer() == nullptr ||
-        MultiPlayer()->SessionManager == nullptr || MCPlanningActions::HandBusy())
+        MultiPlayer()->SessionManager == nullptr || !MCCoopSession::SeatsReadable())
     {
         return;
     }
 
     const uint32_t revision = session->get().Revision;
     // (A seat is read when something shows it: MCCoopSession::TakeStateUnread.)
-    const bool follows = MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing);
+    const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+    const bool follows =
+        MCCampaignMenu::Shown() && screen.has_value() && screen->get().Tab() == MCCampaignScreen::MCTab::Briefing;
 
     for (auto& [from, deploy] : CoopDeploys)
     {
@@ -890,18 +892,9 @@ auto MCLogistics::FollowCoopDeploys() -> void
             continue;
         }
 
-        MCDropSlot& slot = DropSlots[place / LanceSlots][place % LanceSlots];
-        const std::shared_ptr<MCLogPart> before = slot.Part.lock();
         // (A copy: showing it writes this entry.)
         const std::vector<uint8_t> message = deploy.Message;
         ShowDeployed(playerID, message);
-
-        // The unit BRIEFING's box shows stays in it.
-        if (const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
-            screen.has_value() && before != nullptr && screen->get().Open().Unit.Get() == before)
-        {
-            screen->get().Open().Unit = slot.Part.lock();
-        }
     }
 }
 
@@ -959,7 +952,7 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
         CoopDeploys.insert_or_assign(
             {playerID, unpacked->Lance * LanceSlots + unpacked->Slot},
             MCCoopDeploy{.Message = std::vector(message.begin(), message.end()),
-                         .ShownAt = found && !MCPlanningActions::HandBusy()
+                         .ShownAt = found && MCCoopSession::SeatsReadable()
                                         ? std::optional(MCCoopSession::Current()->get().Revision)
                                         : std::nullopt});
     }
@@ -1001,6 +994,7 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
 
     // Port fix (Redux HD): the player's unit there before goes first, as a remove message takes it: one put over it left
     // it in the player's lists, its MechWarrior and its HD art with it.
+    const std::shared_ptr<MCLogPart> before = dropSlot.Part.lock();
     RemoveForceAtDropSlot(static_cast<int32_t>(force.Lance * LanceSlots + force.Slot), playerID, teammate);
 
     if (!force.IsMech)
@@ -1027,6 +1021,14 @@ auto MCLogistics::ShowDeployed(uint32_t playerID, std::span<const uint8_t> messa
     part->DropLance = force.Lance;
     part->DropSlot = force.Slot;
     dropSlot.Part = part;
+
+    // The same unit sent or shown again stays in BRIEFING's box.
+    if (const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        screen.has_value() && before != nullptr && before->FileName == part->FileName &&
+        screen->get().Open().Unit.Get() == before)
+    {
+        screen->get().Open().Unit = part;
+    }
 
     if (teammate)
     {

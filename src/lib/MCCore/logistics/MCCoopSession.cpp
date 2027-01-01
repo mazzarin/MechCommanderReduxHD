@@ -2975,6 +2975,11 @@ std::optional<size_t> MCCoopSession::OtherSeatOf(uint32_t from) const
     return seat != OwnSeatIn ? seat : std::nullopt;
 }
 
+bool MCCoopSession::SeatsReadable()
+{
+    return !MCPlanningActions::HandBusy() && !MCPlanningActions::Waiting();
+}
+
 std::shared_ptr<const MCLogVehicle> MCCoopSession::SeatVehicle(uint32_t from, uint32_t number)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
@@ -2992,9 +2997,12 @@ std::shared_ptr<const MCLogVehicle> MCCoopSession::SeatVehicle(uint32_t from, ui
         return force != nullptr ? NumberedIn(force->Vehicles, number) : nullptr;
     };
 
-    // As the seat is now (one bought or repaired since it was last read: TakeStateUnread), unless the player's hand is on
-    // something.
-    static_cast<void>(session.SeatToShow(*seat));
+    // As the seat is now (one bought or repaired since it was last read: TakeStateUnread), if it can be read.
+    if (SeatsReadable())
+    {
+        static_cast<void>(session.SeatToShow(*seat));
+    }
+
     return held();
 }
 
@@ -3034,7 +3042,11 @@ MCCoopSession::MCSeatMech MCCoopSession::SeatMech(uint32_t from, uint32_t number
     };
 
     // (As SeatVehicle.)
-    static_cast<void>(session.SeatToShow(*seat));
+    if (SeatsReadable())
+    {
+        static_cast<void>(session.SeatToShow(*seat));
+    }
+
     return held();
 }
 

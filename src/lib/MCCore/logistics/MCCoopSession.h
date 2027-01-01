@@ -723,6 +723,12 @@ public:
     static void TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number);
 
     /// <summary>
+    /// Whether a seat's state can be read for the drop now: not with the player's hand on something, nor with an order
+    /// out, whose goods the shop read with it would show again till the answer.
+    /// </summary>
+    static bool SeatsReadable();
+
+    /// <summary>
     /// Vehicle <paramref name="number"/> (MCLogPart::SeatNumber) of another player <paramref name="from"/>'s seat's
     /// force; null outside a co-op campaign and when the seat has none.
     /// </summary>

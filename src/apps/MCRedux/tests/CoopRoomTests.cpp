@@ -10874,7 +10874,23 @@ TEST_CASE_ISOLATED("game: another co-op player's placed unit follows its seat, a
     MCPlanningActions::Tend();
     CHECK(shown() == first);
 
+    // Sent again as it is: in the box still.
+    GlobalLog()->HandleDeployForceMessage(ironside->Id(), PackDeployForce(sent));
+    CHECK(shown() != first);
+    CHECK(open.Unit.Get() == shown());
+
+    // Not with an order out, nor off BRIEFING (DEPLOY's page): the others read no seat.
+    using MCTab = MCCampaignScreen::MCTab;
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
     TellIronsides(repair);
+    Session().OrdersSent++;
+    MCPlanningActions::Tend();
+    CHECK(shown()->Armor[0].CurArmor != ArmorLeft);
+    Session().OrdersSent--;
+    screen.ChooseTab(MCTab::Purchasing);
+    MCPlanningActions::Tend();
+    CHECK(shown()->Armor[0].CurArmor != ArmorLeft);
+    screen.ChooseTab(MCTab::Briefing);
     MCPlanningActions::Tend();
     REQUIRE(shown() != nullptr);
     CHECK_EQ(shown()->Armor[0].CurArmor, ArmorLeft);
