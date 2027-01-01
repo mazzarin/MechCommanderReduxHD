@@ -1678,10 +1678,13 @@ namespace
                 (sign == "<>" || sign == "=="))
             {
                 const auto first = _firstSides.find(of.word);
+                const bool isSaid = first == _firstSides.end() || isNumber(first->second);
+                const bool isFirstPlayers =
+                    isSaid && first != _firstSides.end() && first->second.number == INNER_SPHERE;
 
-                // One that a pass gives to the enemy may be the enemy's from the start.
-                if (_losses.contains(of.word) &&
-                    (first == _firstSides.end() || !isNumber(first->second) || first->second.number != INNER_SPHERE))
+                // One that a pass gives to the enemy may be the enemy's from the start, and one that is the player's from
+                // the start, which no pass gives to the enemy, has no switch that says so. "objectSide(HQ)" may be either.
+                if (!isSaid || _losses.contains(of.word) != isFirstPlayers)
                 {
                     fail(value);
                 }

@@ -1344,6 +1344,18 @@ TEST_CASE("script events: an objective that gets another end stays in the script
            "All the while\n"
            "  when All of the player's units are destroyed or gone\n"
            "  - Mark objective 1 (destroy all enemies) as failed, without a voice or music\n"});
+    Check({"while a building that starts as the player's stands",
+           "static boolean CarriedPartStarted;\nstatic integer HQAlignment;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nHQAlignment = INNER_SPHERE;\nendif;\n"
+           "if (isDead(4216)) then\nHQAlignment = -2;\nendif;\n"
+           "if (isDead(4200) and (HQAlignment <> INNER_SPHERE)) then\nSetObjectiveStatus(0,SUCCESS);\nendif;",
+           "no rules: line 12: (hqalignment <> 1)"});
+    Check({"while a building stands that may start as the player's",
+           "static boolean CarriedPartStarted;\nstatic integer HQAlignment;",
+           "if (not CarriedPartStarted) then\nCarriedPartStarted = TRUE;\nHQAlignment = objectSide(4216);\nendif;\n"
+           "if (isDead(4216)) then\nHQAlignment = -2;\nendif;\n"
+           "if (isDead(4200) and (HQAlignment <> INNER_SPHERE)) then\nSetObjectiveStatus(0,SUCCESS);\nendif;",
+           "no rules: line 12: (hqalignment <> 1)"});
     Check({"by a flag that is set back", "static boolean Decided;",
            "if (isDead(4200) and (not Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nDecided = TRUE;\nendif;\n"
            "if (isDead(4208) and (not Decided)) then\nSetObjectiveStatus(0,FAILED);\nDecided = TRUE;\nendif;\n"
