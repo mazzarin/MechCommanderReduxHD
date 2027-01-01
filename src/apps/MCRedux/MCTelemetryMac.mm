@@ -11,6 +11,8 @@
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <fcntl.h>
+#include <mach/mach.h>
+#include <pthread.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -43,6 +45,8 @@ namespace
     constexpr std::string_view BlackBoxName = "blackbox.bin";
     /// <summary>The calls looked at from an error box, at most: a report keeps 40 frames.</summary>
     constexpr size_t MostStackCalls = 40;
+    /// <summary>An address's own bits: the system's libraries sign the ones they return to in those above.</summary>
+    constexpr uintptr_t AddressBits = 0x0000'7fff'ffff'ffff;
     /// <summary>The system's crash reports, and the time zones' countries.</summary>
     NSString* const CrashFolder = @"Library/Logs/DiagnosticReports";
     NSString* const CrashExtension = @"ips";
@@ -208,6 +212,23 @@ namespace
         const std::unique_ptr<char, decltype(&std::free)> name(
             abi::__cxa_demangle(symbol, nullptr, nullptr, &status), &std::free);
         return name != nullptr ? std::string(name.get()) : std::string(symbol);
+    }
+
+    /// <summary>The call at <paramref name="call"/>, as the reports have it.</summary>
+    std::string CallText(uintptr_t call)
+    {
+        Dl_info found{};
+
+        if (dladdr(reinterpret_cast<const void*>(call), &found) == 0 || found.dli_fname == nullptr)
+        {
+            return FrameText("?", 0, {}, 0);
+        }
+
+        const std::string_view path = found.dli_fname;
+        const bool named = found.dli_sname != nullptr;
+        return FrameText(path.substr(path.rfind('/') + 1), call - reinterpret_cast<uintptr_t>(found.dli_fbase),
+                         named ? Demangled(found.dli_sname) : std::string(),
+                         named ? call - reinterpret_cast<uintptr_t>(found.dli_saddr) : 0);
     }
 
     /// <summary>A frame of a crash report (<see cref="FrameText"/>).</summary>
@@ -551,21 +572,102 @@ namespace
             for (void* const after : std::span(returns).first(static_cast<size_t>(std::max(count, 0))))
             {
                 // The call, not what follows it: one that never returns can be the last of its function.
-                const uintptr_t call = reinterpret_cast<uintptr_t>(after) - 1;
-                Dl_info found{};
+                calls.push_back(CallText(reinterpret_cast<uintptr_t>(after) - 1));
+            }
 
-                if (dladdr(reinterpret_cast<const void*>(call), &found) == 0 || found.dli_fname == nullptr)
+            return calls;
+        }
+
+        void WatchGame() override
+        {
+            const pthread_t self = pthread_self();
+            _Game = pthread_mach_thread_np(self);
+            _GameStackTop = reinterpret_cast<uintptr_t>(pthread_get_stackaddr_np(self));
+            _GameStackWords = pthread_get_stacksize_np(self) / sizeof(uintptr_t);
+            // Only as much of it is ever touched as the game's stack is deep.
+            _GameStack = std::make_unique_for_overwrite<uintptr_t[]>(_GameStackWords);
+        }
+
+        std::vector<std::string> GameStack() override
+        {
+            if (_Game == MACH_PORT_NULL || _Game == pthread_mach_thread_np(pthread_self()))
+            {
+                return Stack();
+            }
+
+#if defined(__arm64__)
+            arm_thread_state64_t state{};
+            mach_msg_type_number_t size = ARM_THREAD_STATE64_COUNT;
+            constexpr thread_state_flavor_t flavor = ARM_THREAD_STATE64;
+#else
+            x86_thread_state64_t state{};
+            mach_msg_type_number_t size = x86_THREAD_STATE64_COUNT;
+            constexpr thread_state_flavor_t flavor = x86_THREAD_STATE64;
+#endif
+            uintptr_t bottom = 0;
+            size_t words = 0;
+
+            // Nothing between the two may take a lock or the heap: the game may hold them.
+            if (thread_suspend(_Game) != KERN_SUCCESS)
+            {
+                return {};
+            }
+
+            if (thread_get_state(_Game, flavor, reinterpret_cast<thread_state_t>(&state), &size) == KERN_SUCCESS)
+            {
+#if defined(__arm64__)
+                bottom = arm_thread_state64_get_sp(state);
+#else
+                bottom = state.__rsp;
+#endif
+                words = bottom < _GameStackTop ? (_GameStackTop - bottom) / sizeof(uintptr_t) : 0;
+                words = words <= _GameStackWords ? words : 0;
+                std::memcpy(_GameStack.get(), reinterpret_cast<const void*>(bottom), words * sizeof(uintptr_t));
+            }
+
+            thread_resume(_Game);
+
+            if (words == 0)
+            {
+                return {};
+            }
+
+            // Each function's frame holds its caller's, and after it where it returns to.
+#if defined(__arm64__)
+            uintptr_t frame = arm_thread_state64_get_fp(state);
+            std::vector<std::string> calls = {CallText(arm_thread_state64_get_pc(state))};
+            const uintptr_t link = arm_thread_state64_get_lr(state) & AddressBits;
+#else
+            uintptr_t frame = state.__rbp;
+            std::vector<std::string> calls = {CallText(state.__rip)};
+            const uintptr_t link = 0;
+#endif
+
+            for (bool isFirst = true; calls.size() < MostStackCalls; isFirst = false)
+            {
+                const size_t at = frame >= bottom ? (frame - bottom) / sizeof(uintptr_t) : words;
+
+                if (frame % sizeof(uintptr_t) != 0 || at + 1 >= words)
                 {
-                    calls.push_back(FrameText("?", 0, {}, 0));
-                    continue;
+                    break;
                 }
 
-                const std::string_view path = found.dli_fname;
-                const bool named = found.dli_sname != nullptr;
-                calls.push_back(FrameText(path.substr(path.rfind('/') + 1),
-                                          call - reinterpret_cast<uintptr_t>(found.dli_fbase),
-                                          named ? Demangled(found.dli_sname) : std::string(),
-                                          named ? call - reinterpret_cast<uintptr_t>(found.dli_saddr) : 0));
+                const uintptr_t caller = _GameStack[at + 1] & AddressBits;
+
+                // A function that calls nothing, as a wait in the system, keeps no frame: who called it is in the register.
+                if (isFirst && link != 0 && link != caller)
+                {
+                    calls.push_back(CallText(link - 1));
+                }
+
+                if (caller == 0)
+                {
+                    break;
+                }
+
+                calls.push_back(CallText(caller - 1));
+                // Outwards only: a broken one ends the walk.
+                frame = _GameStack[at] > frame ? _GameStack[at] : 0;
             }
 
             return calls;
@@ -578,6 +680,11 @@ namespace
         int _File = -1;
         void* _Map = MAP_FAILED;
         size_t _MapSize = 0;
+        /// <summary>The game's thread (WatchGame), where its stack starts, and a copy's room.</summary>
+        mach_port_t _Game = MACH_PORT_NULL;
+        uintptr_t _GameStackTop = 0;
+        size_t _GameStackWords = 0;
+        std::unique_ptr<uintptr_t[]> _GameStack;
     };
 }
 

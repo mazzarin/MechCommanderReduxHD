@@ -279,6 +279,9 @@ namespace
     constexpr std::string_view BlackBoxFile = "blackbox.bin";
     /// <summary>How long a heartbeat's first look may take.</summary>
     constexpr std::chrono::seconds HeartbeatWait{2};
+    /// <summary>The game standing still, for long enough to count as frozen and be looked at.</summary>
+    constexpr std::string_view Stuck = "stuck";
+    constexpr std::chrono::seconds StuckFor{8};
 #ifdef _WIN32
     /// <summary>winnt.h's FAST_FAIL_FATAL_APP_EXIT.</summary>
     constexpr unsigned int FastFailCode = 7;
@@ -290,7 +293,7 @@ namespace
         MCTelemetry::SetBackend(MCMakeTelemetryBackend(folder, UnusedServer));
         MCTelemetry::StartHeartbeat();
         MCCrashTrace::LetSystemRecord();
-        std::this_thread::sleep_for(HeartbeatWait);
+        std::this_thread::sleep_for(end == Stuck ? StuckFor : HeartbeatWait);
 #ifdef _WIN32
         std::cout << ProcessWord << _getpid() << std::endl;
 
@@ -352,6 +355,47 @@ TEST_CASE("reports' backend: a run that ends with no crash recorded is known at 
     REQUIRE_EQ(reports.Log->EndingsAsked.size(), size_t{1});
     CHECK(reports.Log->EndingsAsked[0].Process != 0);
     CHECK(reports.Log->EndingsAsked[0].Alive > reports.Log->EndingsAsked[0].Started);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a run that stood still to its end leaves the calls it was in, taken from its heartbeat's thread:
+/// from the system's wait out to this program's.
+/// </summary>
+TEST_CASE("reports' backend: a frozen run's calls are known at the next start")
+{
+    if (const auto end = MCTest::Option(EndOption))
+    {
+        EndAs(*end, MCFileSystem::FromUtf8(MCTest::Option(CrashFolderOption).value_or("")));
+        return;
+    }
+
+    const MCScratchFolder folder(TestGroup, "stuck");
+    MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(CrashFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                                                  {std::string(EndOption), std::string(Stuck)}})
+        .get();
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    reports.Log->BlackBox = BytesOf(folder.Path() / BlackBoxFile);
+    reports.Restart();
+    MCTelemetry::Start();
+    MCTelemetry::Frame(0.0);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string& sent = reports.Log->Requests[0].second;
+    const MCTest::Scope shown(sent);
+    // Too short for a start to count as frozen, and its calls said all the same.
+    CHECK(sent.contains(R"("what":"No crash record: ended at once")"));
+    // The wait first, which is the system's; then this program's calls, out to its start.
+    const size_t frames = sent.find(R"("frames":[")");
+    REQUIRE(frames != std::string::npos);
+    CHECK(!std::string_view(sent).substr(frames + std::string_view(R"("frames":[")").size()).starts_with("mc_tests"));
+    size_t ours = 0;
+
+    for (size_t at = sent.find("mc_tests +0x"); at != std::string::npos; at = sent.find("mc_tests +0x", at + 1))
+    {
+        ours++;
+    }
+
+    CHECK(ours >= 3);
 }
 
 /// <summary>

@@ -133,7 +133,9 @@ namespace
     /// next start sends it with the crash). Plain data in a fixed layout.
     /// </summary>
     constexpr uint32_t BlackBoxMagic = 0x4242434d;
-    constexpr uint32_t BlackBoxLayout = 5;
+    constexpr uint32_t BlackBoxLayout = 6;
+    /// <summary>The layout before a frozen game's calls and whose launch it was: still read, without them.</summary>
+    constexpr uint32_t BlackBoxNoStillLayout = 5;
     /// <summary>The layout before the heartbeat, which ends with the mods: still read, without it.</summary>
     constexpr uint32_t BlackBoxNoHeartbeatLayout = 4;
     /// <summary>The layout before the mods were noted, which ends with the error box's calls: still read, without them.</summary>
@@ -250,6 +252,8 @@ namespace
         uint32_t Process;
         /// <summary>1 for a run that another program started and may close (a launcher's).</summary>
         uint32_t Launched;
+        /// <summary>The calls a frozen game was in (MCBackend::GameStack), the innermost first, a line each.</summary>
+        std::array<char, 4096> StillStack;
     };
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
@@ -701,9 +705,13 @@ namespace
     {
         uint32_t Rounds;
         std::chrono::nanoseconds Changed;
+        /// <summary>When a frozen game's calls are looked at next: at once, then each <see cref="StillStackPeriod"/>.</summary>
+        std::chrono::nanoseconds NextStack{};
     };
 
     std::optional<MCHeartbeatSeen> HeartbeatSeen;
+    /// <summary>How long after one look at a frozen game's calls the next is: the last says where it was at its end.</summary>
+    constexpr std::chrono::seconds StillStackPeriod{10};
     /// <summary>The heartbeat's thread: after the box and the backend it uses, so it ends before they go.</summary>
     std::jthread Heartbeat;
 
@@ -2207,6 +2215,28 @@ namespace
         return crash;
     }
 
+    /// <summary>Puts <paramref name="calls"/> in <paramref name="field"/>, the innermost first, none cut by its end.</summary>
+    template <size_t N> void SetStack(std::array<char, N>& field, std::span<const std::string> calls)
+    {
+        std::string stack;
+
+        for (const std::string& call : calls)
+        {
+            // As much of it as a report sends (Quote): a long C++ name leaves room for the calls after it.
+            const std::string_view sent = std::string_view(call).substr(0, MaxTextLength);
+
+            if (stack.size() + sent.size() + 1 >= N)
+            {
+                break;
+            }
+
+            stack += sent;
+            stack += BoxLineEnd;
+        }
+
+        SetField(field, stack);
+    }
+
     /// <summary>Notes <paramref name="kind"/> in the black box (a repeat of a recent one adds to it).</summary>
     void Record(MCEventKind kind, uint16_t value, size_t bytes = 0)
     {
@@ -2259,6 +2289,7 @@ namespace
             const bool noPlace = noStop || previous.Layout == BlackBoxNoPlaceLayout;
             const bool noMods = noPlace || previous.Layout == BlackBoxNoModsLayout;
             const bool noHeartbeat = noMods || previous.Layout == BlackBoxNoHeartbeatLayout;
+            const bool noStill = noHeartbeat || previous.Layout == BlackBoxNoStillLayout;
 
             if (noStop)
             {
@@ -2285,10 +2316,15 @@ namespace
                 previous.Alive = 0;
                 previous.StillSeconds = 0;
                 previous.Process = 0;
-                previous.Launched = 0;
             }
 
-            if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noHeartbeat) &&
+            if (noStill)
+            {
+                previous.Launched = 0;
+                previous.StillStack = {};
+            }
+
+            if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noStill) &&
                 (previous.Running != 0 || !FieldText(previous.StopSite).empty()))
             {
                 last = previous;
@@ -2346,9 +2382,20 @@ namespace
         const uint32_t frozenLoad = run->Launched != 0 ? FrozenLaunchedLoadSeconds : FrozenLoadSeconds;
         const bool frozen = run->StillSeconds >= (loading ? frozenLoad : FrozenSeconds);
 
+        // Where it stood, a slow start or load the player gave up on too.
+        const std::vector<std::string> stuckIn =
+            run->StillSeconds >= FrozenSeconds ? LinesOf(FieldText(run->StillStack)) : std::vector<std::string>();
+
         if (ending.Record.has_value())
         {
-            SendCrash(*ending.Record, *run, true);
+            MCTelemetry::MCCrash crash = *ending.Record;
+
+            if (crash.Frames.empty())
+            {
+                crash.Frames = stuckIn;
+            }
+
+            SendCrash(crash, *run, true);
         }
         else if (!frozen && !ending.ComputerEnded && run->Launched != 0)
         {
@@ -2358,7 +2405,9 @@ namespace
         }
         else if (frozen || !ending.ComputerEnded)
         {
-            SendCrash({.What = frozen ? "No crash record: frozen" : "No crash record: ended at once"}, *run, true);
+            SendCrash(
+                {.What = frozen ? "No crash record: frozen" : "No crash record: ended at once", .Frames = stuckIn},
+                *run, true);
         }
     }
 
@@ -2550,6 +2599,13 @@ auto MCTelemetry::Beat() -> void
     Box.get().StillSeconds =
         static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::seconds>(now - HeartbeatSeen->Changed).count());
     Box.get().Alive = Backend->Now();
+
+    // After what says it's frozen: a look at its calls may itself wait for what the game holds.
+    if (Box.get().StillSeconds >= FrozenSeconds && now >= HeartbeatSeen->NextStack)
+    {
+        HeartbeatSeen->NextStack = now + StillStackPeriod;
+        SetStack(Box.get().StillStack, Backend->GameStack());
+    }
 }
 
 MCTelemetry::MCRest::MCRest()
@@ -2568,6 +2624,8 @@ auto MCTelemetry::StartHeartbeat() -> void
     {
         return;
     }
+
+    Backend->WatchGame();
 
     try
     {
@@ -2678,24 +2736,7 @@ auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where, 
     box.StopCode = code;
     SetField(box.StopSite, std::format("{}:{}", file.substr(0, file.find('.')), where.line()));
     SetDriverError(box.StopDriver, report);
-    std::string stack;
-
-    // The innermost first, none cut by the box's end.
-    for (const std::string& call : Backend != nullptr ? Backend->Stack() : std::vector<std::string>())
-    {
-        // As much of it as a report sends (Quote): a long C++ name leaves room for the calls after it.
-        const std::string_view sent = std::string_view(call).substr(0, MaxTextLength);
-
-        if (stack.size() + sent.size() + 1 >= box.StopStack.size())
-        {
-            break;
-        }
-
-        stack += sent;
-        stack += BoxLineEnd;
-    }
-
-    SetField(box.StopStack, stack);
+    SetStack(box.StopStack, Backend != nullptr ? Backend->Stack() : std::vector<std::string>());
 }
 
 auto MCTelemetry::GameCrashed(std::string_view words) -> void

@@ -12,11 +12,13 @@
 #include <SDL3/SDL_log.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -27,11 +29,13 @@
 #include <future>
 #include <mutex>
 #include <set>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysinfo.h>
 #include <thread>
 #include <tuple>
@@ -55,6 +59,62 @@ namespace
     constexpr size_t CountryLetters = 2;
     /// <summary>The calls looked at from an error box, at most: a report keeps 40 frames.</summary>
     constexpr size_t MostStackCalls = 40;
+    /// <summary>How long the game's thread has to say what it's in, and between looks.</summary>
+    constexpr std::chrono::milliseconds AskWait{500};
+    constexpr std::chrono::milliseconds AskLook{1};
+
+    /// <summary>The game's thread asked for its calls, by a signal (<see cref="TakeCalls"/>).</summary>
+    enum class MCAsk : uint8_t
+    {
+        Idle,
+        Asked,
+        Taking,
+        Taken,
+    };
+
+    std::atomic<MCAsk> Ask = MCAsk::Idle;
+    static_assert(std::atomic<MCAsk>::is_always_lock_free);
+    std::array<uintptr_t, MostStackCalls> AskedCalls{};
+    size_t AskedCount = 0;
+
+    /// <summary>
+    /// In the signal, on the game's thread: its calls, from the one it was in. No heap and no lock: it may hold them.
+    /// </summary>
+    void TakeCalls(int)
+    {
+        const int error = errno;
+        MCAsk asked = MCAsk::Asked;
+
+        if (Ask.compare_exchange_strong(asked, MCAsk::Taking))
+        {
+            AskedCount = 0;
+            bool reached = false;
+            MCCallsLinux::Walk(
+                [&reached](uintptr_t call, bool interrupted)
+                {
+                    // Before the one interrupted are the handler's own.
+                    reached = reached || interrupted;
+
+                    if (reached)
+                    {
+                        AskedCalls[AskedCount++] = call;
+                    }
+
+                    return AskedCount < AskedCalls.size();
+                });
+            Ask.store(MCAsk::Taken);
+        }
+
+        errno = error;
+    }
+
+    /// <summary>The call at <paramref name="call"/>, as the reports have it.</summary>
+    std::string CallText(uintptr_t call)
+    {
+        const MCCallsLinux::MCPlace place = MCCallsLinux::PlaceOf(call);
+        return place.Known ? std::format("{} +0x{:x}", place.Module, place.Offset) : std::string(place.Module);
+    }
+
     /// <summary>The highest processor a kernel is built for.</summary>
     constexpr int32_t MostCpus = 8192;
 
@@ -512,15 +572,79 @@ namespace
             MCCallsLinux::Walk(
                 [&calls](uintptr_t call, bool)
                 {
-                    const MCCallsLinux::MCPlace place = MCCallsLinux::PlaceOf(call);
-                    calls.push_back(place.Known ? std::format("{} +0x{:x}", place.Module, place.Offset)
-                                                : std::string(place.Module));
+                    calls.push_back(CallText(call));
                     return calls.size() < MostStackCalls;
                 });
             return calls;
         }
 
+        void WatchGame() override
+        {
+            _Game = gettid();
+            struct sigaction before{};
+
+            // A signal nobody minds, as it's ignored by itself (Go's runtime has it for the same); another's is left alone.
+            if (sigaction(SIGURG, nullptr, &before) != 0 ||
+                (before.sa_handler != SIG_DFL && before.sa_handler != SIG_IGN))
+            {
+                return;
+            }
+
+            struct sigaction action{};
+            action.sa_handler = &TakeCalls;
+            action.sa_flags = SA_RESTART | SA_ONSTACK;
+            sigemptyset(&action.sa_mask);
+            _Asks = sigaction(SIGURG, &action, nullptr) == 0;
+        }
+
+        std::vector<std::string> GameStack() override
+        {
+            if (gettid() == _Game)
+            {
+                return Stack();
+            }
+
+            // An answer that came too late for the last look.
+            MCAsk late = MCAsk::Taken;
+            Ask.compare_exchange_strong(late, MCAsk::Idle);
+            MCAsk idle = MCAsk::Idle;
+
+            if (!_Asks || !Ask.compare_exchange_strong(idle, MCAsk::Asked))
+            {
+                return {};
+            }
+
+            const bool asked = syscall(SYS_tgkill, getpid(), _Game, SIGURG) == 0;
+
+            for (const auto end = std::chrono::steady_clock::now() + AskWait;
+                 asked && Ask.load() != MCAsk::Taken && std::chrono::steady_clock::now() < end;)
+            {
+                std::this_thread::sleep_for(AskLook);
+            }
+
+            // One the system itself holds takes no signal: it's told not to, if it hasn't begun.
+            if (MCAsk waiting = MCAsk::Asked;
+                Ask.compare_exchange_strong(waiting, MCAsk::Idle) || waiting != MCAsk::Taken)
+            {
+                return {};
+            }
+
+            std::vector<std::string> calls;
+
+            for (const uintptr_t call : std::span(AskedCalls).first(AskedCount))
+            {
+                calls.push_back(CallText(call));
+            }
+
+            Ask.store(MCAsk::Idle);
+            return calls;
+        }
+
     private:
+        /// <summary>The game's thread (WatchGame), and whether the signal that asks it is ours.</summary>
+        pid_t _Game = 0;
+        bool _Asks = false;
+
         struct MCRequest
         {
             std::string Path;

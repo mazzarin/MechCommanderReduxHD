@@ -23,6 +23,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cwchar>
 #include <format>
 #include <memory>
@@ -32,6 +33,7 @@
 #include <string>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -515,6 +517,88 @@ namespace
                                       : std::format("Windows: the computer stopped (blue screen 0x{:x})", code)}};
     }
 
+    /// <summary>The call at <paramref name="call"/>, as the reports have it.</summary>
+    std::string CallText(uintptr_t call)
+    {
+        HMODULE module = nullptr;
+        std::array<wchar_t, MAX_PATH> path{};
+
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<const wchar_t*>(call), &module) == FALSE ||
+            GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size())) == 0)
+        {
+            return "?";
+        }
+
+        // As MCCrashTrace's record names a module: its file's name, no folder and no extension.
+        return std::format("{} +0x{:x}", Narrow(std::filesystem::path(path.data()).stem().wstring()),
+                           call - reinterpret_cast<uintptr_t>(module));
+    }
+
+    /// <summary>
+    /// The calls of a thread that was at <paramref name="context"/>, from <paramref name="copy"/>, its stack as it was then,
+    /// into <paramref name="calls"/>; how many. As Chromium's sampler: what points into the stack is made to point into the
+    /// copy, which the unwinder then reads for it.
+    /// </summary>
+    size_t WalkCopy(CONTEXT& context, std::span<DWORD64> copy, std::span<DWORD64> calls)
+    {
+        const DWORD64 bottom = context.Rsp;
+        const DWORD64 bytes = copy.size_bytes();
+        const DWORD64 start = reinterpret_cast<DWORD64>(copy.data());
+        const auto moved = [=](DWORD64 value) { return value - bottom < bytes ? value - bottom + start : value; };
+
+        for (DWORD64& value : copy)
+        {
+            value = moved(value);
+        }
+
+        for (DWORD64* const value : {&context.Rsp, &context.Rbp, &context.Rbx, &context.Rsi, &context.Rdi, &context.R12,
+                                     &context.R13, &context.R14, &context.R15})
+        {
+            *value = moved(*value);
+        }
+
+        size_t count = 0;
+
+        // A stack the unwinder can't follow ends the walk, with what it had.
+        __try
+        {
+            while (count < calls.size() && context.Rip != 0 && context.Rsp - start < bytes)
+            {
+                calls[count++] = context.Rip;
+                const DWORD64 before = context.Rsp;
+                DWORD64 base = 0;
+
+                if (PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &base, nullptr);
+                    function != nullptr)
+                {
+                    void* handlerData = nullptr;
+                    DWORD64 frame = 0;
+                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handlerData, &frame,
+                                     nullptr);
+                }
+                else
+                {
+                    // A function without an entry calls nothing: its return address is on the top of the stack.
+                    context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+                    context.Rsp += sizeof(DWORD64);
+                }
+
+                if (context.Rsp <= before)
+                {
+                    break;
+                }
+            }
+        }
+
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            SDL_Log("Reports: a frozen game's calls were followed only so far (%zu)", count);
+        }
+
+        return count;
+    }
+
     /// <summary>The reports' backend on Windows.</summary>
     class MCWindowsBackend final : public MCTelemetry::MCBackend
     {
@@ -552,6 +636,11 @@ namespace
             if (_File != INVALID_HANDLE_VALUE)
             {
                 CloseHandle(_File);
+            }
+
+            if (_Game != nullptr)
+            {
+                CloseHandle(_Game);
             }
         }
 
@@ -785,22 +874,67 @@ namespace
             for (void* const after : std::span(returns).first(count))
             {
                 // The call, not what follows it: one that never returns can be the last of its function.
-                const uintptr_t call = reinterpret_cast<uintptr_t>(after) - 1;
-                HMODULE module = nullptr;
-                std::array<wchar_t, MAX_PATH> path{};
+                calls.push_back(CallText(reinterpret_cast<uintptr_t>(after) - 1));
+            }
 
-                if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                       reinterpret_cast<const wchar_t*>(call), &module) == FALSE ||
-                    GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size())) == 0)
-                {
-                    calls.push_back("?");
-                    continue;
-                }
+            return calls;
+        }
 
-                // As MCCrashTrace's record names a module: its file's name, no folder and no extension.
-                calls.push_back(std::format("{} +0x{:x}", Narrow(std::filesystem::path(path.data()).stem().wstring()),
-                                            call - reinterpret_cast<uintptr_t>(module)));
+        void WatchGame() override
+        {
+            ULONG_PTR low = 0;
+            GetCurrentThreadStackLimits(&low, &_GameStackTop);
+            _GameStackWords = (_GameStackTop - low) / sizeof(DWORD64);
+            // Only as much of it is ever touched as the game's stack is deep.
+            _GameStack = std::make_unique_for_overwrite<DWORD64[]>(_GameStackWords);
+
+            if (_Game != nullptr)
+            {
+                CloseHandle(std::exchange(_Game, nullptr));
+            }
+
+            if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &_Game, 0, FALSE,
+                                DUPLICATE_SAME_ACCESS) == FALSE)
+            {
+                SDL_Log("Reports: a frozen game's calls won't be known (error %lu)", GetLastError());
+                _Game = nullptr;
+            }
+        }
+
+        std::vector<std::string> GameStack() override
+        {
+            if (_Game == nullptr || GetThreadId(_Game) == GetCurrentThreadId())
+            {
+                return Stack();
+            }
+
+            CONTEXT context{};
+            context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+            size_t words = 0;
+
+            // Nothing between the two may take a lock or the heap: the game may hold them.
+            if (SuspendThread(_Game) == static_cast<DWORD>(-1))
+            {
+                return {};
+            }
+
+            if (GetThreadContext(_Game, &context) != FALSE && context.Rsp < _GameStackTop &&
+                (_GameStackTop - context.Rsp) / sizeof(DWORD64) <= _GameStackWords)
+            {
+                words = (_GameStackTop - context.Rsp) / sizeof(DWORD64);
+                std::memcpy(_GameStack.get(), reinterpret_cast<const void*>(context.Rsp), words * sizeof(DWORD64));
+            }
+
+            ResumeThread(_Game);
+            std::array<DWORD64, MostStackCalls> found{};
+            const std::span<DWORD64> copy(_GameStack.get(), words);
+            const size_t count = words == 0 ? 0 : WalkCopy(context, copy, found);
+            std::vector<std::string> calls;
+
+            for (const DWORD64 at : std::span(found).first(count))
+            {
+                // The first is where it was; the others are what follows a call.
+                calls.push_back(CallText(at - (calls.empty() ? 0 : 1)));
             }
 
             return calls;
@@ -816,6 +950,11 @@ namespace
         HANDLE _File = INVALID_HANDLE_VALUE;
         HANDLE _Mapping = nullptr;
         void* _View = nullptr;
+        /// <summary>The game's thread (WatchGame), where its stack starts, and a copy's room.</summary>
+        HANDLE _Game = nullptr;
+        ULONG_PTR _GameStackTop = 0;
+        size_t _GameStackWords = 0;
+        std::unique_ptr<DWORD64[]> _GameStack;
     };
 }
 

@@ -252,6 +252,16 @@ namespace MCTelemetry
         /// system says none. Each is the call itself, as an error box's never returns.
         /// </summary>
         virtual std::vector<std::string> Stack() { return {}; }
+
+        /// <summary>Port-only (Redux HD): the calling thread is the game's: <see cref="GameStack"/> looks at it.</summary>
+        virtual void WatchGame() {}
+
+        /// <summary>
+        /// Port-only (Redux HD): the game's thread's stack, as <see cref="Stack"/> gives one, asked from another thread: what
+        /// a frozen game is doing. It stops the game for the time a copy of its stack takes, and no longer; empty where the
+        /// system doesn't say.
+        /// </summary>
+        virtual std::vector<std::string> GameStack() { return {}; }
     };
 
     /// <summary>What the main menu shows the player once: nothing, the notice, or the question.</summary>

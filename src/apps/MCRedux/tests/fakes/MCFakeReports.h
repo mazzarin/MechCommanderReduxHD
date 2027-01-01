@@ -42,6 +42,9 @@ namespace MCReportsTest
         bool EndsWithStarter = false;
         /// <summary>The calls an error box finds (none: a system that says none).</summary>
         std::vector<std::string> Stack;
+        /// <summary>The calls a frozen game is in, and how many times they were looked at.</summary>
+        std::vector<std::string> GameStack;
+        int GameStackLooks = 0;
         /// <summary>The computer as this platform's backend reads it (none: the stand-in MacBook Air below).</summary>
         std::optional<MCTelemetry::MCMachine> Machine;
         /// <summary>The black box's file: it outlives a backend, as a file does a run.</summary>
@@ -139,6 +142,12 @@ namespace MCReportsTest
         }
 
         std::vector<std::string> Stack() override { return _Log->Stack; }
+
+        std::vector<std::string> GameStack() override
+        {
+            _Log->GameStackLooks++;
+            return _Log->GameStack;
+        }
 
     private:
         std::shared_ptr<MCBackendLog> _Log;

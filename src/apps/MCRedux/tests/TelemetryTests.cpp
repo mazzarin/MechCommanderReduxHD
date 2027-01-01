@@ -1879,6 +1879,60 @@ TEST_CASE(
 }
 
 /// <summary>
+/// Port-only (Redux HD): a frozen game's report says what it was in: looked at once it counts as frozen, then now and again,
+/// so the last is where it was at its end.
+/// </summary>
+TEST_CASE("reports: a frozen game's report has the calls it was in, as last looked at; one that went on again has none")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    const auto stand = [&reports](std::chrono::seconds time)
+    {
+        for (std::chrono::seconds stood{0}; stood < time; stood++)
+        {
+            reports.Log->Awake += std::chrono::seconds(1);
+            MCTelemetry::Beat();
+        }
+    };
+
+    const auto endAndSend = [&reports]
+    {
+        reports.Restart();
+        MCTelemetry::Start();
+        MCTelemetry::Frame(16.0);
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        return reports.Log->Requests[0].second;
+    };
+
+    // Going well: never looked at.
+    MCTelemetry::Beat();
+    stand(std::chrono::seconds(4));
+    CHECK_EQ(reports.Log->GameStackLooks, 0);
+
+    reports.Log->GameStack = {"ntdll +0x9d9a4", "MCRedux +0x1a2b"};
+    stand(std::chrono::seconds(6));
+    CHECK_EQ(reports.Log->GameStackLooks, 1);
+    reports.Log->GameStack = {"MCRedux +0x3c4d"};
+    stand(std::chrono::seconds(6));
+    CHECK_EQ(reports.Log->GameStackLooks, 2);
+    CHECK(Holds(endAndSend(), R"("what":"No crash record: frozen","frames":["MCRedux +0x3c4d"])"));
+
+    // Windows' word that it stopped answering says no calls of its own.
+    MCTelemetry::Beat();
+    stand(std::chrono::seconds(6));
+    reports.Log->Ending = {.Record = MCTelemetry::MCCrash{.What = "Windows: it stopped answering", .Frames = {}}};
+    CHECK(Holds(endAndSend(), R"("what":"Windows: it stopped answering","frames":["MCRedux +0x3c4d"])"));
+    reports.Log->Ending = {};
+
+    // It went on again, and ended some other way.
+    MCTelemetry::Beat();
+    stand(std::chrono::seconds(6));
+    MCTelemetry::Frame(16.0);
+    MCTelemetry::Beat();
+    CHECK(Holds(endAndSend(), R"("what":"No crash record: ended at once","frames":[])"));
+}
+
+/// <summary>
 /// Port-only (Redux HD): MechCommander Online's launcher ends its players' games as the host's link goes, with no word to
 /// them: a game that was well then didn't crash.
 /// </summary>
